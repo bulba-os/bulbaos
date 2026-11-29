@@ -1,0 +1,21 @@
+[package]
+name = "tmux"
+version = "3.8"
+release = 1
+arch = "x86_64"
+desc = "Terminal multiplexer"
+license = "ISC"
+deps = ["glibc", "libevent", "ncurses"]
+provides = ["tmux"]
+conflicts = []
+
+[[source]]
+url = "https://github.com/tmux/tmux/releases/download/3.8/tmux-3.8.tar.gz"
+blake3 = "f948bad3444dac126da9f4d9cd8ea92856dbed6bdc2435ef4053bb2113f66df4"
+extract = true
+strip = 1
+
+[build]
+build = ["./configure --prefix=\"$PREFIX\"", "make"]
+check = ["./tmux -V"]
+install = ["make DESTDIR=\"$DESTDIR\" install"]

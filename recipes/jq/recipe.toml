@@ -1,0 +1,22 @@
+[package]
+name = "jq"
+version = "1.7.1"
+release = 1
+arch = "x86_64"
+desc = "Command-line JSON processor"
+license = "MIT"
+deps = ["glibc", "oniguruma"]
+provides = ["jq"]
+conflicts = []
+
+[[source]]
+url = "https://github.com/jqlang/jq/releases/download/jq-1.7.1/jq-1.7.1.tar.gz"
+blake3 = "6b6fa633e848ff10677b4711724c48d783db787961edd37a39a7e57f9010b7de"
+extract = true
+strip = 1
+
+[build]
+env = { CFLAGS = "-O2 -pipe -Wno-error=incompatible-pointer-types" }
+build = ["./configure --prefix=\"$PREFIX\" --disable-docs --disable-maintainer-mode", "make"]
+check = ["./jq --version"]
+install = ["make DESTDIR=\"$DESTDIR\" install"]

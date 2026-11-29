@@ -1,0 +1,16 @@
+[package]
+name = "bulba-comp"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[[bin]]
+name = "bulba-comp"
+path = "src/main.rs"
+
+[dependencies]
+smithay = "0.7"
+winit = "0.30"
+wayland-server = "0.31"
+wayland-protocols = { version = "0.32.8", features = ["server"] }
+tracing-subscriber = { version = "0.3", features = ["env-filter"] }

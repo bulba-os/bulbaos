@@ -1,0 +1,22 @@
+[Unit]
+Description=BulbaOS Wayland session
+After=systemd-user-sessions.service
+Conflicts=bulba-onboarding.service
+
+[Service]
+User=bulba
+PAMName=login
+Environment=HOME=/home/bulba
+Environment=USER=bulba
+Environment=LOGNAME=bulba
+Environment=XDG_SESSION_TYPE=wayland
+Environment=XDG_RUNTIME_DIR=/run/bulba-session
+Environment=GSK_RENDERER=gl
+RuntimeDirectory=bulba-session
+RuntimeDirectoryMode=0700
+ExecStart=/usr/bin/bulba-session
+Restart=on-failure
+RestartSec=1
+
+[Install]
+WantedBy=graphical.target

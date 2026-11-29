@@ -1,0 +1,78 @@
+diff --git a/package/Config.in b/package/Config.in
+--- a/package/Config.in
++++ b/package/Config.in
+@@ -2147,6 +2147,7 @@ menu "Other"
+ 	source "package/basu/Config.in"
+ 	source "package/bdwgc/Config.in"
+ 	source "package/blake3/Config.in"
+ 	source "package/boost/Config.in"
++	source "package/booster/Config.in"
+ 	source "package/c-capnproto/Config.in"
+ 	source "package/capnproto/Config.in"
+ 	source "package/catch2/Config.in"
+diff --git a/package/booster/Config.in b/package/booster/Config.in
+new file mode 100644
+--- /dev/null
++++ b/package/booster/Config.in
+@@ -0,0 +1,6 @@
++config BR2_PACKAGE_BOOSTER
++	bool "booster"
++	depends on BR2_PACKAGE_HOST_GO_TARGET_ARCH_SUPPORTS
++	select BR2_PACKAGE_HOST_GO
++	help
++	  Fast, minimal initramfs generator written in Go.
++	  Used by BulbaOS for the installed system (LUKS, resume, TPM2).
+diff --git a/package/booster/booster.hash b/package/booster/booster.hash
+new file mode 100644
+--- /dev/null
++++ b/package/booster/booster.hash
+@@ -0,0 +1 @@
++sha256  5d6c2b56758380441a46e38f7f760eb1ffbe3008498d68676cd67458816ef5fe  booster-0.13.tar.gz
+diff --git a/package/booster/booster.mk b/package/booster/booster.mk
+new file mode 100644
+--- /dev/null
++++ b/package/booster/booster.mk
+@@ -0,0 +1,31 @@
++################################################################################
++#
++# booster
++#
++################################################################################
++
++BOOSTER_VERSION = 0.13
++BOOSTER_SITE = $(call github,anatol,booster,$(BOOSTER_VERSION))
++BOOSTER_LICENSE = Apache-2.0
++BOOSTER_LICENSE_FILES = LICENSE
++BOOSTER_DEPENDENCIES = host-go
++
++define BOOSTER_BUILD_CMDS
++	cd $(@D) && \
++		GOPATH=$(HOST_DIR)/share/host-go-cache \
++		GO111MODULE=on \
++		GOPROXY=https://proxy.golang.org,direct \
++		GOAMD64=v1 \
++		CGO_ENABLED=0 \
++		$(HOST_DIR)/bin/go build -trimpath -ldflags="-s -w" -o booster ./generator && \
++		GOPATH=$(HOST_DIR)/share/host-go-cache \
++		GO111MODULE=on \
++		GOPROXY=https://proxy.golang.org,direct \
++		GOAMD64=v1 \
++		CGO_ENABLED=0 \
++		$(HOST_DIR)/bin/go build -trimpath -ldflags="-s -w" -o booster-init ./init
++endef
++
++define BOOSTER_INSTALL_TARGET_CMDS
++	$(INSTALL) -D -m 0755 $(@D)/booster $(TARGET_DIR)/usr/bin/booster
++	$(INSTALL) -D -m 0755 $(@D)/booster-init $(TARGET_DIR)/usr/lib/booster/init
++	$(INSTALL) -D -m 0644 package/booster/booster.yaml $(TARGET_DIR)/etc/booster.yaml
++endef
++
++$(eval $(generic-package))
+diff --git a/package/booster/booster.yaml b/package/booster/booster.yaml
+new file mode 100644
+--- /dev/null
++++ b/package/booster/booster.yaml
+@@ -0,0 +1,3 @@
++modules: btrfs,ext4,virtio_blk,virtio_pci,nvme,ahci,sd_mod,usb_storage,dm_crypt,tpm_tis,tpm_crb
++extra_files: /usr/bin/bulba-session,/usr/bin/bulba-comp,/usr/bin/bulba-shell,/etc/bulba/theme.conf
++strip: false

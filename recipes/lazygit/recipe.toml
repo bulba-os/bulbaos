@@ -1,0 +1,21 @@
+[package]
+name = "lazygit"
+version = "0.66.3"
+release = 1
+arch = "x86_64"
+desc = "Terminal UI for Git commands"
+license = "MIT"
+deps = ["git"]
+provides = ["lazygit"]
+conflicts = []
+
+[[source]]
+url = "https://github.com/jesseduffield/lazygit/releases/download/v0.66.3/lazygit_0.66.3_linux_x86_64.tar.gz"
+blake3 = "4c1cf4ad8971c7db1a2c0240c2ae1f4eaae6da3d219c3f0a99f8faec8474d44c"
+extract = true
+strip = 0
+
+[build]
+build = ["strip --strip-unneeded lazygit"]
+check = ["./lazygit --version"]
+install = ["install -Dm755 lazygit \"$DESTDIR/usr/bin/lazygit\" && install -Dm644 LICENSE \"$DESTDIR/usr/share/licenses/lazygit/LICENSE\""]

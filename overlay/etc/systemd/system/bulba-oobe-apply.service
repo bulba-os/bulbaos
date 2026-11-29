@@ -1,0 +1,14 @@
+[Unit]
+Description=Apply BulbaOS first-boot configuration
+After=systemd-user-sessions.service dbus.service NetworkManager.service
+ConditionPathExists=/etc/bulba/oobe-pending
+ConditionPathExists=/var/lib/bulba/oobe-request.json
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/bulba-oobe-apply /var/lib/bulba/oobe-request.json
+PrivateTmp=true
+ProtectSystem=strict
+ReadWritePaths=/etc /home /var/lib/bulba
+ProtectHome=false
+NoNewPrivileges=true

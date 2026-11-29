@@ -1,0 +1,21 @@
+[package]
+name = "fzf"
+version = "0.75.0"
+release = 1
+arch = "x86_64"
+desc = "General-purpose command-line fuzzy finder"
+license = "MIT"
+deps = []
+provides = ["fzf"]
+conflicts = []
+
+[[source]]
+url = "https://github.com/junegunn/fzf/releases/download/v0.75.0/fzf-0.75.0-linux_amd64.tar.gz"
+blake3 = "ce7be001516f72fcc62ffa4f7982ccd5a0fb35039daf8cf0acb7fc6fbfa57586"
+extract = true
+strip = 0
+
+[build]
+build = ["strip --strip-unneeded fzf"]
+check = ["./fzf --version"]
+install = ["install -Dm755 fzf \"$DESTDIR/usr/bin/fzf\""]

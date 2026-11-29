@@ -1,0 +1,6 @@
+# Per-machine sleep quirks.
+# File name: <sys_vendor>-<product_name>.conf with spaces replaced by '_'.
+# Example: /usr/lib/bulba/sleep/quirks/LENOVO-21CB.conf
+#
+# MEM_SLEEP=s2idle      # only for models verified to resume reliably
+# HIBERNATE_DELAY=1h    # shorter if this model drains fast in suspend

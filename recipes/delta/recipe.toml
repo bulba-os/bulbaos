@@ -1,0 +1,21 @@
+[package]
+name = "delta"
+version = "0.23.0"
+release = 1
+arch = "x86_64"
+desc = "Viewer for Git and diff output"
+license = "MIT"
+deps = []
+provides = ["delta"]
+conflicts = []
+
+[[source]]
+url = "https://github.com/dandavison/delta/releases/download/0.23.0/delta-0.23.0-x86_64-unknown-linux-musl.tar.gz"
+blake3 = "c5de400c0ae9f215d7a2e68bac164885e2052d5e6be8b2104b7edca5d8e185d2"
+extract = true
+strip = 1
+
+[build]
+build = ["strip --strip-unneeded delta"]
+check = ["./delta --version"]
+install = ["install -Dm755 delta \"$DESTDIR/usr/bin/delta\" && install -Dm644 LICENSE \"$DESTDIR/usr/share/licenses/delta/LICENSE\""]

@@ -1,0 +1,8 @@
+NAME="BulbaOS"
+PRETTY_NAME="BulbaOS 0.1"
+ID=bulbaos
+ID_LIKE=linux
+VERSION_ID="0.1"
+VERSION="0.1"
+HOME_URL="https://bulbaos.org"
+BUG_REPORT_URL="https://bulbaos.org"

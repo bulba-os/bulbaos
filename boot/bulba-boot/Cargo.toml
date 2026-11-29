@@ -1,0 +1,24 @@
+[package]
+name = "bulba-boot"
+version = "0.1.0"
+edition = "2024"
+
+[features]
+default = ["bin"]
+bin = []
+
+[[bin]]
+name = "bulba-boot"
+path = "src/main.rs"
+required-features = ["bin"]
+test = false
+
+[dependencies]
+uefi = { version = "0.41.0", features = ["alloc", "global_allocator", "panic_handler"] }
+
+[profile.release]
+opt-level = "z"
+lto = true
+codegen-units = 1
+panic = "abort"
+strip = true

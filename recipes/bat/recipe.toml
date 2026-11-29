@@ -1,0 +1,21 @@
+[package]
+name = "bat"
+version = "0.27.0"
+release = 1
+arch = "x86_64"
+desc = "Cat clone with syntax highlighting and Git integration"
+license = "MIT OR Apache-2.0"
+deps = []
+provides = ["bat"]
+conflicts = []
+
+[[source]]
+url = "https://github.com/sharkdp/bat/releases/download/v0.27.0/bat-v0.27.0-x86_64-unknown-linux-musl.tar.gz"
+blake3 = "9021c6ca3cf9821ea12ce28630d2bfb1b6470b559546f89ab7637b68a9b93ef8"
+extract = true
+strip = 1
+
+[build]
+build = ["strip --strip-unneeded bat"]
+check = ["./bat --version"]
+install = ["install -Dm755 bat \"$DESTDIR/usr/bin/bat\" && install -Dm644 bat.1 \"$DESTDIR/usr/share/man/man1/bat.1\" && install -Dm644 LICENSE-MIT \"$DESTDIR/usr/share/licenses/bat/LICENSE-MIT\" && install -Dm644 LICENSE-APACHE \"$DESTDIR/usr/share/licenses/bat/LICENSE-APACHE\""]

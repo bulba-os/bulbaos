@@ -1,0 +1,21 @@
+[package]
+name = "nano"
+version = "9.3"
+release = 1
+arch = "x86_64"
+desc = "Small friendly terminal text editor"
+license = "GPL-3.0-or-later"
+deps = ["glibc", "ncurses"]
+provides = ["nano"]
+conflicts = []
+
+[[source]]
+url = "https://www.nano-editor.org/dist/v9/nano-9.3.tar.xz"
+blake3 = "cd68387fcec2f644d43f4759ea6f02ee4e798cdc5a5ecec5ca3935cecc576092"
+extract = true
+strip = 1
+
+[build]
+build = ["./configure --prefix=\"$PREFIX\" --enable-utf8 --disable-nls --disable-libmagic", "make"]
+check = ["./src/nano --version"]
+install = ["make DESTDIR=\"$DESTDIR\" install"]

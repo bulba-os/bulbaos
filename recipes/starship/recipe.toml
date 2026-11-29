@@ -1,0 +1,21 @@
+[package]
+name = "starship"
+version = "1.27.0"
+release = 1
+arch = "x86_64"
+desc = "Minimal cross-shell prompt"
+license = "ISC"
+deps = []
+provides = ["starship"]
+conflicts = []
+
+[[source]]
+url = "https://github.com/starship/starship/releases/download/v1.27.0/starship-x86_64-unknown-linux-musl.tar.gz"
+blake3 = "7aa15219e9c1def15a4278e8dca18e4f78305629eb6cd365d583cf067e0dcb57"
+extract = true
+strip = 0
+
+[build]
+build = ["strip --strip-unneeded starship"]
+check = ["./starship --version"]
+install = ["install -Dm755 starship \"$DESTDIR/usr/bin/starship\""]

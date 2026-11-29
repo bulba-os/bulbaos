@@ -1,0 +1,21 @@
+[package]
+name = "micro"
+version = "2.0.15"
+release = 1
+arch = "x86_64"
+desc = "Modern terminal text editor"
+license = "MIT"
+deps = []
+provides = ["micro"]
+conflicts = []
+
+[[source]]
+url = "https://github.com/micro-editor/micro/releases/download/v2.0.15/micro-2.0.15-linux64-static.tar.gz"
+blake3 = "d372c10ca0de8629c0f134fb89fc149300e49a8f3b15d745c80bee336cce784b"
+extract = true
+strip = 1
+
+[build]
+build = ["strip --strip-unneeded micro"]
+check = ["./micro --version"]
+install = ["install -Dm755 micro \"$DESTDIR/usr/bin/micro\" && install -Dm644 micro.1 \"$DESTDIR/usr/share/man/man1/micro.1\" && install -Dm644 micro.desktop \"$DESTDIR/usr/share/applications/micro.desktop\" && install -Dm644 micro.svg \"$DESTDIR/usr/share/icons/hicolor/scalable/apps/micro.svg\" && install -Dm644 LICENSE \"$DESTDIR/usr/share/licenses/micro/LICENSE\" && install -Dm644 LICENSE-THIRD-PARTY \"$DESTDIR/usr/share/licenses/micro/LICENSE-THIRD-PARTY\""]

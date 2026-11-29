@@ -1,0 +1,21 @@
+[package]
+name = "zellij"
+version = "0.46.1"
+release = 1
+arch = "x86_64"
+desc = "Terminal workspace and multiplexer"
+license = "ISC"
+deps = []
+provides = ["zellij"]
+conflicts = []
+
+[[source]]
+url = "https://github.com/zellij-org/zellij/releases/download/v0.46.1/zellij-x86_64-unknown-linux-musl.tar.gz"
+blake3 = "7ec4282a36dcead6f84f43e55a8e06e0525a4f87db7d7409acec39032e51e4c3"
+extract = true
+strip = 0
+
+[build]
+build = ["strip --strip-unneeded zellij"]
+check = ["./zellij --version"]
+install = ["install -Dm755 zellij \"$DESTDIR/usr/bin/zellij\""]

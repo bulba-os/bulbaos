@@ -1,0 +1,192 @@
+diff --git a/package/Config.in.host b/package/Config.in.host
+index 595caf9..bf81a38 100644
+--- a/package/Config.in.host
++++ b/package/Config.in.host
+@@ -16,6 +16,7 @@ menu "Host utilities"
+ 	source "package/btrfs-progs/Config.in.host"
+ 	source "package/ca-certificates/Config.in.host"
+ 	source "package/casync-nano/Config.in.host"
++	source "package/cbindgen/Config.in.host"
+ 	source "package/cbootimage/Config.in.host"
+ 	source "package/checkpolicy/Config.in.host"
+ 	source "package/checksec/Config.in.host"
+diff --git a/package/cbindgen/Config.in.host b/package/cbindgen/Config.in.host
+new file mode 100644
+index 0000000..8c5de4c
+--- /dev/null
++++ b/package/cbindgen/Config.in.host
+@@ -0,0 +1,8 @@
++config BR2_PACKAGE_HOST_CBINDGEN
++	bool "host cbindgen"
++	depends on BR2_PACKAGE_HOST_RUSTC_ARCH_SUPPORTS
++	select BR2_PACKAGE_HOST_RUSTC
++	help
++	  Generate C bindings from Rust code.
++
++	  https://github.com/mozilla/cbindgen
+diff --git a/package/cbindgen/cbindgen.hash b/package/cbindgen/cbindgen.hash
+new file mode 100644
+index 0000000..a7d6d4b
+--- /dev/null
++++ b/package/cbindgen/cbindgen.hash
+@@ -0,0 +1,3 @@
++# Locally calculated
++sha256  e0f829a0e0a3231052cfc1b1921fff1e9ec90b7d0cdefde7330277b4d7b1696f  cbindgen-0.29.4-cargo6.tar.gz
++sha256  1f256ecad192880510e84ad60474eab7589218784b9a50bc7ceee34c2b91f1d5  LICENSE
+diff --git a/package/cbindgen/cbindgen.mk b/package/cbindgen/cbindgen.mk
+new file mode 100644
+index 0000000..7694349
+--- /dev/null
++++ b/package/cbindgen/cbindgen.mk
+@@ -0,0 +1,12 @@
++################################################################################
++#
++# cbindgen
++#
++################################################################################
++
++CBINDGEN_VERSION = 0.29.4
++CBINDGEN_SITE = $(call github,mozilla,cbindgen,v$(CBINDGEN_VERSION))
++CBINDGEN_LICENSE = MPL-2.0
++CBINDGEN_LICENSE_FILES = LICENSE
++
++$(eval $(host-cargo-package))
+diff --git a/package/mesa3d/Config.in b/package/mesa3d/Config.in
+index 5b73007..efaf47b 100644
+--- a/package/mesa3d/Config.in
++++ b/package/mesa3d/Config.in
+@@ -411,6 +411,20 @@ comment "intel vulkan driver needs a glibc toolchain w/ headers >= 3.17, host gc
+ 	depends on !BR2_TOOLCHAIN_HEADERS_AT_LEAST_3_17 || \
+ 		!BR2_TOOLCHAIN_USES_GLIBC || !BR2_HOST_GCC_AT_LEAST_7
+ 
++config BR2_PACKAGE_MESA3D_VULKAN_DRIVER_NOUVEAU
++	bool "Vulkan nouveau driver (NVK)"
++	depends on BR2_PACKAGE_HOST_RUSTC_TARGET_ARCH_SUPPORTS
++	depends on BR2_TOOLCHAIN_HAS_SYNC_4 || BR2_PACKAGE_LIBATOMIC_OPS_ARCH_SUPPORTS
++	depends on BR2_TOOLCHAIN_HAS_SYNC_4 || !BR2_PACKAGE_XORG7 # libxshmfence
++	select BR2_PACKAGE_HOST_RUSTC
++	select BR2_PACKAGE_HOST_CBINDGEN
++	select BR2_PACKAGE_LIBDRM_NOUVEAU
++	select BR2_PACKAGE_MESA3D_VULKAN_DRIVER
++	help
++	  NVK is Mesa's Vulkan implementation for NVIDIA GPUs.
++
++	  https://docs.mesa3d.org/drivers/nouveau.html
++
+ config BR2_PACKAGE_MESA3D_VULKAN_DRIVER_PANFROST
+ 	bool "Vulkan panfrost driver"
+ 	depends on BR2_TOOLCHAIN_HAS_SYNC_4 || !BR2_PACKAGE_XORG7 # libxshmfence
+diff --git a/package/mesa3d/mesa3d.hash b/package/mesa3d/mesa3d.hash
+index dc77764..d0f3988 100644
+--- a/package/mesa3d/mesa3d.hash
++++ b/package/mesa3d/mesa3d.hash
+@@ -1,6 +1,11 @@
+-# From https://lists.freedesktop.org/archives/mesa-announce/2026-August/000865.html
+-sha256  b320f65874fd9653ac6c0bd1616605387344e1247411a50c797b5f3fb9dc0b55  mesa-26.1.8.tar.xz
+-sha512  eb3d46ae9aaba70fdd908486cef24041fec9264ddf586eaebbba65ce55e716d306ef9e91be83e742dfaec4dfc94105a5cd3a36b29bf56614febcbcf6c1f8b516  mesa-26.1.8.tar.xz
++# Locally calculated
++sha256  be472413475082df945e0f9be34f5af008baa03eb357e067ce5a611a2d44c44b  mesa-25.3.5.tar.xz
++sha256  de3145af08024dea9fa9914f381a17b8fc6034dfb00f3a84013f7ff43f29ed4c  paste-1.0.14.crate
++sha256  5e719e8df665df0d1c8fbfd238015744736151d4445ec0836b8e628aae103b77  proc-macro2-1.0.86.crate
++sha256  291ec9ab5efd934aaf503a6466c5d5251535d108ee747472c3977cc5acc868ef  quote-1.0.35.crate
++sha256  357703d41365b4b27c590e3ed91eabb1b663f07c4c084095e60cbed4362dff0d  rustc-hash-2.1.1.crate
++sha256  25aa4ce346d03a6dcd68dd8b4010bcb74e54e62c90c573f394c46eae99aba32d  syn-2.0.87.crate
++sha256  3354b9ac3fae1ff6755cb6db53683adb661634f67557942dea4facebec0fee4b  unicode-ident-1.0.12.crate
+ # License
+ sha256  0d1a0472ecc81830e75c20d59b0ea02841e3db21255e0ebad97ab682c54d6615  docs/license.rst
+ sha256  323c587d0ccf10e376f8bf9a7f31fb4ca6078105194b42e0b1e0ee2bc9bde71f  licenses/MIT
+diff --git a/package/mesa3d/mesa3d.mk b/package/mesa3d/mesa3d.mk
+index 04112ee..6c7703f 100644
+--- a/package/mesa3d/mesa3d.mk
++++ b/package/mesa3d/mesa3d.mk
+@@ -5,7 +5,7 @@
+ ################################################################################
+ 
+ # When updating the version, please also update mesa3d-headers
+-MESA3D_VERSION = 26.1.8
++MESA3D_VERSION = 25.3.5
+ MESA3D_SOURCE = mesa-$(MESA3D_VERSION).tar.xz
+ MESA3D_SITE = https://archive.mesa3d.org
+ MESA3D_LICENSE = MIT, SGI, Khronos
+@@ -50,24 +50,32 @@ else
+ MESA3D_CONF_OPTS += -Dllvm=disabled
+ endif
+ 
+-ifeq ($(BR2_PACKAGE_MESA3D_RUSTICL),y)
+-MESA3D_PROVIDES += libopencl
++ifneq ($(BR2_PACKAGE_MESA3D_RUSTICL)$(BR2_PACKAGE_MESA3D_VULKAN_DRIVER_NOUVEAU),)
+ MESA3D_DEPENDENCIES += \
+-	clang \
+-	libclc \
+ 	host-rustc \
+-	host-rust-bindgen \
+-	spirv-tools \
+-	spirv-llvm-translator \
+-	opencl-icd-loader
++	host-rust-bindgen
++
++MESA3D_EXTRA_DOWNLOADS = \
++	https://static.crates.io/crates/paste/paste-1.0.14.crate \
++	https://static.crates.io/crates/proc-macro2/proc-macro2-1.0.86.crate \
++	https://static.crates.io/crates/quote/quote-1.0.35.crate \
++	https://static.crates.io/crates/rustc-hash/rustc-hash-2.1.1.crate \
++	https://static.crates.io/crates/syn/syn-2.0.87.crate \
++	https://static.crates.io/crates/unicode-ident/unicode-ident-1.0.12.crate
++
++define MESA3D_INSTALL_RUST_SUBPROJECTS
++	mkdir -p $(@D)/subprojects/packagecache
++	for f in $(notdir $(MESA3D_EXTRA_DOWNLOADS)); do \
++		$(INSTALL) -D -m 0644 $(MESA3D_DL_DIR)/$$f $(@D)/subprojects/packagecache/$${f%.crate}.tar.gz; \
++	done
++endef
++MESA3D_POST_EXTRACT_HOOKS += MESA3D_INSTALL_RUST_SUBPROJECTS
+ 
+ # rust_std is defined here to workaround a known meson bug. See:
+ # https://docs.mesa3d.org/rusticl.html#known-issues
+ # https://github.com/mesonbuild/meson/issues/10664
+-MESA3D_CONF_OPTS += \
+-	-Dgallium-rusticl=true \
+-	-Drust_std=2021 \
+-	-Dmesa-clc-bundle-headers=enabled
++MESA3D_CONF_OPTS += --wrap-mode=nodownload
++MESA3D_CONF_OPTS += -Drust_std=2021
+ 
+ # meson does not allow ccache
+ # https://github.com/mesonbuild/meson/commit/aac5f78580a3ea1cf0cae487cb46cab68a048660
+@@ -78,11 +85,28 @@ MESA3D_CONF_ENV += \
+ MESA3D_MESON_EXTRA_BINARIES += \
+ 	rust=['$(HOST_DIR)/bin/rustc','--target=$(RUSTC_TARGET_NAME)'] \
+ 	rust_ld='$(TARGET_CROSS)gcc'
++endif
++
++ifeq ($(BR2_PACKAGE_MESA3D_RUSTICL),y)
++MESA3D_PROVIDES += libopencl
++MESA3D_DEPENDENCIES += \
++	clang \
++	libclc \
++	spirv-tools \
++	spirv-llvm-translator \
++	opencl-icd-loader
+ 
++MESA3D_CONF_OPTS += \
++	-Dgallium-rusticl=true \
++	-Dmesa-clc-bundle-headers=enabled
+ else
+ MESA3D_CONF_OPTS += -Dgallium-rusticl=false
+ endif
+ 
++ifeq ($(BR2_PACKAGE_MESA3D_VULKAN_DRIVER_NOUVEAU),y)
++MESA3D_DEPENDENCIES += host-cbindgen
++endif
++
+ ifeq ($(BR2_PACKAGE_MESA3D_NEEDS_ELFUTILS),y)
+ MESA3D_DEPENDENCIES += elfutils
+ endif
+@@ -137,6 +161,7 @@ MESA3D_VULKAN_DRIVERS-$(BR2_PACKAGE_MESA3D_VULKAN_DRIVER_BROADCOM) += broadcom
+ MESA3D_VULKAN_DRIVERS-$(BR2_PACKAGE_MESA3D_VULKAN_DRIVER_FREEDRENO) += freedreno
+ MESA3D_VULKAN_DRIVERS-$(BR2_PACKAGE_MESA3D_VULKAN_DRIVER_IMAGINATION) += imagination
+ MESA3D_VULKAN_DRIVERS-$(BR2_PACKAGE_MESA3D_VULKAN_DRIVER_INTEL)   += intel
++MESA3D_VULKAN_DRIVERS-$(BR2_PACKAGE_MESA3D_VULKAN_DRIVER_NOUVEAU) += nouveau
+ MESA3D_VULKAN_DRIVERS-$(BR2_PACKAGE_MESA3D_VULKAN_DRIVER_PANFROST) += panfrost
+ HOST_MESA3D_VULKAN_DRIVERS-$(BR2_PACKAGE_MESA3D_VULKAN_DRIVER_PANFROST) += panfrost
+ MESA3D_VULKAN_DRIVERS-$(BR2_PACKAGE_MESA3D_VULKAN_DRIVER_SWRAST) += swrast

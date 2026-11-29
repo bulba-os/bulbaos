@@ -1,0 +1,11 @@
+#!/bin/sh
+# Put every CPU into the performance governor when the platform exposes one.
+for g in /sys/devices/system/cpu/cpu*/cpufreq/scaling_governor; do
+	[ -e "$g" ] || continue
+	echo performance > "$g" 2>/dev/null || true
+done
+for e in /sys/devices/system/cpu/cpu*/cpufreq/energy_performance_preference; do
+	[ -e "$e" ] || continue
+	echo performance > "$e" 2>/dev/null || true
+done
+exit 0

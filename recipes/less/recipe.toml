@@ -1,0 +1,20 @@
+[package]
+name = "less"
+version = "710"
+release = 1
+arch = "x86_64"
+desc = "Pager for terminal output"
+license = "GPL-3.0-or-later"
+deps = ["glibc", "ncurses"]
+provides = ["less"]
+conflicts = []
+
+[[source]]
+url = "https://www.greenwoodsoftware.com/less/less-710.tar.gz"
+blake3 = "b29820f1db911454aa875da74f8eb8cacdc93b2bddb12647c5ecae86e0ef6449"
+extract = true
+strip = 1
+
+[build]
+build = ["sh configure --prefix=\"$PREFIX\" --with-regex=posix", "make"]
+install = ["make DESTDIR=\"$DESTDIR\" install"]

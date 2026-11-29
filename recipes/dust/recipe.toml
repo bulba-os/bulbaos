@@ -1,0 +1,21 @@
+[package]
+name = "dust"
+version = "1.2.8"
+release = 1
+arch = "x86_64"
+desc = "More intuitive version of du"
+license = "Apache-2.0"
+deps = []
+provides = ["dust"]
+conflicts = []
+
+[[source]]
+url = "https://github.com/bootandy/dust/releases/download/v1.2.8/dust-v1.2.8-x86_64-unknown-linux-musl.tar.gz"
+blake3 = "08efd42d379157e9e7f77c3a680fa7d0f870937cbc6daa797de4f78786271670"
+extract = true
+strip = 1
+
+[build]
+build = ["strip --strip-unneeded dust"]
+check = ["./dust --version"]
+install = ["install -Dm755 dust \"$DESTDIR/usr/bin/dust\" && install -Dm644 LICENSE \"$DESTDIR/usr/share/licenses/dust/LICENSE\""]

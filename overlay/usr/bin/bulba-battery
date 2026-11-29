@@ -1,0 +1,7 @@
+#!/bin/sh
+# Keep the battery in its happy range when the EC exposes a charge limit.
+limit=80
+[ -f /etc/bulba/battery.conf ] && . /etc/bulba/battery.conf
+for b in /sys/class/power_supply/BAT*; do
+	[ -w "$b/charge_control_end_threshold" ] && echo "$limit" > "$b/charge_control_end_threshold" 2>/dev/null || true
+done

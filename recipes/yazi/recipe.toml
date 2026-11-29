@@ -1,0 +1,20 @@
+[package]
+name = "yazi"
+version = "26.9.1"
+release = 1
+arch = "x86_64"
+desc = "Terminal file manager with image previews"
+license = "MIT"
+deps = []
+provides = ["yazi"]
+conflicts = []
+
+[[source]]
+url = "https://github.com/sxyazi/yazi/releases/download/v26.9.1/yazi-x86_64-unknown-linux-musl.zip"
+blake3 = "6e5b56aa93750407882dc93bf1cb05927d03118967dea6183f77359fd6a0c009"
+extract = false
+
+[build]
+build = ["unzip -q yazi-x86_64-unknown-linux-musl.zip", "strip --strip-unneeded yazi-x86_64-unknown-linux-musl/yazi yazi-x86_64-unknown-linux-musl/ya"]
+check = ["./yazi-x86_64-unknown-linux-musl/yazi --version", "./yazi-x86_64-unknown-linux-musl/ya --version"]
+install = ["install -Dm755 yazi-x86_64-unknown-linux-musl/yazi \"$DESTDIR/usr/bin/yazi\" && install -Dm755 yazi-x86_64-unknown-linux-musl/ya \"$DESTDIR/usr/bin/ya\" && install -Dm644 yazi-x86_64-unknown-linux-musl/LICENSE \"$DESTDIR/usr/share/licenses/yazi/LICENSE\" && install -Dm644 yazi-x86_64-unknown-linux-musl/completions/yazi.bash \"$DESTDIR/usr/share/bash-completion/completions/yazi\" && install -Dm644 yazi-x86_64-unknown-linux-musl/completions/ya.bash \"$DESTDIR/usr/share/bash-completion/completions/ya\" && install -Dm644 yazi-x86_64-unknown-linux-musl/completions/yazi.fish \"$DESTDIR/usr/share/fish/vendor_completions.d/yazi.fish\" && install -Dm644 yazi-x86_64-unknown-linux-musl/completions/ya.fish \"$DESTDIR/usr/share/fish/vendor_completions.d/ya.fish\" && install -Dm644 yazi-x86_64-unknown-linux-musl/completions/_yazi \"$DESTDIR/usr/share/zsh/site-functions/_yazi\" && install -Dm644 yazi-x86_64-unknown-linux-musl/completions/_ya \"$DESTDIR/usr/share/zsh/site-functions/_ya\""]

@@ -1,0 +1,11 @@
+[Unit]
+Description=BulbaOS hardware detection
+After=multi-user.target
+
+[Service]
+Type=oneshot
+ExecStart=/bin/sh -c '/usr/bin/bulba-hwdetect > /etc/bulba/hardware.conf'
+RemainAfterExit=yes
+
+[Install]
+WantedBy=multi-user.target

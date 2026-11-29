@@ -1,0 +1,303 @@
+#!/bin/bash
+# bulba-install - offline BulbaOS installer backend.
+# Creates a GPT disk with a FAT32 ESP, a swap partition and a Btrfs root
+# (zstd:15 compression), copies the live squashfs onto it, and installs
+# systemd-boot with an EFI-stub kernel entry.
+set -euo pipefail
+
+DISK=""
+USERNAME="bulba"
+PASSWORD=""
+HOSTNAME="bulba"
+SYS_LANG="C.UTF-8"
+SYS_TZ="UTC"
+SYS_KEYMAP="us"
+ERASE=0
+OOBE_MODE=1
+TARGET=/mnt/bulba
+
+log() { printf '[bulba-install] %s\n' "$*"; }
+fail() { printf '[bulba-install] ERROR: %s\n' "$*" >&2; exit 1; }
+
+while [ $# -gt 0 ]; do
+	case "$1" in
+	--disk) DISK=${2:-}; shift 2 ;;
+	--user) USERNAME=${2:-}; shift 2 ;;
+	--password) PASSWORD=${2:-}; shift 2 ;;
+	--hostname) HOSTNAME=${2:-}; shift 2 ;;
+	--lang) SYS_LANG=${2:-}; shift 2 ;;
+	--timezone) SYS_TZ=${2:-}; shift 2 ;;
+	--keymap) SYS_KEYMAP=${2:-}; shift 2 ;;
+	--yes) ERASE=1; shift ;;
+	*) fail "unknown argument: $1" ;;
+	esac
+done
+
+[ -d /sys/firmware/efi ] || fail "UEFI firmware is required (systemd-boot + EFI stub)"
+[ -n "$DISK" ] || fail "--disk is required"
+[ -b "$DISK" ] || fail "$DISK is not a block device"
+[ "$ERASE" -eq 1 ] || fail "refusing to erase $DISK without --yes"
+# Password is intentionally optional: OOBE sets it after installation.
+if [ -n "$PASSWORD" ]; then
+	OOBE_MODE=0
+	[ "${#PASSWORD}" -ge 8 ] || fail "password must be at least 8 characters"
+	[ "${#PASSWORD}" -le 128 ] || fail "password is too long"
+	[[ "$PASSWORD" != *:* && "$PASSWORD" != *[[:cntrl:]]* ]] || fail "password cannot contain colons or control characters"
+fi
+[[ "$USERNAME" =~ ^[a-z_][a-z0-9_-]*$ ]] || fail "invalid username: $USERNAME"
+[ "${#USERNAME}" -le 32 ] || fail "username is too long"
+[ "$USERNAME" != root ] || fail "root cannot be used as the desktop account"
+[ "${#HOSTNAME}" -le 64 ] || fail "hostname is too long"
+[[ "$HOSTNAME" =~ ^[a-zA-Z0-9]([a-zA-Z0-9.-]*[a-zA-Z0-9])?$ ]] || fail "invalid hostname: $HOSTNAME"
+[[ "$HOSTNAME" != *..* && "$HOSTNAME" != *.-* && "$HOSTNAME" != *-. ]] || fail "invalid hostname: $HOSTNAME"
+[[ "$SYS_LANG" =~ ^[A-Za-z0-9_.@-]+$ ]] || fail "invalid language: $SYS_LANG"
+[[ "$SYS_TZ" =~ ^[A-Za-z0-9_./+-]+$ ]] || fail "invalid timezone: $SYS_TZ"
+[[ "$SYS_TZ" != *..* && "$SYS_TZ" != .* && "$SYS_TZ" != */ ]] || fail "invalid timezone: $SYS_TZ"
+[[ "$SYS_KEYMAP" =~ ^[a-z0-9_-]+$ ]] || fail "invalid keymap: $SYS_KEYMAP"
+[ -d /bulba/rootfs ] || fail "live rootfs is not mounted at /bulba/rootfs"
+
+LIVE_PASSWD=/bulba/rootfs/etc/passwd
+LIVE_GROUP=/bulba/rootfs/etc/group
+if [ -f "$LIVE_PASSWD" ] && grep -q "^${USERNAME}:" "$LIVE_PASSWD"; then
+	fail "username already exists: $USERNAME"
+fi
+if [ -f "$LIVE_GROUP" ] && grep -q "^${USERNAME}:" "$LIVE_GROUP"; then
+	fail "username conflicts with an existing group: $USERNAME"
+fi
+ZONEINFO_ROOT=$(readlink -f /bulba/rootfs/usr/share/zoneinfo)
+ZONEINFO=$(readlink -m "$ZONEINFO_ROOT/$SYS_TZ")
+case "$ZONEINFO" in
+	"$ZONEINFO_ROOT"/*) ;;
+	*) fail "invalid timezone: $SYS_TZ" ;;
+esac
+[ -f "$ZONEINFO" ] || fail "unknown timezone: $SYS_TZ"
+
+LIVE_MEDIUM=$(cat /bulba/medium 2>/dev/null || true)
+if [ -n "$LIVE_MEDIUM" ] && [ "$(readlink -f "$LIVE_MEDIUM")" = "$(readlink -f "$DISK")" ]; then
+	fail "refusing to install onto the live medium $DISK"
+fi
+if lsblk -nlo MOUNTPOINT "$DISK" 2>/dev/null | grep -q '[^[:space:]]'; then
+	fail "$DISK has mounted partitions"
+fi
+
+log "partitioning $DISK"
+MEM_KB=$(awk '/^MemTotal:/{print $2}' /proc/meminfo)
+SWAP_MB=$((MEM_KB / 1024 + 512))
+[ "$SWAP_MB" -lt 2048 ] && SWAP_MB=2048
+[ "$SWAP_MB" -gt 32768 ] && SWAP_MB=32768
+wipefs -a "$DISK" >/dev/null
+sfdisk --wipe always --wipe-partitions always "$DISK" >/dev/null <<EOF
+label: gpt
+,512M,U
+,${SWAP_MB}M,S
+,,L
+EOF
+partx -u "$DISK" 2>/dev/null || true
+udevadm settle 2>/dev/null || true
+sleep 1
+
+case "$DISK" in
+*[0-9]) P1="${DISK}p1"; P2="${DISK}p2"; P3="${DISK}p3" ;;
+*) P1="${DISK}1"; P2="${DISK}2"; P3="${DISK}3" ;;
+esac
+[ -b "$P1" ] && [ -b "$P2" ] && [ -b "$P3" ] || fail "partitions did not appear"
+
+log "creating filesystems (btrfs root + swap)"
+mkfs.fat -F32 -n BULBAOS-ESP "$P1" >/dev/null
+mkswap -L BULBAOS-SWAP "$P2" >/dev/null
+mkfs.btrfs -f -L BULBAOS-ROOT "$P3" >/dev/null
+
+mkdir -p "$TARGET"
+mount -o compress=zstd:15,ssd,discard=async "$P3" "$TARGET"
+
+log "extracting BulbaOS to $TARGET"
+if ! { command -v unsquashfs >/dev/null 2>&1 && [ -f /bulba/bootmnt/bulba/rootfs.squashfs ] && unsquashfs -f -d "$TARGET" -p "$(nproc)" /bulba/bootmnt/bulba/rootfs.squashfs >/dev/null; }; then
+	log "unsquashfs failed, falling back to a plain copy"
+	cp -a /bulba/rootfs/. "$TARGET/"
+fi
+mkdir -p "$TARGET/boot/efi"
+mount "$P1" "$TARGET/boot/efi"
+
+ROOT_UUID=$(blkid -s PARTUUID -o value "$P3")
+SWAP_UUID=$(blkid -s PARTUUID -o value "$P2")
+ESP_UUID=$(blkid -s PARTUUID -o value "$P1")
+ZONEINFO_ROOT=$(readlink -f "$TARGET/usr/share/zoneinfo")
+ZONEINFO=$(readlink -f "$TARGET/usr/share/zoneinfo/$SYS_TZ")
+[[ "$ZONEINFO" == "$ZONEINFO_ROOT/"* && -f "$ZONEINFO" ]] || fail "unknown timezone: $SYS_TZ"
+cat > "$TARGET/etc/fstab" <<EOF
+# BulbaOS
+PARTUUID=$ROOT_UUID / btrfs rw,noatime,compress=zstd:15,ssd,discard=async,space_cache=v2,commit=120 0 0
+PARTUUID=$ESP_UUID /boot/efi vfat umask=0077 0 2
+PARTUUID=$SWAP_UUID none swap sw 0 0
+EOF
+
+for d in dev proc sys run; do mount --bind "/$d" "$TARGET/$d"; done
+
+log "building installed initramfs with Booster"
+KERNEL_RELEASE=""
+for module_dir in "$TARGET"/usr/lib/modules/*; do
+	[ -d "$module_dir" ] && KERNEL_RELEASE=${module_dir##*/} && break
+done
+[ -n "$KERNEL_RELEASE" ] || fail "target kernel modules not found"
+if ! chroot "$TARGET" /usr/bin/booster build -f --compression=zstd --kernel-version="$KERNEL_RELEASE" /boot/initramfs-linux.img; then
+	printf '[bulba-install] ERROR: Booster failed; continuing without an installed initramfs\n' >&2
+	rm -f "$TARGET/boot/initramfs-linux.img" || true
+fi
+
+log "installing systemd-boot and the EFI-stub kernel"
+KERNEL=""
+for k in "$TARGET/boot/vmlinuz-linux" "$TARGET/boot/bzImage" "$TARGET/boot/Image"; do
+	[ -f "$k" ] && KERNEL=$k && break
+done
+[ -n "$KERNEL" ] || KERNEL=/bulba/bootmnt/boot/vmlinuz-linux
+[ -f "$KERNEL" ] || fail "kernel image not found"
+
+BOOT="$TARGET/boot/efi"
+if [ -d "$TARGET/usr/share/bulba/secureboot" ]; then
+	mkdir -p "$BOOT/EFI/bulba/secureboot"
+	cp -a "$TARGET/usr/share/bulba/secureboot/." "$BOOT/EFI/bulba/secureboot/" 2>/dev/null || true
+fi
+install -Dm644 "$KERNEL" "$BOOT/EFI/bulba/vmlinuz-linux"
+mkdir -p "$BOOT/loader/entries"
+SB="$TARGET/usr/lib/systemd/boot/efi/systemd-bootx64.efi"
+[ -f "$SB" ] || fail "systemd-boot binary not found in the live image"
+install -Dm644 "$SB" "$BOOT/EFI/systemd/systemd-bootx64.efi"
+install -Dm644 "$SB" "$BOOT/EFI/BOOT/BOOTX64.EFI"
+
+cat > "$BOOT/loader/loader.conf" <<'EOF'
+default bulba
+timeout 0
+editor no
+EOF
+cat > "$BOOT/loader/entries/bulba.conf" <<EOF
+title BulbaOS (kernel stub)
+linux /EFI/bulba/vmlinuz-linux
+options root=PARTUUID=$ROOT_UUID rw quiet loglevel=3 nvidia-drm.modeset=1 console=tty0 console=ttyS0,115200 zswap.enabled=0 split_lock_detect=off nowatchdog amd_pstate=active mem_sleep_default=deep resume=PARTUUID=$SWAP_UUID
+EOF
+# The live UKI carries a LABEL-based cmdline and would be auto-discovered
+# by systemd-boot before the correct loader entry; do not copy it.
+
+if [ -f "$TARGET/boot/initramfs-linux.img" ]; then
+	install -Dm644 "$TARGET/boot/initramfs-linux.img" "$BOOT/EFI/bulba/initramfs-linux.img"
+	sed -i '/^linux /a initrd /EFI/bulba/initramfs-linux.img' "$BOOT/loader/entries/bulba.conf"
+fi
+
+log "configuring the installed system"
+printf '%s\n' "$HOSTNAME" > "$TARGET/etc/hostname"
+cat > "$TARGET/etc/hosts" <<EOF
+127.0.0.1 localhost
+::1 localhost
+127.0.1.1 $HOSTNAME.localdomain $HOSTNAME
+EOF
+printf 'LANG=%s\n' "$SYS_LANG" > "$TARGET/etc/locale.conf"
+printf 'KEYMAP=%s\n' "$SYS_KEYMAP" > "$TARGET/etc/vconsole.conf"
+ln -sf "/usr/share/zoneinfo/$SYS_TZ" "$TARGET/etc/localtime"
+printf '%s\n' "$SYS_TZ" > "$TARGET/etc/timezone"
+XKB_LAYOUT=$SYS_KEYMAP
+XKB_VARIANT=""
+case "$SYS_KEYMAP" in
+	dvorak) XKB_LAYOUT=us; XKB_VARIANT=dvorak ;;
+	colemak) XKB_LAYOUT=us; XKB_VARIANT=colemak ;;
+esac
+mkdir -p "$TARGET/etc/sway/config.d"
+cat > "$TARGET/etc/sway/config.d/10-keyboard.conf" <<EOF
+input "type:keyboard" {
+    xkb_layout $XKB_LAYOUT
+EOF
+[ -n "$XKB_VARIANT" ] && printf '    xkb_variant %s\n' "$XKB_VARIANT" >> "$TARGET/etc/sway/config.d/10-keyboard.conf"
+printf '}\n' >> "$TARGET/etc/sway/config.d/10-keyboard.conf"
+mkdir -p "$TARGET/etc/X11/xorg.conf.d"
+cat > "$TARGET/etc/X11/xorg.conf.d/00-keyboard.conf" <<EOF
+Section "InputClass"
+    Identifier "system-keyboard"
+    MatchIsKeyboard "on"
+    Option "XkbLayout" "$XKB_LAYOUT"
+    Option "XkbVariant" "$XKB_VARIANT"
+EndSection
+EOF
+
+cat > "$TARGET/tmp/bulba-setup.sh" <<'EOS'
+#!/bin/bash
+set -e
+for g in wheel video render audio input; do
+	grep -q "^$g:" /etc/group || groupadd "$g"
+done
+if id "$BULBA_USER" >/dev/null 2>&1; then
+	echo "refusing existing account: $BULBA_USER" >&2
+	exit 1
+fi
+if getent group "$BULBA_USER" >/dev/null 2>&1; then
+	echo "account name collides with an existing group: $BULBA_USER" >&2
+	exit 1
+fi
+useradd -m -U -K HOME_MODE=0700 -G wheel,video,render,audio,input -s /bin/bash "$BULBA_USER"
+mkdir -p /var/lib/bulba
+chown "$BULBA_USER:$BULBA_USER" /var/lib/bulba
+chmod 700 /var/lib/bulba
+if [ "$BULBA_OOBE" = 1 ]; then
+	usermod -L "$BULBA_USER"
+	rm -f /etc/bulba/oobe-done /var/lib/bulba/oobe-done /var/lib/bulba/oobe-request.json
+	touch /etc/bulba/oobe-pending
+else
+	printf '%s:%s\n' "$BULBA_USER" "$BULBA_PASSWORD" | chpasswd -c SHA512 -s 100000
+	touch /etc/bulba/oobe-done
+	rm -f /etc/bulba/oobe-pending
+fi
+passwd -l root >/dev/null 2>&1 || true
+mkdir -p /etc/sudoers.d /etc/systemd/system/bulba-session.service.d
+printf '%%wheel ALL=(ALL:ALL) ALL\n' > /etc/sudoers.d/wheel
+chmod 440 /etc/sudoers.d/wheel
+PRIMARY_GROUP=$(id -gn "$BULBA_USER")
+printf '%s ALL=(root) NOPASSWD: /usr/bin/systemctl start bulba-oobe-apply.service, /usr/bin/systemctl restart --no-block bulba-session.service\n' "$BULBA_USER" > /etc/sudoers.d/50-bulba-oobe
+chmod 440 /etc/sudoers.d/50-bulba-oobe
+printf '[Service]\nUser=%s\nGroup=%s\nEnvironment=HOME=/home/%s\nEnvironment=USER=%s\nEnvironment=LOGNAME=%s\n' "$BULBA_USER" "$PRIMARY_GROUP" "$BULBA_USER" "$BULBA_USER" "$BULBA_USER" > /etc/systemd/system/bulba-session.service.d/10-install-user.conf
+if [ -f /etc/sudoers ] && ! grep -q '@includedir /etc/sudoers.d' /etc/sudoers; then
+	printf '@includedir /etc/sudoers.d\n' >> /etc/sudoers
+fi
+rm -f /etc/machine-id /var/lib/dbus/machine-id
+systemd-machine-id-setup
+systemctl enable NetworkManager systemd-resolved bulba-session.service >/dev/null 2>&1 || true
+systemctl set-default graphical.target >/dev/null 2>&1 || true
+EOS
+chmod 755 "$TARGET/tmp/bulba-setup.sh"
+chroot "$TARGET" /usr/bin/env BULBA_USER="$USERNAME" BULBA_PASSWORD="$PASSWORD" BULBA_OOBE="$OOBE_MODE" /bin/bash /tmp/bulba-setup.sh
+rm -f "$TARGET/tmp/bulba-setup.sh"
+
+# The installed system must not start the live installer.
+rm -f "$TARGET/var/lib/dbus/machine-id"
+cp -f "$TARGET/etc/machine-id" "$TARGET/var/lib/dbus/machine-id"
+rm -f "$TARGET/etc/bulba/live"
+rm -f "$TARGET/usr/bin/bulba-installer" "$TARGET/usr/bin/bulba-install" "$TARGET/usr/bin/cage"
+rm -f "$TARGET/etc/systemd/system/serial-getty@.service.d/autologin.conf"
+rm -f "$TARGET/etc/systemd/system/getty@.service.d/autologin.conf"
+rm -f "$TARGET/etc/profile.d/99-bulba-live.sh"
+rm -f "$TARGET/etc/systemd/system/multi-user.target.wants/bulba-onboarding.service"
+rm -f "$TARGET/etc/systemd/system/graphical.target.wants/bulba-oobe.service"
+rm -f "$TARGET/etc/systemd/system/bulba-oobe.service"
+rm -f "$TARGET/etc/systemd/journald.conf.d/99-bulba.conf"
+rmdir "$TARGET/etc/systemd/system/serial-getty@.service.d" 2>/dev/null || true
+
+# Hardware profile for the store and the first-boot service.
+mkdir -p "$TARGET/etc/bulba"
+if [ -x /usr/bin/bulba-hwdetect ]; then
+	/usr/bin/bulba-hwdetect > "$TARGET/etc/bulba/hardware.conf" || true
+fi
+if [ -x /usr/bin/bulba-hw-prune ]; then
+	/usr/bin/bulba-hw-prune --root "$TARGET" || true
+fi
+
+if [ -x /usr/bin/bulb ]; then
+	install -Dm755 /usr/bin/bulb "$TARGET/usr/bin/bulb"
+fi
+mkdir -p "$TARGET/etc/bulb" "$TARGET/var/lib/bulb" "$TARGET/var/cache/bulb"
+[ -f "$TARGET/etc/bulb/repos.conf" ] || : > "$TARGET/etc/bulb/repos.conf"
+
+for d in run sys proc dev; do umount -R "$TARGET/$d" 2>/dev/null || true; done
+sync
+umount -R "$TARGET" 2>/dev/null || true
+
+command -v efibootmgr >/dev/null 2>&1 || fail "efibootmgr is required to install the UEFI boot entry"
+efibootmgr -c -d "$DISK" -p 1 -L "BulbaOS" -l '\EFI\BOOT\BOOTX64.EFI'
+efibootmgr -v | grep -q 'BulbaOS' || fail "UEFI boot entry was not created"
+
+log "INSTALL_DONE disk=$DISK root=PARTUUID=$ROOT_UUID"

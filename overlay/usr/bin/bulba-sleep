@@ -1,0 +1,49 @@
+#!/bin/sh
+# BulbaOS sleep profile: pick S3/s2idle, battery-aware hibernate delay,
+# and report real drain after resume.
+set -u
+conf=/etc/bulba/sleep.conf
+mem=auto
+delay=3h
+[ -f "$conf" ] && . "$conf"
+
+vendor=$(cat /sys/class/dmi/id/sys_vendor 2>/dev/null | tr ' ' '_' || echo unknown)
+product=$(cat /sys/class/dmi/id/product_name 2>/dev/null | tr ' ' '_' || echo unknown)
+quirk=/usr/lib/bulba/sleep/quirks/${vendor}-${product}.conf
+[ -f "$quirk" ] && . "$quirk"
+
+battery=""
+for b in /sys/class/power_supply/BAT*; do [ -e "$b/capacity" ] && battery=$b && break; done
+ac=1
+for a in /sys/class/power_supply/AC /sys/class/power_supply/ADP1 /sys/class/power_supply/ACAD; do
+	[ -e "$a/online" ] && ac=$(cat "$a/online")
+done
+
+case "${1:-apply}" in
+apply)
+	[ "$mem" != auto ] && echo "$mem" > /sys/power/mem_sleep 2>/dev/null || true
+	# A low battery must hibernate sooner; on AC, long suspend is fine.
+	if [ -n "$battery" ] && [ "$ac" = 0 ]; then
+		cap=$(cat "$battery/capacity")
+		[ "$cap" -lt 20 ] && delay=20m
+	fi
+	mkdir -p /etc/systemd/sleep.conf.d
+	printf '[Sleep]\nHibernateDelaySec=%s\n' "$delay" > /etc/systemd/sleep.conf.d/99-bulba-local.conf
+	echo "sleep: mem=$(cat /sys/power/mem_sleep 2>/dev/null) hibernate=$delay quirk=$quirk"
+	;;
+report)
+	full=$(cat "$battery/energy_full" 2>/dev/null || echo 0)
+	awk -v full="$full" '
+		/ pre /  { pt=$1; pe=$2 }
+		/ post / { qt=$1; qe=$2 }
+		END {
+			if (!pt || !qt) { print "no sleep record"; exit }
+			h=(qt-pt)/3600; wh=(pe-qe)/1000000
+			pct=(full > 0) ? wh/(full/1000000)*100 : 0
+			printf "sleep %.0f s, drain %.3f Wh (%.2f %%/h)\n", qt-pt, wh, (h > 0 ? pct/h : 0)
+		}' /run/bulba-sleep.log 2>/dev/null
+	;;
+test) exec /usr/bin/bulba-sleep-test "${2:-60}" ;;
+status) echo "mem=$(cat /sys/power/mem_sleep 2>/dev/null)"; cat /etc/systemd/sleep.conf.d/99-bulba-local.conf 2>/dev/null; /usr/bin/bulba-sleep report 2>/dev/null || true ;;
+*) echo "usage: bulba-sleep [apply|report|test [sec]|status]" >&2; exit 2 ;;
+esac

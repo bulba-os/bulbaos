@@ -1,0 +1,11 @@
+[Unit]
+Description=BulbaOS battery charge limit
+ConditionPathExistsGlob=/sys/class/power_supply/BAT*
+After=sysinit.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/bulba-battery
+
+[Install]
+WantedBy=multi-user.target

@@ -1,0 +1,21 @@
+[package]
+name = "htop"
+version = "3.5.3"
+release = 1
+arch = "x86_64"
+desc = "Interactive process viewer"
+license = "GPL-2.0-or-later"
+deps = ["glibc", "ncurses"]
+provides = ["htop"]
+conflicts = []
+
+[[source]]
+url = "https://github.com/htop-dev/htop/releases/download/3.5.3/htop-3.5.3.tar.xz"
+blake3 = "ddc0bb9e1f9d7c4f47309c9202ab6f2aa7f5080bf03e3b4d952ea4ed047ac122"
+extract = true
+strip = 1
+
+[build]
+build = ["./configure --prefix=\"$PREFIX\" --disable-sensors --disable-capabilities --without-libunwind", "make"]
+check = ["./htop --version"]
+install = ["make DESTDIR=\"$DESTDIR\" install"]

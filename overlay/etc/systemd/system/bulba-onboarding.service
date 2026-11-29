@@ -1,0 +1,18 @@
+[Unit]
+Description=BulbaOS first-run onboarding
+ConditionPathExists=!/var/lib/bulba/onboarding-done
+ConditionPathExists=/dev/dri/card0
+After=systemd-udev-settle.service dbus.service
+Before=getty@tty1.service
+Conflicts=getty@tty1.service
+
+[Service]
+Type=simple
+Environment=XDG_RUNTIME_DIR=/run/bulba-onboarding
+ExecStartPre=/bin/mkdir -p -m 700 /run/bulba-onboarding
+Environment=LC_ALL=C
+ExecStart=/usr/bin/dbus-run-session -- /usr/bin/cage -- /usr/bin/bulba-installer
+TimeoutStartSec=30min
+
+[Install]
+WantedBy=multi-user.target

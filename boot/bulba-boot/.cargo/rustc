@@ -1,0 +1,2 @@
+#!/bin/sh
+exec rustup run 1.100.0-x86_64-unknown-linux-gnu rustc "$@"

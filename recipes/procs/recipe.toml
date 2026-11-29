@@ -1,0 +1,20 @@
+[package]
+name = "procs"
+version = "0.14.12"
+release = 1
+arch = "x86_64"
+desc = "Modern replacement for ps"
+license = "MIT"
+deps = []
+provides = ["procs"]
+conflicts = []
+
+[[source]]
+url = "https://github.com/dalance/procs/releases/download/v0.14.12/procs-v0.14.12-x86_64-linux.zip"
+blake3 = "ebf3bb6d0fb4d7c4ed56c9e93f96fac14e03491f27cf75ff516ac3687739e978"
+extract = false
+
+[build]
+build = ["unzip -q procs-v0.14.12-x86_64-linux.zip", "strip --strip-unneeded procs"]
+check = ["./procs --version"]
+install = ["install -Dm755 procs \"$DESTDIR/usr/bin/procs\""]

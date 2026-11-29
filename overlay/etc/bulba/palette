@@ -1,0 +1,16 @@
+[dark]
+bg=010307
+panel=0e1014
+panel2=07090d
+border=242629
+fg=f2f2f2
+muted=666769
+accent=ffa62b
+[light]
+bg=e1e6e9
+panel=f1f3f5
+panel2=d9dde0
+border=bdc1c3
+fg=111111
+muted=838687
+accent=ffa62b

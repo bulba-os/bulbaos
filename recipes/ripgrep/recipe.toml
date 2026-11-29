@@ -1,0 +1,21 @@
+[package]
+name = "ripgrep"
+version = "16.0.0"
+release = 1
+arch = "x86_64"
+desc = "Line-oriented search tool using regex syntax"
+license = "MIT OR Apache-2.0"
+deps = []
+provides = ["ripgrep"]
+conflicts = []
+
+[[source]]
+url = "https://github.com/BurntSushi/ripgrep/releases/download/16.0.0/ripgrep-16.0.0-x86_64-unknown-linux-musl.tar.gz"
+blake3 = "677cc2159f9cd8e15f5a7c3f9a6c9b75b53594ef0e7c10f7bff23d1e962a79e8"
+extract = true
+strip = 1
+
+[build]
+build = ["strip --strip-unneeded rg"]
+check = ["./rg --version"]
+install = ["install -Dm755 rg \"$DESTDIR/usr/bin/rg\" && install -Dm644 doc/rg.1 \"$DESTDIR/usr/share/man/man1/rg.1\" && install -Dm644 LICENSE-MIT \"$DESTDIR/usr/share/licenses/ripgrep/LICENSE-MIT\" && install -Dm644 COPYING \"$DESTDIR/usr/share/licenses/ripgrep/COPYING\""]

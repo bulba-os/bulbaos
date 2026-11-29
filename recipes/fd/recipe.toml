@@ -1,0 +1,21 @@
+[package]
+name = "fd"
+version = "10.5.2"
+release = 1
+arch = "x86_64"
+desc = "Simple and fast alternative to find"
+license = "MIT OR Apache-2.0"
+deps = []
+provides = ["fd"]
+conflicts = []
+
+[[source]]
+url = "https://github.com/sharkdp/fd/releases/download/v10.5.2/fd-v10.5.2-x86_64-unknown-linux-musl.tar.gz"
+blake3 = "874eb5953fe613310e2d7ef7c177aef9248e114a4ed37e784ec6acb2466cc3d4"
+extract = true
+strip = 1
+
+[build]
+build = ["strip --strip-unneeded fd"]
+check = ["./fd --version"]
+install = ["install -Dm755 fd \"$DESTDIR/usr/bin/fd\" && install -Dm644 fd.1 \"$DESTDIR/usr/share/man/man1/fd.1\" && install -Dm644 LICENSE-MIT \"$DESTDIR/usr/share/licenses/fd/LICENSE-MIT\" && install -Dm644 LICENSE-APACHE \"$DESTDIR/usr/share/licenses/fd/LICENSE-APACHE\""]

@@ -1,0 +1,77 @@
+#!/bin/sh
+# Decide the BulbaOS light/dark theme and publish it to /etc/bulba/theme.
+# Sun position comes from LAT/LON in /etc/bulba/theme.conf; without usable
+# coordinates it falls back to the configured day/night window.
+set -eu
+CONF=/etc/bulba/theme.conf
+OUT=/etc/bulba/theme
+MODE=auto
+LAT=55.7558
+LON=37.6173
+DAY_START=07:00
+NIGHT_START=19:00
+
+if [ -r "$CONF" ]; then
+	# shellcheck disable=SC1090
+	. "$CONF"
+fi
+
+if [ "$MODE" = light ] || [ "$MODE" = dark ]; then
+	printf '%s\n' "$MODE" > "$OUT"
+	exit 0
+fi
+
+now_min=$(date +%H | awk '{print $1*60}')
+now_min=$((now_min + $(date +%M | awk '{print $1}')))
+tz=$(date +%z)
+tz_min=$(printf '%s' "$tz" | awk '{sign=substr($0,1,1)=="-"?-1:1; h=substr($0,2,2)+0; m=substr($0,4,2)+0; print sign*(h*60+m)}')
+doy=$(date +%j | awk '{print $1+0}')
+
+verdict=$(awk -v lat="$LAT" -v lon="$LON" -v doy="$doy" -v tz="$tz_min" -v now="$now_min" 'function tan(x) { return sin(x)/cos(x) }
+BEGIN {
+	pi=3.14159265358979; rad=pi/180
+	g=2*pi/365*(doy-1+0.5)
+	eq=229.18*(0.000075+0.001868*cos(g)-0.032077*sin(g)-0.014615*cos(2*g)-0.040849*sin(2*g))
+	decl=0.006918-0.399912*cos(g)+0.070257*sin(g)-0.006758*cos(2*g)+0.000907*sin(2*g)-0.002697*cos(3*g)+0.00148*sin(3*g)
+	cosha=cos(90.833*rad)/(cos(lat*rad)*cos(decl))-tan(lat*rad)*tan(decl)
+	if (cosha < -1 || cosha > 1) { print "fallback"; exit }
+	ha=acos(cosha)/rad
+	sunrise=720-4*(lon+ha)-eq+tz
+	sunset=720-4*(lon-ha)-eq+tz
+	if (now >= sunrise && now < sunset) print "light"; else print "dark"
+}')
+
+case "$verdict" in
+	light|dark) printf '%s\n' "$verdict" > "$OUT" ;;
+	*)
+		day=${DAY_START%:*}; night=${NIGHT_START%:*}
+		day=$((10#$day * 60)); night=$((10#$night * 60))
+		if [ "$now_min" -ge "$day" ] && [ "$now_min" -lt "$night" ]; then
+			echo light > "$OUT"
+		else
+			echo dark > "$OUT"
+		fi
+		;;
+esac
+
+if command -v bulba-palette >/dev/null 2>&1 && [ -r /usr/share/backgrounds/bulbaos.png ]; then
+	bulba-palette /usr/share/backgrounds/bulbaos.png /etc/bulba/palette >/dev/null 2>&1 || true
+fi
+
+mode=$(cat "$OUT")
+dark=0
+if [ "$mode" = "dark" ]; then dark=1; fi
+for ver in 3.0 4.0; do
+	cfg="/etc/gtk-$ver/settings.ini"
+	mkdir -p "$(dirname "$cfg")"
+	cat > "$cfg" <<EOF
+[Settings]
+gtk-theme-name=Adwaita
+gtk-icon-theme-name=Adwaita
+gtk-cursor-theme-name=Adwaita
+gtk-cursor-theme-size=24
+gtk-font-name=Cantarell 10
+gtk-decoration-layout=:minimize,close
+gtk-application-prefer-dark-theme=$dark
+EOF
+done

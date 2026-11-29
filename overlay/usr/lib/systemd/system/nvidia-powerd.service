@@ -1,0 +1,11 @@
+[Unit]
+Description=NVIDIA Dynamic Power Management
+After=nvidia-persistenced.service
+ConditionPathExists=/dev/nvidiactl
+
+[Service]
+ExecStart=/usr/bin/nvidia-powerd
+Restart=on-failure
+
+[Install]
+WantedBy=multi-user.target

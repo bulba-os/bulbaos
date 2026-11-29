@@ -1,0 +1,24 @@
+[package]
+name = "hello"
+version = "1.0.0"
+release = 1
+arch = "x86_64"
+desc = "hello from a bulb recipe"
+license = "MIT"
+deps = []
+provides = ["hello"]
+conflicts = []
+
+[[source]]
+path = "hello.c"
+blake3 = "0f23b267b577af0992cf20e83172e8a0c92359ed85598176141856c46c6a68c3"
+extract = false
+
+[build]
+build = ["cc -O2 -o hello hello.c"]
+install = ["install -Dm755 hello \"$DESTDIR/usr/bin/hello\""]
+
+[[subpackage]]
+name = "hello-bin"
+desc = "hello binary"
+paths = ["usr/bin"]

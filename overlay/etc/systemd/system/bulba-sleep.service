@@ -1,0 +1,12 @@
+[Unit]
+Description=BulbaOS sleep profile
+After=sysinit.target
+ConditionPathExists=/sys/power/state
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/bin/bulba-sleep apply
+
+[Install]
+WantedBy=multi-user.target

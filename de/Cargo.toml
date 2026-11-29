@@ -1,0 +1,9 @@
+[workspace]
+resolver = "2"
+members = [
+    "bulba-oobe-apply","bulba-comp", "bulba-shell", "bulba-settings", "bulba-palette", "bulba-installer", "bulba-oobe"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2021"
+license = "GPL-3.0-only"

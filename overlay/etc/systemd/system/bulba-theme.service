@@ -1,0 +1,8 @@
+[Unit]
+Description=BulbaOS automatic light/dark theme
+After=local-fs.target
+ConditionPathExists=/etc/bulba/theme.conf
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/bulba-theme

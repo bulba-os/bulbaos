@@ -1,0 +1,100 @@
+#!/bin/sh
+# Build the BulbaOS live ISO: squashfs root + initramfs + hybrid GRUB.
+set -eu
+ROOT=$(cd "$(dirname "$0")/.." && pwd)
+BR="${BR_OUT:-$ROOT/buildroot/output}"
+TARGET="$BR/target"
+IMAGES="$BR/images"
+ISODIR="${ISO_STAGE:-$ROOT/build/iso}"
+OUT="${ISO_OUT:-$ROOT/build/bulbaos.iso}"
+
+[ -d "$TARGET" ] || { echo "Buildroot target missing; run the Buildroot build first" >&2; exit 1; }
+[ -f "$IMAGES/bzImage" ] || { echo "kernel image missing in $IMAGES" >&2; exit 1; }
+[ -f "$ROOT/build/initramfs-live.img" ] || "$ROOT/scripts/mkinitramfs.sh"
+
+# The target may be root-owned after a previous ISO build; take it back for staging.
+if [ "$(id -u)" -ne 0 ]; then
+	sudo -n chown -R "$(id -u):$(id -g)" "$TARGET"
+fi
+
+rm -rf "$ISODIR"
+mkdir -p "$ISODIR/boot/grub" "$ISODIR/bulba"
+
+# Live marker: the live system starts the GUI installer on tty1.
+mkdir -p "$TARGET/etc/bulba"
+: > "$TARGET/etc/bulba/live"
+
+# Ship our own tools in the live image (post-build may have run before they existed).
+rsync -a "$ROOT/overlay/" "$TARGET/"
+install -Dm755 "$ROOT/build/bulb" "$TARGET/usr/bin/bulb"
+install -Dm755 "$ROOT/installer/bulba-install.sh" "$TARGET/usr/bin/bulba-install"
+rm -f "$TARGET/etc/systemd/system/graphical.target.wants/bulba-oobe.service"
+rm -f "$TARGET/etc/systemd/system/graphical.target.wants/bulba-session.service"
+rm -f "$TARGET/etc/systemd/system/multi-user.target.wants/bulba-oobe-apply.service"
+rm -f "$TARGET/etc/systemd/system/bulba-oobe.service"
+if [ -f "$TARGET/etc/sudoers.d/50-bulba-oobe" ]; then
+	chmod 440 "$TARGET/etc/sudoers.d/50-bulba-oobe"
+fi
+if [ -x "$ROOT/de/target/usr/bin/bulba-installer" ]; then
+	install -Dm755 "$ROOT/de/target/usr/bin/bulba-installer" "$TARGET/usr/bin/bulba-installer"
+elif [ -x "$ROOT/build/bulba-installer" ]; then
+	install -Dm755 "$ROOT/build/bulba-installer" "$TARGET/usr/bin/bulba-installer"
+fi
+if [ -x "$ROOT/build/scx_lavd" ]; then
+	install -Dm755 "$ROOT/build/scx_lavd" "$TARGET/usr/bin/scx_lavd"
+fi
+
+# Development-only data is not part of a minimal runtime image.
+rm -rf "$TARGET/usr/share/vulkan/registry" "$TARGET/usr/share/man" "$TARGET/usr/share/bash-completion"
+rm -rf "$TARGET/usr/include" "$TARGET/usr/lib/pkgconfig" "$TARGET/usr/share/pkgconfig" "$TARGET/usr/lib/cmake"
+find "$TARGET" -name '*.a' -delete 2>/dev/null || true
+
+# Buildroot keeps the systemd-boot EFI binary in images/, not in target/.
+if [ -f "$IMAGES/efi-part/EFI/BOOT/bootx64.efi" ]; then
+	install -Dm644 "$IMAGES/efi-part/EFI/BOOT/bootx64.efi" "$TARGET/usr/lib/systemd/boot/efi/systemd-bootx64.efi"
+fi
+"$ROOT/scripts/sign-secureboot.sh" "$TARGET" "$IMAGES" 2>/dev/null || true
+if [ "$(id -u)" -eq 0 ]; then chown -R "$(id -u):$(id -g)" "$TARGET"; else sudo -n chown -R "$(id -u):$(id -g)" "$TARGET" 2>/dev/null || true; fi
+
+cp "$IMAGES/bzImage" "$ISODIR/boot/vmlinuz-linux"
+"$ROOT/scripts/build-uki.sh" "$TARGET" "$IMAGES" 2>/dev/null || true
+cp "$ROOT/build/initramfs-live.img" "$ISODIR/boot/initramfs-live.img"
+
+echo "creating squashfs"
+if [ "$(id -u)" -eq 0 ]; then
+	chown -R 0:0 "$TARGET"
+else
+	sudo -n chown -R 0:0 "$TARGET"
+fi
+# chown clears setuid/setgid; restore the privileged helpers the installed system needs.
+for f in usr/bin/sudo usr/bin/su usr/bin/passwd usr/bin/chsh usr/bin/chfn usr/bin/newgrp usr/bin/pkexec usr/bin/fusermount3 usr/sbin/unix_chkpwd; do
+	[ -e "$TARGET/$f" ] || continue
+	if [ "$(id -u)" -eq 0 ]; then chmod 4755 "$TARGET/$f"; else sudo -n chmod 4755 "$TARGET/$f"; fi
+done
+mksquashfs "$TARGET" "$ISODIR/bulba/rootfs.squashfs" \
+	-comp zstd -Xcompression-level 22 -b 1M -processors "$(nproc)" \
+	-noappend -no-progress -quiet
+
+cat > "$ISODIR/boot/grub/grub.cfg" <<'EOF'
+set default=0
+set timeout=0
+serial --unit=0 --speed=115200
+terminal_input console serial
+terminal_output console serial
+menuentry "BulbaOS 0.1 (live)" {
+	linux /boot/vmlinuz-linux console=tty0 console=ttyS0,115200 quiet loglevel=3 zswap.enabled=0 split_lock_detect=off nowatchdog amd_pstate=active
+	initrd /boot/initramfs-live.img
+}
+menuentry "BulbaOS 0.1 (safe graphics)" {
+	linux /boot/vmlinuz-linux console=tty0 console=ttyS0,115200 nomodeset quiet loglevel=3 zswap.enabled=0 split_lock_detect=off nowatchdog amd_pstate=active
+	initrd /boot/initramfs-live.img
+}
+menuentry "BulbaOS 0.1 (console)" {
+	linux /boot/vmlinuz-linux console=tty0 console=ttyS0,115200 bulba.console=1 quiet loglevel=3 zswap.enabled=0 split_lock_detect=off nowatchdog amd_pstate=active
+	initrd /boot/initramfs-live.img
+}
+EOF
+
+echo "building ISO"
+grub-mkrescue -o "$OUT" "$ISODIR" -- -volid BULBAOS 2>&1 | tail -5
+ls -lh "$OUT"

@@ -1,0 +1,1 @@
+bulba ALL=(root) NOPASSWD: /usr/bin/systemctl start bulba-oobe-apply.service, /usr/bin/systemctl restart --no-block bulba-session.service

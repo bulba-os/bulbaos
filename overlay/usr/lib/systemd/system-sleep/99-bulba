@@ -1,0 +1,21 @@
+#!/bin/sh
+# Run at suspend/hibernate time. Logs battery energy so drain can be measured.
+set -u
+state=${1:-}
+case "$state" in
+pre)
+	/usr/bin/bulba-power powersave 2>/dev/null || true
+	for b in /sys/class/power_supply/BAT*; do
+		[ -e "$b/energy_now" ] || continue
+		printf '%s pre %s %s\n' "$(date +%s)" "$(cat "$b/energy_now")" "${2:-}" >> /run/bulba-sleep.log
+	done
+	;;
+post)
+	/usr/bin/bulba-power auto 2>/dev/null || true
+	for b in /sys/class/power_supply/BAT*; do
+		[ -e "$b/energy_now" ] || continue
+		printf '%s post %s %s\n' "$(date +%s)" "$(cat "$b/energy_now")" "${2:-}" >> /run/bulba-sleep.log
+	done
+	/usr/bin/bulba-sleep report >> /run/bulba-sleep-last 2>/dev/null || true
+	;;
+esac

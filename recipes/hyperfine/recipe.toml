@@ -1,0 +1,21 @@
+[package]
+name = "hyperfine"
+version = "2.0.0"
+release = 1
+arch = "x86_64"
+desc = "Command-line benchmarking tool"
+license = "MIT OR Apache-2.0"
+deps = []
+provides = ["hyperfine"]
+conflicts = []
+
+[[source]]
+url = "https://github.com/sharkdp/hyperfine/releases/download/v2.0.0/hyperfine-v2.0.0-x86_64-unknown-linux-musl.tar.gz"
+blake3 = "af714844ed5a4400b59e3463a856dc9bcdcdce0f8d40976bb2a721818b1a421b"
+extract = true
+strip = 1
+
+[build]
+build = ["strip --strip-unneeded hyperfine"]
+check = ["./hyperfine --version"]
+install = ["install -Dm755 hyperfine \"$DESTDIR/usr/bin/hyperfine\" && install -Dm644 hyperfine.1 \"$DESTDIR/usr/share/man/man1/hyperfine.1\" && install -Dm644 LICENSE-MIT \"$DESTDIR/usr/share/licenses/hyperfine/LICENSE-MIT\" && install -Dm644 LICENSE-APACHE \"$DESTDIR/usr/share/licenses/hyperfine/LICENSE-APACHE\""]

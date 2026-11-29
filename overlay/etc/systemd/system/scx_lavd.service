@@ -1,0 +1,15 @@
+[Unit]
+Description=scx_lavd sched_ext gaming scheduler
+ConditionPathExists=/sys/kernel/sched_ext
+After=sysinit.target
+Before=multi-user.target
+
+[Service]
+Type=simple
+ExecStart=/usr/bin/scx_lavd --autopilot
+Restart=no
+LimitMEMLOCK=infinity
+Nice=-10
+
+[Install]
+WantedBy=multi-user.target

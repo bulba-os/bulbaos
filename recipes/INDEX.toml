@@ -1,0 +1,204 @@
+schema_version = 1
+
+[[package]]
+name = "bat"
+version = "0.27.0"
+desc = "Cat clone with syntax highlighting and Git integration"
+license = "MIT OR Apache-2.0"
+channel = "official"
+
+[[package]]
+name = "bottom"
+version = "0.15.0"
+desc = "Cross-platform system monitor with graphs"
+license = "MIT"
+channel = "community"
+
+[[package]]
+name = "delta"
+version = "0.23.0"
+desc = "Viewer for Git and diff output"
+license = "MIT"
+channel = "community"
+
+[[package]]
+name = "duf"
+version = "0.9.1"
+desc = "Disk usage and free space utility"
+license = "MIT"
+channel = "community"
+
+[[package]]
+name = "dust"
+version = "1.2.8"
+desc = "More intuitive version of du"
+license = "Apache-2.0"
+channel = "community"
+
+[[package]]
+name = "fastfetch"
+version = "2.72.0"
+desc = "Fast system information display"
+license = "MIT"
+channel = "community"
+
+[[package]]
+name = "fd"
+version = "10.5.2"
+desc = "Simple and fast alternative to find"
+license = "MIT OR Apache-2.0"
+channel = "official"
+
+[[package]]
+name = "fzf"
+version = "0.75.0"
+desc = "General-purpose command-line fuzzy finder"
+license = "MIT"
+channel = "official"
+
+[[package]]
+name = "hello"
+version = "1.0.0"
+desc = "hello from a bulb recipe"
+license = "MIT"
+channel = "community"
+
+[[package]]
+name = "htop"
+version = "3.5.3"
+desc = "Interactive process viewer"
+license = "GPL-2.0-or-later"
+channel = "official"
+
+[[package]]
+name = "hyperfine"
+version = "2.0.0"
+desc = "Command-line benchmarking tool"
+license = "MIT OR Apache-2.0"
+channel = "community"
+
+[[package]]
+name = "jq"
+version = "1.7.1"
+desc = "Command-line JSON processor"
+license = "MIT"
+channel = "official"
+
+[[package]]
+name = "just"
+version = "1.59.0"
+desc = "Command runner"
+license = "CC0-1.0"
+channel = "community"
+
+[[package]]
+name = "lazygit"
+version = "0.66.3"
+desc = "Terminal UI for Git commands"
+license = "MIT"
+channel = "community"
+
+[[package]]
+name = "less"
+version = "710"
+desc = "Pager for terminal output"
+license = "GPL-3.0-or-later"
+channel = "community"
+
+[[package]]
+name = "lz4"
+version = "1.11.1"
+desc = "LZ4 compression tools and library"
+license = "BSD-2-Clause"
+channel = "community"
+
+[[package]]
+name = "micro"
+version = "2.0.15"
+desc = "Modern terminal text editor"
+license = "MIT"
+channel = "community"
+
+[[package]]
+name = "nano"
+version = "9.3"
+desc = "Small friendly terminal text editor"
+license = "GPL-3.0-or-later"
+channel = "official"
+
+[[package]]
+name = "procs"
+version = "0.14.12"
+desc = "Modern replacement for ps"
+license = "MIT"
+channel = "community"
+
+[[package]]
+name = "ripgrep"
+version = "16.0.0"
+desc = "Line-oriented search tool using regex syntax"
+license = "MIT OR Apache-2.0"
+channel = "official"
+
+[[package]]
+name = "rsync"
+version = "3.5.2"
+desc = "Fast incremental file transfer utility"
+license = "GPL-3.0-or-later"
+channel = "community"
+
+[[package]]
+name = "sd"
+version = "1.1.0"
+desc = "Intuitive find and replace CLI"
+license = "MIT"
+channel = "community"
+
+[[package]]
+name = "starship"
+version = "1.27.0"
+desc = "Minimal cross-shell prompt"
+license = "ISC"
+channel = "community"
+
+[[package]]
+name = "tmux"
+version = "3.8"
+desc = "Terminal multiplexer"
+license = "ISC"
+channel = "official"
+
+[[package]]
+name = "wget"
+version = "1.25.0"
+desc = "Command-line file downloader"
+license = "GPL-3.0-or-later"
+channel = "community"
+
+[[package]]
+name = "yazi"
+version = "26.9.1"
+desc = "Terminal file manager with image previews"
+license = "MIT"
+channel = "community"
+
+[[package]]
+name = "zellij"
+version = "0.46.1"
+desc = "Terminal workspace and multiplexer"
+license = "ISC"
+channel = "community"
+
+[[package]]
+name = "zoxide"
+version = "0.10.0"
+desc = "Smarter cd command for navigating directories"
+license = "MIT"
+channel = "official"
+
+[[package]]
+name = "zstd"
+version = "1.6.0"
+desc = "Zstandard compression tools and library"
+license = "BSD-3-Clause"
+channel = "community"

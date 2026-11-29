@@ -1,0 +1,20 @@
+[package]
+name = "lz4"
+version = "1.11.1"
+release = 1
+arch = "x86_64"
+desc = "LZ4 compression tools and library"
+license = "BSD-2-Clause"
+deps = ["glibc"]
+provides = ["lz4"]
+conflicts = []
+
+[[source]]
+url = "https://github.com/lz4/lz4/releases/download/v1.11.1/lz4-1.11.1.tar.gz"
+blake3 = "014c3b145ea43c4290396744b4ebd4439072f79c217c688a30b7086fb699819e"
+extract = true
+strip = 1
+
+[build]
+build = ["make"]
+install = ["make PREFIX=\"$PREFIX\" DESTDIR=\"$DESTDIR\" install"]

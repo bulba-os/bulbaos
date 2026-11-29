@@ -1,0 +1,13 @@
+[Unit]
+Description=NVIDIA Persistence Daemon
+After=sysinit.target local-fs.target
+ConditionPathExists=/dev/nvidiactl
+
+[Service]
+Type=forking
+ExecStart=/usr/bin/nvidia-persistenced --user root
+ExecStop=/usr/bin/nvidia-persistenced --user root --no-persistence-mode
+Restart=on-failure
+
+[Install]
+WantedBy=multi-user.target

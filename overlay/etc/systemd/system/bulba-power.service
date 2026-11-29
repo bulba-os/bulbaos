@@ -1,0 +1,11 @@
+[Unit]
+Description=BulbaOS power policy (battery/AC profiles)
+After=sysinit.target
+ConditionPathExists=/sys/class/power_supply
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/bulba-power auto
+
+[Install]
+WantedBy=multi-user.target

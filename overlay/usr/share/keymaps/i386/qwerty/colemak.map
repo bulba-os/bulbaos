@@ -1,0 +1,20 @@
+keymaps 0-127
+include "us.map"
+
+keycode 18 = f F
+keycode 19 = p P
+keycode 20 = g G
+keycode 21 = j J
+keycode 22 = l L
+keycode 23 = u U
+keycode 24 = y Y
+keycode 25 = semicolon colon
+keycode 31 = r R
+keycode 32 = s S
+keycode 33 = t T
+keycode 34 = d D
+keycode 36 = n N
+keycode 37 = e E
+keycode 38 = i I
+keycode 39 = o O
+keycode 49 = k K

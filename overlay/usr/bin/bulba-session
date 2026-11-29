@@ -1,0 +1,44 @@
+#!/bin/sh
+# BulbaOS session: own Smithay compositor, then the GTK shell.
+set -eu
+export XDG_RUNTIME_DIR="${XDG_RUNTIME_DIR:-/run/user/$(id -u)}"
+mkdir -p "$XDG_RUNTIME_DIR"
+chmod 700 "$XDG_RUNTIME_DIR"
+export XDG_SESSION_TYPE=wayland
+export XDG_CURRENT_DESKTOP=BulbaOS
+export MOZ_ENABLE_WAYLAND=1
+export LIBSEAT_BACKEND=seatd
+export WAYLAND_DISPLAY=wayland-0
+export GSK_RENDERER=gl
+if [ -r /etc/bulba/keyboard.conf ]; then
+	set -a
+	# shellcheck source=/dev/null
+	. /etc/bulba/keyboard.conf
+	set +a
+fi
+
+bulba-comp --tty-udev >"$XDG_RUNTIME_DIR/bulba-comp.log" 2>&1 &
+COMP=$!
+trap 'kill "$COMP" 2>/dev/null || true' EXIT INT TERM
+
+# Wait for the compositor socket and use whichever name it actually took.
+i=0
+while [ ! -S "${XDG_RUNTIME_DIR:-/run/user/$(id -u)}/$WAYLAND_DISPLAY" ] && [ "$i" -lt 50 ]; do
+	sleep 0.1
+	i=$((i + 1))
+done
+for sock in "${XDG_RUNTIME_DIR:-/run/user/$(id -u)}"/wayland-*; do
+	if [ -S "$sock" ]; then
+		WAYLAND_DISPLAY=$(basename "$sock")
+		export WAYLAND_DISPLAY
+	fi
+done
+
+if [ ! -f /etc/bulba/oobe-done ]; then
+	dbus-run-session -- bulba-oobe >"$XDG_RUNTIME_DIR/bulba-oobe.log" 2>&1
+	[ -f /etc/bulba/oobe-done ] || exit 1
+	sudo -n /usr/bin/systemctl restart --no-block bulba-session.service
+	exit 0
+fi
+
+exec dbus-run-session -- bulba-shell

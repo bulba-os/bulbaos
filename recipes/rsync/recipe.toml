@@ -1,0 +1,20 @@
+[package]
+name = "rsync"
+version = "3.5.2"
+release = 1
+arch = "x86_64"
+desc = "Fast incremental file transfer utility"
+license = "GPL-3.0-or-later"
+deps = ["glibc"]
+provides = ["rsync"]
+conflicts = []
+
+[[source]]
+url = "https://github.com/RsyncProject/rsync/releases/download/v3.5.2/rsync-3.5.2.tar.gz"
+blake3 = "d1158c22500357c8441886f9dbc1d88333366464c05da222b2d8b57bc90826d8"
+extract = true
+strip = 1
+
+[build]
+build = ["./configure --prefix=\"$PREFIX\" --with-included-zlib --with-included-popt --disable-openssl --disable-md2man --disable-xxhash --disable-zstd --disable-lz4 --disable-idn --disable-acl-support", "make"]
+install = ["make DESTDIR=\"$DESTDIR\" install"]

@@ -1,0 +1,1 @@
+ACTION=="change", SUBSYSTEM=="power_supply", TAG+="systemd", ENV{SYSTEMD_WANTS}="bulba-power.service"

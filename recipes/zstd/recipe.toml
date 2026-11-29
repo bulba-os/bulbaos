@@ -1,0 +1,20 @@
+[package]
+name = "zstd"
+version = "1.6.0"
+release = 1
+arch = "x86_64"
+desc = "Zstandard compression tools and library"
+license = "BSD-3-Clause"
+deps = ["glibc", "lz4", "xz", "zlib"]
+provides = ["zstd"]
+conflicts = []
+
+[[source]]
+url = "https://github.com/meta/zstd/releases/download/v1.6.0/zstd-1.6.0.tar.gz"
+blake3 = "0251aabf5ba86cd431ee8e4112eaa36e029ac55b30f5074bda42ed8069e5a780"
+extract = true
+strip = 1
+
+[build]
+build = ["make"]
+install = ["make PREFIX=\"$PREFIX\" DESTDIR=\"$DESTDIR\" install"]

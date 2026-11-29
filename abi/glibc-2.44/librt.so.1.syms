@@ -1,0 +1,14 @@
+__cxa_finalize@GLIBC_2.2.5
+GLIBC_2.2.5
+GLIBC_2.3.3
+GLIBC_2.3.4
+GLIBC_2.4
+GLIBC_2.7
+__libc_fatal@GLIBC_PRIVATE
+__libc_unwind_link_get@GLIBC_PRIVATE
+__librt_version_placeholder@GLIBC_2.2.5
+__librt_version_placeholder@GLIBC_2.3.3
+__librt_version_placeholder@GLIBC_2.3.4
+__librt_version_placeholder@GLIBC_2.4
+__librt_version_placeholder@GLIBC_2.7
+__pointer_chk_guard@GLIBC_PRIVATE

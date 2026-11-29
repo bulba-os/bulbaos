@@ -1,0 +1,58 @@
+#!/bin/sh
+# Remove firmware for hardware this machine does not have.
+# The live image carries all firmware; the installed system keeps only what it
+# can use. `bulb` can add the rest later from the store.
+set -eu
+root=${2:-}
+[ "${1:-}" = --root ] || { echo "usage: bulba-hw-prune --root DIR" >&2; exit 2; }
+conf=$root/etc/bulba/hardware.conf
+[ -f "$conf" ] || exit 0
+. "$conf"
+
+gpus=${gpus:-${gpu:-}}
+wifis=${wifis:-${wifi:-}}
+fw=$root/lib/firmware
+[ -d "$fw" ] || exit 0
+
+keep=""
+case ",$gpus," in
+	*,amd,*) keep="$keep amdgpu radeon" ;;
+esac
+case ",$gpus," in
+	*,intel,*) keep="$keep i915 xe" ;;
+esac
+case ",$gpus," in
+	*,nvidia,*) keep="$keep nvidia" ;;
+esac
+
+# Only prune GPU firmware when every GPU present was identified. Unknown or
+# empty detection keeps everything so an unsupported machine cannot lose a
+# driver blob.
+for g in amdgpu radeon i915 xe nvidia; do
+	case " $keep " in
+		*" $g "*) ;;
+		*)
+			case ",${gpus}," in
+				,none,|,virtio,|,,) rm -rf "$fw/$g" ;;
+				*) ;;
+			esac
+			;;
+	esac
+done
+
+# Wi-Fi/BT: prune only when the present adapter is known and is not one of
+# these; unknown keeps all.
+if [ -z "$wifis" ] || [ "$wifis" = none ]; then
+	rm -rf "$fw"/ath10k "$fw"/ath11k "$fw"/ath12k "$fw"/rtw88 "$fw"/rtw89 "$fw"/mediatek "$fw"/brcm
+	rm -rf "$fw"/intel/iwlwifi "$fw"/intel/ibt
+elif [ "$wifis" != other ]; then
+	for d in ath10k ath11k ath12k rtw88 rtw89 mediatek brcm; do
+		case ",$wifis," in
+			*,atheros,*) [ "$d" = ath10k ] || [ "$d" = ath11k ] || [ "$d" = ath12k ] || rm -rf "$fw/$d" ;;
+			*,realtek,*) [ "$d" = rtw88 ] || [ "$d" = rtw89 ] || rm -rf "$fw/$d" ;;
+			*,mediatek,*) [ "$d" = mediatek ] || rm -rf "$fw/$d" ;;
+			*,broadcom,*) [ "$d" = brcm ] || rm -rf "$fw/$d" ;;
+			*) rm -rf "$fw/$d" ;;
+		esac
+	done
+fi

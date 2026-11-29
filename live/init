@@ -1,0 +1,71 @@
+#!/bin/sh
+# BulbaOS live initramfs init: locate the boot medium, mount the squashfs
+# read-only, layer a tmpfs overlay, and switch_root into the live system.
+set -eu
+
+mount -t proc proc /proc
+mount -t sysfs sysfs /sys
+mount -t devtmpfs devtmpfs /dev 2>/dev/null || mount -t tmpfs tmpfs /dev
+mkdir -p /run /tmp /media /sysroot /bulba
+mount -t tmpfs tmpfs /run
+
+msg() { echo "[bulba-init] $*"; }
+
+find_medium() {
+	for d in /dev/sr0 /dev/sr1 /dev/sda /dev/sdb /dev/sdc /dev/sdd \
+		/dev/vda /dev/vdb /dev/nvme0n1 /dev/nvme1n1; do
+		[ -b "$d" ] || continue
+		if blkid "$d" 2>/dev/null | grep -q 'LABEL="BULBAOS"'; then
+			echo "$d"
+			return 0
+		fi
+	done
+	for d in /dev/sd*[0-9] /dev/vd*[0-9] /dev/nvme*[0-9]*p[0-9]; do
+		[ -b "$d" ] || continue
+		if blkid "$d" 2>/dev/null | grep -q 'LABEL="BULBAOS"'; then
+			echo "$d"
+			return 0
+		fi
+	done
+	return 1
+}
+
+MEDIUM=""
+i=0
+while [ $i -lt 30 ]; do
+	MEDIUM=$(find_medium || true)
+	[ -n "$MEDIUM" ] && break
+	sleep 0.2
+	i=$((i + 1))
+done
+if [ -z "$MEDIUM" ]; then
+	msg "boot medium with label BULBAOS not found; dropping to shell"
+	exec /bin/sh
+fi
+msg "boot medium: $MEDIUM"
+
+mount -o ro "$MEDIUM" /media
+if [ ! -f /media/bulba/rootfs.squashfs ]; then
+	msg "/bulba/rootfs.squashfs missing; dropping to shell"
+	exec /bin/sh
+fi
+
+mkdir -p /run/bulba/rootfs /run/bulba/overlay/upper /run/bulba/overlay/work
+mount -t squashfs -o ro,loop /media/bulba/rootfs.squashfs /run/bulba/rootfs
+mount -t overlay overlay \
+	-o lowerdir=/run/bulba/rootfs,upperdir=/run/bulba/overlay/upper,workdir=/run/bulba/overlay/work \
+	/sysroot
+
+# Keep the read-only squashfs and the boot medium reachable in the new root
+# for the installer, independent of systemd mounting a fresh /run.
+mkdir -p /sysroot/bulba/rootfs /sysroot/bulba/bootmnt /sysroot/run /sysroot/proc /sysroot/sys /sysroot/dev
+echo "$MEDIUM" > /sysroot/bulba/medium
+mount -o bind /run/bulba/rootfs /sysroot/bulba/rootfs
+mount -o bind /media /sysroot/bulba/bootmnt
+mount -o bind /run /sysroot/run
+mount -o bind /proc /sysroot/proc
+mount -o bind /sys /sysroot/sys
+mount -o bind /dev /sysroot/dev
+
+msg "switching root"
+exec switch_root /sysroot /sbin/init

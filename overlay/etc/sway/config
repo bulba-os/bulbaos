@@ -1,0 +1,11 @@
+set $mod Mod4
+font pango:DejaVu Sans 11
+default_border pixel 1
+gaps inner 4
+gaps outer 4
+exec swaybg -i /usr/share/backgrounds/bulbaos.png -m fill
+bindsym $mod+Return exec foot
+bindsym $mod+d exec foot
+bindsym $mod+Shift+q kill
+bindsym $mod+Shift+e exec swaymsg exit
+include /etc/sway/config.d/*

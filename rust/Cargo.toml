@@ -1,0 +1,47 @@
+[package]
+name = "bulb"
+version = "0.2.0"
+edition = "2021"
+description = "BulbaOS package manager"
+license = "GPL-3.0-only"
+
+[lib]
+name = "bulb_core"
+path = "src/lib.rs"
+
+[[bin]]
+name = "bulb"
+path = "src/bin/bulb.rs"
+
+[[bin]]
+name = "bulb-dev"
+path = "src/bin/bulb-dev.rs"
+
+[dependencies]
+anyhow = "1"
+blake3 = "1"
+crossterm = "0.28"
+ed25519-dalek = { version = "2", features = ["rand_core"] }
+hex = "0.4"
+rand = "0.8"
+ratatui = "0.29"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+tar = "0.4"
+toml = "0.8"
+tempfile = "3"
+ureq = { version = "2", features = ["tls"] }
+walkdir = "2"
+zstd = "0.13"
+ar = "0.9"
+flate2 = "1"
+xz2 = "0.1"
+bzip2 = "0.4"
+strsim = "0.11"
+
+[profile.release]
+opt-level = 3
+lto = "thin"
+codegen-units = 1
+panic = "abort"
+strip = true

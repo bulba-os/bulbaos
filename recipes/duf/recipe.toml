@@ -1,0 +1,21 @@
+[package]
+name = "duf"
+version = "0.9.1"
+release = 1
+arch = "x86_64"
+desc = "Disk usage and free space utility"
+license = "MIT"
+deps = []
+provides = ["duf"]
+conflicts = []
+
+[[source]]
+url = "https://github.com/muesli/duf/releases/download/v0.9.1/duf_0.9.1_linux_x86_64.tar.gz"
+blake3 = "37b3a98876a8de1da64210227f3247a1cc7a653149b7df6a36828d3d5f5502fa"
+extract = true
+strip = 0
+
+[build]
+build = ["strip --strip-unneeded duf"]
+check = ["./duf --version"]
+install = ["install -Dm755 duf \"$DESTDIR/usr/bin/duf\" && install -Dm644 duf.1 \"$DESTDIR/usr/share/man/man1/duf.1\""]

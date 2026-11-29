@@ -1,0 +1,83 @@
+#!/bin/sh
+# Detect the hardware BulbaOS is running on and print key=value pairs.
+# Used by the installer (choose drivers) and at first boot (refresh).
+set -eu
+
+cpu="unknown"
+isa="x86-64"
+flags=$(grep -m1 '^flags' /proc/cpuinfo 2>/dev/null || true)
+case "$flags" in
+	*avx512f*) isa="x86-64-v4" ;;
+	*avx2*fma*bmi2*) isa="x86-64-v3" ;;
+	*sse4_2*popcnt*) isa="x86-64-v2" ;;
+esac
+grep -qi 'AuthenticAMD' /proc/cpuinfo && cpu="amd"
+grep -qi 'GenuineIntel' /proc/cpuinfo && cpu="intel"
+
+gpus=""
+for line in $(lspci -nn 2>/dev/null | grep -Ei 'VGA compatible|3D controller|Display controller' || true); do
+	case "$line" in
+		*[[]10de:*) n=nvidia ;;
+		*[[]1002:*) n=amd ;;
+		*[[]8086:*) n=intel ;;
+		*[[]1af4:*) n=virtio ;;
+		*) continue ;;
+	esac
+	case ",$gpus," in
+		*",$n,"*) ;;
+		*) gpus="$gpus,$n" ;;
+	esac
+done
+gpus=${gpus#,}
+gpu=none
+[ -n "$gpus" ] && gpu=${gpus%%,*}
+
+wifis=""
+for line in $(lspci -nn 2>/dev/null | grep -Ei 'network controller|wireless' || true); do
+	case "$line" in
+		*[[]8086:*) n=intel ;;
+		*[[]168c:*) n=atheros ;;
+		*[[]14e4:*) n=broadcom ;;
+		*[[]10ec:*) n=realtek ;;
+		*[[]14c3:*) n=mediatek ;;
+		*) n=other ;;
+	esac
+	case ",$wifis," in
+		*",$n,"*) ;;
+		*) wifis="$wifis,$n" ;;
+	esac
+done
+wifis=${wifis#,}
+wifi=none
+[ -n "$wifis" ] && wifi=${wifis%%,*}
+
+audio="none"
+if lspci -nn 2>/dev/null | grep -qi 'audio device'; then
+	audio="hda"
+	case "$(lspci -nn 2>/dev/null | grep -i 'audio device')" in
+		*8086:*) audio="intel-hda" ;;
+		*1002:*) audio="amd-hda" ;;
+	esac
+fi
+
+chassis="desktop"
+ct=$(cat /sys/class/dmi/id/chassis_type 2>/dev/null || echo 0)
+case "$ct" in
+	8|9|10|14|31) chassis="laptop" ;;
+esac
+vendor=$(cat /sys/class/dmi/id/sys_vendor 2>/dev/null || echo unknown)
+model=$(cat /sys/class/dmi/id/product_name 2>/dev/null || echo unknown)
+quote() { printf '%s' "$1" | sed "s/'/'\\\\''/g"; }
+
+cat <<EOF
+cpu=$cpu
+isa=$isa
+gpu=$gpu
+gpus=$gpus
+wifi=$wifi
+wifis=$wifis
+audio=$audio
+chassis=$chassis
+vendor='$(quote "$vendor")'
+model='$(quote "$model")'
+EOF
