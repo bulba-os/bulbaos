@@ -1,3 +1,5 @@
+extern crate alloc;
+
 #[path = "../src/logic.rs"]
 mod logic;
 
@@ -5,12 +7,26 @@ fn utf16(value: &str) -> Vec<u16> {
     value.encode_utf16().collect()
 }
 
+fn entry(value: &str) -> logic::BootEntry {
+    logic::BootEntry::from_name(&utf16(value)).unwrap()
+}
+
 #[test]
-fn efi_suffix_is_case_insensitive() {
+fn efi_suffix_is_case_insensitive_and_requires_a_stem() {
     assert!(logic::is_efi(&utf16("vmlinuz.efi")));
     assert!(logic::is_efi(&utf16("VMLINUZ.EFI")));
     assert!(!logic::is_efi(&utf16("vmlinuz.efi.bak")));
     assert!(!logic::is_efi(&utf16("kernel")));
+    assert!(!logic::is_efi(&utf16(".efi")));
+}
+
+#[test]
+fn entry_names_reject_paths_and_the_manager() {
+    assert!(logic::BootEntry::from_name(&utf16("kernel.efi")).is_some());
+    assert!(logic::BootEntry::from_name(&utf16("bulba-boot.efi")).is_none());
+    assert!(logic::BootEntry::from_name(&utf16(".hidden.efi")).is_none());
+    assert!(logic::BootEntry::from_name(&utf16("dir\\kernel.efi")).is_none());
+    assert!(logic::BootEntry::from_name(&utf16("dir/kernel.efi")).is_none());
 }
 
 #[test]
@@ -21,14 +37,46 @@ fn recovery_name_is_exact_and_case_insensitive() {
 }
 
 #[test]
-fn recovery_hold_requires_repeats_and_resets_after_a_gap() {
+fn entries_are_sorted_deduplicated_and_put_recovery_last() {
+    let mut entries = vec![
+        entry("z.efi"),
+        entry("BULBAOS-RECOVERY.EFI"),
+        entry("bulbaos.efi"),
+        entry("alpha.efi"),
+        entry("ALPHA.EFI"),
+    ];
+    logic::sort_entries(&mut entries);
+    let names = entries
+        .iter()
+        .map(|entry| String::from_utf16(&entry.name).unwrap())
+        .collect::<Vec<_>>();
+    assert_eq!(
+        names,
+        ["bulbaos.efi", "ALPHA.EFI", "z.efi", "BULBAOS-RECOVERY.EFI"]
+    );
+    assert!(!entries[..3].iter().any(|entry| entry.recovery));
+    assert!(entries[3].recovery);
+}
+
+#[test]
+fn initrd_sidecar_replaces_only_the_efi_suffix() {
+    assert_eq!(
+        logic::initrd_name(&utf16("vmlinuz.efi")),
+        Some(utf16("vmlinuz.initrd"))
+    );
+    assert_eq!(logic::initrd_name(&utf16("kernel")), None);
+}
+
+#[test]
+fn recovery_hold_requires_repeats_and_resets_after_a_gap_or_other_key() {
     let mut hold = logic::RecoveryHold::default();
-    assert!(!hold.update(0, false));
     assert!(!hold.update(0, true));
+    assert!(!hold.update(100, false));
+    assert!(!hold.update(200, true));
     let mut selected = false;
-    for now_ms in (10..=1_600).step_by(10) {
+    for now_ms in (200..=1_700).step_by(10) {
         if hold.update(now_ms, true) {
-            assert!(now_ms >= logic::HOLD_MS);
+            assert!(now_ms >= 200 + logic::HOLD_MS);
             selected = true;
             break;
         }
@@ -41,4 +89,32 @@ fn recovery_hold_requires_repeats_and_resets_after_a_gap() {
     assert!(!hold.update(2_000, true));
     assert!(!hold.update(2_100, true));
     assert!(!hold.update(3_000, true));
+}
+
+#[test]
+fn menu_navigation_wraps_and_supports_home_end_and_enter() {
+    let mut menu = logic::MenuState::new(3, logic::MENU_TIMEOUT_MS);
+    assert_eq!(menu.key(logic::MenuKey::Up, 3), None);
+    assert_eq!(menu.selected(), 2);
+    assert_eq!(menu.key(logic::MenuKey::Down, 3), None);
+    assert_eq!(menu.selected(), 0);
+    menu.key(logic::MenuKey::End, 3);
+    assert_eq!(menu.selected(), 2);
+    menu.key(logic::MenuKey::Home, 3);
+    assert_eq!(menu.selected(), 0);
+    assert_eq!(menu.key(logic::MenuKey::Enter, 3), Some(0));
+}
+
+#[test]
+fn menu_timeout_boots_the_default_until_the_user_interacts() {
+    let mut menu = logic::MenuState::new(2, 5_000);
+    assert_eq!(menu.tick(4_999), None);
+    assert_eq!(menu.tick(5_000), Some(0));
+    assert_eq!(menu.remaining_secs(4_001), 1);
+
+    menu.disable_timeout();
+    menu.key(logic::MenuKey::Other, 2);
+    assert_eq!(menu.tick(5_000), None);
+    menu.key(logic::MenuKey::Down, 2);
+    assert_eq!(menu.key(logic::MenuKey::Enter, 2), Some(1));
 }

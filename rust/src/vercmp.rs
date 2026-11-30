@@ -14,25 +14,27 @@ pub fn vercmp(a: &str, b: &str) -> Ordering {
         let ad = ac.map(|c| c.is_ascii_digit()).unwrap_or(false);
         let bd = bc.map(|c| c.is_ascii_digit()).unwrap_or(false);
         if ad && bd {
-            let mut an = 0u64;
+            let mut an = String::new();
             while let Some(c) = ai.peek().copied() {
                 if !c.is_ascii_digit() {
                     break;
                 }
-                an = an.saturating_mul(10).saturating_add((c as u8 - b'0') as u64);
+                an.push(c);
                 ai.next();
             }
-            let mut bn = 0u64;
+            let mut bn = String::new();
             while let Some(c) = bi.peek().copied() {
                 if !c.is_ascii_digit() {
                     break;
                 }
-                bn = bn.saturating_mul(10).saturating_add((c as u8 - b'0') as u64);
+                bn.push(c);
                 bi.next();
             }
-            match an.cmp(&bn) {
+            let an = an.trim_start_matches('0');
+            let bn = bn.trim_start_matches('0');
+            match an.len().cmp(&bn.len()).then_with(|| an.cmp(bn)) {
                 Ordering::Equal => {}
-                o => return o,
+                other => return other,
             }
             continue;
         }
@@ -48,7 +50,11 @@ pub fn vercmp(a: &str, b: &str) -> Ordering {
                 let xd = x.is_ascii_digit();
                 let yd = y.is_ascii_digit();
                 if xd != yd {
-                    return if xd { Ordering::Greater } else { Ordering::Less };
+                    return if xd {
+                        Ordering::Greater
+                    } else {
+                        Ordering::Less
+                    };
                 }
                 if x != y {
                     return x.cmp(&y);
@@ -113,6 +119,11 @@ mod tests {
         assert_eq!(vercmp("1.0-2", "1.0-1"), Ordering::Greater);
         assert_eq!(vercmp("1.10", "1.9"), Ordering::Greater);
         assert_eq!(vercmp("2.0", "10.0"), Ordering::Less);
+        assert_eq!(
+            vercmp("18446744073709551616", "18446744073709551615"),
+            Ordering::Greater
+        );
+        assert_eq!(vercmp("0002", "2"), Ordering::Equal);
         assert!(dep_satisfied("libfoo>=1.0", "libfoo", "1.2"));
         assert!(!dep_satisfied("libfoo>=2.0", "libfoo", "1.2"));
     }

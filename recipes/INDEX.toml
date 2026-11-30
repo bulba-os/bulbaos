@@ -15,6 +15,20 @@ license = "MIT"
 channel = "community"
 
 [[package]]
+name = "bzip2"
+version = "1.0.8"
+desc = "Block-sorting file compressor and libbz2"
+license = "BSD-4-Clause"
+channel = "community"
+
+[[package]]
+name = "curl"
+version = "8.23.0"
+desc = "Command-line HTTP and HTTPS client with libcurl"
+license = "curl"
+channel = "community"
+
+[[package]]
 name = "delta"
 version = "0.23.0"
 desc = "Viewer for Git and diff output"
@@ -36,6 +50,13 @@ license = "Apache-2.0"
 channel = "community"
 
 [[package]]
+name = "ed"
+version = "1.22.6"
+desc = "Line-oriented text editor"
+license = "GPL-2.0-or-later"
+channel = "community"
+
+[[package]]
 name = "fastfetch"
 version = "2.72.0"
 desc = "Fast system information display"
@@ -50,11 +71,25 @@ license = "MIT OR Apache-2.0"
 channel = "official"
 
 [[package]]
+name = "file"
+version = "5.45"
+desc = "File type identification utility and libmagic"
+license = "BSD-2-Clause"
+channel = "community"
+
+[[package]]
 name = "fzf"
 version = "0.75.0"
 desc = "General-purpose command-line fuzzy finder"
 license = "MIT"
 channel = "official"
+
+[[package]]
+name = "gzip"
+version = "1.13"
+desc = "GNU compression and decompression utility"
+license = "GPL-3.0-or-later AND LGPL-2.1-or-later"
+channel = "community"
 
 [[package]]
 name = "hello"
@@ -106,6 +141,13 @@ license = "GPL-3.0-or-later"
 channel = "community"
 
 [[package]]
+name = "lsof"
+version = "4.99.5"
+desc = "List information about open files"
+license = "BSD-4-Clause"
+channel = "community"
+
+[[package]]
 name = "lz4"
 version = "1.11.1"
 desc = "LZ4 compression tools and library"
@@ -125,6 +167,20 @@ version = "9.3"
 desc = "Small friendly terminal text editor"
 license = "GPL-3.0-or-later"
 channel = "official"
+
+[[package]]
+name = "ncdu"
+version = "1.22"
+desc = "NCurses disk usage analyzer"
+license = "MIT"
+channel = "community"
+
+[[package]]
+name = "p7zip"
+version = "17.06"
+desc = "7-Zip file archiver with high compression ratio"
+license = "LGPL-2.1-or-later"
+channel = "community"
 
 [[package]]
 name = "procs"
@@ -162,6 +218,13 @@ license = "ISC"
 channel = "community"
 
 [[package]]
+name = "strace"
+version = "6.15"
+desc = "System call tracer and signal decoder"
+license = "LGPL-2.1-or-later"
+channel = "community"
+
+[[package]]
 name = "tmux"
 version = "3.8"
 desc = "Terminal multiplexer"
@@ -169,10 +232,38 @@ license = "ISC"
 channel = "official"
 
 [[package]]
+name = "tree"
+version = "2.2.1"
+desc = "Recursive directory listing utility"
+license = "GPL-2.0-or-later"
+channel = "community"
+
+[[package]]
+name = "unzip"
+version = "6.0"
+desc = "ZIP archive extraction utility"
+license = "Info-ZIP"
+channel = "community"
+
+[[package]]
 name = "wget"
 version = "1.25.0"
 desc = "Command-line file downloader"
 license = "GPL-3.0-or-later"
+channel = "community"
+
+[[package]]
+name = "which"
+version = "2.23"
+desc = "Locate a command in the executable search path"
+license = "GPL-3.0-or-later AND GPL-2.0-or-later AND LGPL-2.0-or-later"
+channel = "community"
+
+[[package]]
+name = "xz"
+version = "5.8.1"
+desc = "LZMA compression tools and liblzma"
+license = "0BSD AND GPL-2.0-or-later AND LGPL-2.1-or-later"
 channel = "community"
 
 [[package]]
@@ -187,6 +278,13 @@ name = "zellij"
 version = "0.46.1"
 desc = "Terminal workspace and multiplexer"
 license = "ISC"
+channel = "community"
+
+[[package]]
+name = "zip"
+version = "3.0"
+desc = "ZIP archive creation utility"
+license = "Info-ZIP"
 channel = "community"
 
 [[package]]

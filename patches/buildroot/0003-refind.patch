@@ -1,0 +1,70 @@
+diff --git a/package/Config.in b/package/Config.in
+index cf83c01..9a217f8 100644
+--- a/package/Config.in
++++ b/package/Config.in
+@@ -2616,6 +2616,7 @@ endif
+ 	source "package/redir/Config.in"
+ 	source "package/rp-pppoe/Config.in"
+ 	source "package/rpcbind/Config.in"
++	source "package/refind/Config.in"
+ 	source "package/rsh-redone/Config.in"
+ 	source "package/rsync/Config.in"
+ 	source "package/rtorrent/Config.in"
+diff --git a/package/refind/Config.in b/package/refind/Config.in
+new file mode 100644
+index 0000000..52b51c0
+--- /dev/null
++++ b/package/refind/Config.in
+@@ -0,0 +1,11 @@
++config BR2_PACKAGE_REFIND
++	bool "rEFInd UEFI boot manager"
++	depends on BR2_x86_64
++	depends on BR2_LINUX_KERNEL
++	select BR2_PACKAGE_HOST_PYTHON3
++	help
++	  rEFInd is a graphical UEFI boot manager. This package installs
++	  the official x86_64 EFI binary, filesystem drivers, icons and
++	  fonts for use as an alternative bootloader.
++
++	  https://www.rodsbooks.com/refind/
+diff --git a/package/refind/refind.hash b/package/refind/refind.hash
+new file mode 100644
+index 0000000..c27c2f3
+--- /dev/null
++++ b/package/refind/refind.hash
+@@ -0,0 +1,2 @@
++# Locally calculated after downloading from the official SourceForge release
++sha256  410c7828c4fec2f2179bd956073522415831d27c00416381b8f71153c190a311  refind-bin-0.14.2.zip
+diff --git a/package/refind/refind.mk b/package/refind/refind.mk
+new file mode 100644
+index 0000000..c125469
+--- /dev/null
++++ b/package/refind/refind.mk
+@@ -0,0 +1,27 @@
++################################################################################
++#
++# refind
++#
++################################################################################
++
++REFIND_VERSION = 0.14.2
++REFIND_SITE = https://downloads.sourceforge.net/project/refind/$(REFIND_VERSION)
++REFIND_SOURCE = refind-bin-$(REFIND_VERSION).zip
++REFIND_LICENSE = GPL-3.0
++REFIND_LICENSE_FILES = COPYING.txt
++
++define REFIND_EXTRACT_CMDS
++	$(HOST_DIR)/bin/python3 -m zipfile -e $(REFIND_DL_DIR)/$(REFIND_SOURCE) $(@D)
++endef
++
++define REFIND_INSTALL_TARGET_CMDS
++	$(INSTALL) -D -m 0644 $(@D)/refind-bin-$(REFIND_VERSION)/refind/refind_x64.efi \
++		$(TARGET_DIR)/usr/lib/refind/refind_x64.efi
++	$(INSTALL) -D -m 0644 $(@D)/refind-bin-$(REFIND_VERSION)/refind/refind.conf-sample \
++		$(TARGET_DIR)/usr/lib/refind/refind.conf
++	cp -a $(@D)/refind-bin-$(REFIND_VERSION)/refind/drivers_x64 $(TARGET_DIR)/usr/lib/refind/
++	cp -a $(@D)/refind-bin-$(REFIND_VERSION)/refind/icons $(TARGET_DIR)/usr/lib/refind/
++	cp -a $(@D)/refind-bin-$(REFIND_VERSION)/fonts $(TARGET_DIR)/usr/lib/refind/
++endef
++
++$(eval $(generic-package))

@@ -62,6 +62,7 @@ impl<BackendData: Backend> XwmHandler for AnvilState<BackendData> {
     fn map_window_request(&mut self, _xwm: XwmId, window: X11Surface) {
         window.set_mapped(true).unwrap();
         let window = WindowElement(Window::new_x11_window(window));
+        self.track_window(&window, false);
         place_new_window(
             &mut self.space,
             self.pointer.current_location(),
@@ -96,7 +97,15 @@ impl<BackendData: Backend> XwmHandler for AnvilState<BackendData> {
         }
     }
 
-    fn destroyed_window(&mut self, _xwm: XwmId, _window: X11Surface) {}
+    fn destroyed_window(&mut self, _xwm: XwmId, window: X11Surface) {
+        self.workspace_windows.retain(|tracked| {
+            tracked
+                .0
+                .x11_surface()
+                .map(|tracked| tracked != &window)
+                .unwrap_or(true)
+        });
+    }
 
     fn configure_request(
         &mut self,
@@ -165,20 +174,25 @@ impl<BackendData: Backend> XwmHandler for AnvilState<BackendData> {
     }
 
     fn fullscreen_request(&mut self, _xwm: XwmId, window: X11Surface) {
-        if let Some(elem) = self
+        let elem = self
             .space
             .elements()
             .find(|e| matches!(e.0.x11_surface(), Some(w) if w == &window))
-        {
-            let outputs_for_window = self.space.outputs_for_element(elem);
+            .cloned();
+        if let Some(elem) = elem {
+            let outputs_for_window = self.space.outputs_for_element(&elem);
             let output = outputs_for_window
                 .first()
                 // The window hasn't been mapped yet, use the primary output instead
                 .or_else(|| self.space.outputs().next())
-                // Assumes that at least one output exists
+                .cloned()
                 .expect("No outputs found");
-            let geometry = self.space.output_geometry(output).unwrap();
+            let geometry = self.space.output_geometry(&output).unwrap();
 
+            if let Some(location) = self.space.element_location(&elem) {
+                elem.save_location(location);
+                self.space.unmap_elem(&elem);
+            }
             window.set_fullscreen(true).unwrap();
             elem.set_ssd(false);
             window.configure(geometry).unwrap();
@@ -196,27 +210,33 @@ impl<BackendData: Backend> XwmHandler for AnvilState<BackendData> {
 
     fn unfullscreen_request(&mut self, _xwm: XwmId, window: X11Surface) {
         if let Some(elem) = self
-            .space
-            .elements()
+            .workspace_windows
+            .iter()
             .find(|e| matches!(e.0.x11_surface(), Some(w) if w == &window))
+            .cloned()
         {
             window.set_fullscreen(false).unwrap();
             elem.set_ssd(!window.is_decorated());
-            if let Some(output) = self.space.outputs().find(|o| {
+            let output = self.space.outputs().find(|o| {
                 o.user_data()
                     .get::<FullscreenSurface>()
                     .and_then(|f| f.get())
-                    .map(|w| &w == elem)
+                    .map(|w| w == elem)
                     .unwrap_or(false)
-            }) {
+            });
+            let output = output.cloned();
+            if let Some(output) = output {
                 trace!("Unfullscreening: {:?}", elem);
                 output
                     .user_data()
                     .get::<FullscreenSurface>()
                     .unwrap()
                     .clear();
-                window.configure(self.space.element_bbox(elem)).unwrap();
-                self.backend_data.reset_buffers(output);
+                self.map_window(&elem, true);
+                if let Some(bbox) = self.space.element_bbox(&elem) {
+                    let _ = window.configure(bbox);
+                }
+                self.backend_data.reset_buffers(&output);
             }
         }
     }

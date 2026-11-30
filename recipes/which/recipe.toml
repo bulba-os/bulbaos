@@ -1,0 +1,22 @@
+[package]
+name = "which"
+version = "2.23"
+release = 1
+arch = "x86_64"
+desc = "Locate a command in the executable search path"
+license = "GPL-3.0-or-later AND GPL-2.0-or-later AND LGPL-2.0-or-later"
+deps = ["glibc"]
+provides = ["which"]
+conflicts = []
+
+[[source]]
+url = "https://ftp.gnu.org/gnu/which/which-2.23.tar.gz"
+blake3 = "4c9fabc1ddc04ad376d577eedc764f90afdac61fb359420b959eb2de82bf7c2c"
+extract = true
+strip = 1
+
+[build]
+env = { CFLAGS = "-O2 -pipe" }
+build = ["./configure --prefix=\"$PREFIX\" --disable-nls", "make"]
+check = ["./which --version", "./which sh"]
+install = ["make DESTDIR=\"$DESTDIR\" install", "install -Dm644 COPYING \"$DESTDIR/usr/share/doc/which/COPYING\""]

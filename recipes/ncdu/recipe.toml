@@ -1,0 +1,22 @@
+[package]
+name = "ncdu"
+version = "1.22"
+release = 1
+arch = "x86_64"
+desc = "NCurses disk usage analyzer"
+license = "MIT"
+deps = ["glibc", "ncurses"]
+provides = ["ncdu"]
+conflicts = []
+
+[[source]]
+url = "https://dev.yorhel.nl/download/ncdu-1.22.tar.gz"
+blake3 = "b7838c03ded7207a328a26c840ec3d62d3be6bbf7269a70ea3430c6cbf065960"
+extract = true
+strip = 1
+
+[build]
+env = { CFLAGS = "-O2 -pipe" }
+build = ["./configure --prefix=\"$PREFIX\" --with-ncursesw", "make"]
+check = ["./ncdu --version", "./ncdu -0 -o /dev/null src"]
+install = ["make DESTDIR=\"$DESTDIR\" install", "install -Dm644 COPYING \"$DESTDIR/usr/share/doc/ncdu/COPYING\""]

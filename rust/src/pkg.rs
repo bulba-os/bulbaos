@@ -1,7 +1,7 @@
 use crate::model::{FileEntry, Manifest, Meta};
 use crate::util::safe_rel;
 use anyhow::{Context, Result};
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::fs::{self, File};
 use std::io::{Read, Write};
 use std::os::unix::fs::{MetadataExt, PermissionsExt};
@@ -27,9 +27,7 @@ fn tar_header(path: &str, size: u64, mode: u32, kind: tar::EntryType) -> Result<
 pub fn write_package(stage: &Path, meta_path: &Path, out: &Path) -> Result<Meta> {
     let meta: Meta = serde_json::from_slice(&fs::read(meta_path)?)
         .with_context(|| format!("parse {}", meta_path.display()))?;
-    if meta.name.is_empty() || meta.version.is_empty() {
-        anyhow::bail!("meta.json needs name and version");
-    }
+    validate_meta(&meta)?;
 
     let mut files: Vec<FileEntry> = Vec::new();
     let mut payload: HashMap<String, PathBuf> = HashMap::new();
@@ -38,8 +36,7 @@ pub fn write_package(stage: &Path, meta_path: &Path, out: &Path) -> Result<Meta>
     let mut entries: Vec<_> = WalkDir::new(stage)
         .follow_links(false)
         .into_iter()
-        .filter_map(|e| e.ok())
-        .collect();
+        .collect::<Result<_, _>>()?;
     entries.sort_by_key(|e| e.path().to_path_buf());
 
     for e in entries {
@@ -65,7 +62,14 @@ pub fn write_package(stage: &Path, meta_path: &Path, out: &Path) -> Result<Meta>
                 link: fs::read_link(p)?.to_string_lossy().to_string(),
             });
         } else if ft.is_dir() {
-            // Directories are recreated from file parents; empty dirs are skipped.
+            files.push(FileEntry {
+                path: rel,
+                kind: "dir".into(),
+                mode: md.permissions().mode() & 0o7777,
+                size: 0,
+                blake3: String::new(),
+                link: String::new(),
+            });
         } else if ft.is_file() {
             let ino = (md.dev(), md.ino());
             if let Some(first) = seen_inode.get(&ino) {
@@ -102,10 +106,20 @@ pub fn write_package(stage: &Path, meta_path: &Path, out: &Path) -> Result<Meta>
     {
         let mut tar = tar::Builder::new(&mut enc);
         let meta_json = serde_json::to_vec_pretty(&meta)?;
-        let mut h = tar_header("meta.json", meta_json.len() as u64, 0o644, tar::EntryType::Regular)?;
+        let mut h = tar_header(
+            "meta.json",
+            meta_json.len() as u64,
+            0o644,
+            tar::EntryType::Regular,
+        )?;
         tar.append(&h, meta_json.as_slice())?;
         let man_json = serde_json::to_vec_pretty(&manifest)?;
-        h = tar_header("manifest.json", man_json.len() as u64, 0o644, tar::EntryType::Regular)?;
+        h = tar_header(
+            "manifest.json",
+            man_json.len() as u64,
+            0o644,
+            tar::EntryType::Regular,
+        )?;
         tar.append(&h, man_json.as_slice())?;
         // Payload paths are deterministic and sorted by manifest order.
         for fe in &manifest.files {
@@ -154,107 +168,594 @@ pub fn read_manifest(path: &Path) -> Result<Manifest> {
     anyhow::bail!("{}: manifest.json not found", path.display())
 }
 
-/// Stream a package into root, verifying every payload file against the manifest.
-/// On failure, remove every path this package already committed.
-pub fn extract_package(pkg: &Path, root: &Path) -> Result<(Meta, Manifest)> {
-    let mut committed: Vec<PathBuf> = Vec::new();
-    let result = extract_inner(pkg, root, &mut committed);
-    if result.is_err() {
-        for p in committed.iter().rev() {
-            let _ = fs::remove_file(p);
-        }
+pub fn validate_meta(meta: &Meta) -> Result<()> {
+    crate::util::safe_file_name(&meta.name)?;
+    crate::util::safe_file_name(&meta.version)?;
+    if !meta.arch.is_empty() {
+        crate::util::safe_file_name(&meta.arch)?;
     }
-    result
+    Ok(())
 }
 
-fn extract_inner(pkg: &Path, root: &Path, committed: &mut Vec<PathBuf>) -> Result<(Meta, Manifest)> {
+pub fn valid_blake3(hash: &str) -> bool {
+    hash.len() == 64 && hash.bytes().all(|b| b.is_ascii_hexdigit())
+}
+
+pub fn validate_manifest(manifest: &Manifest) -> Result<()> {
+    let mut by_path = BTreeMap::new();
+    for f in &manifest.files {
+        let rel = crate::util::safe_rel(&f.path)?;
+        if rel.as_os_str() != Path::new(&f.path).as_os_str() || f.path.contains('\\') {
+            anyhow::bail!("non-canonical path in package: {}", f.path);
+        }
+        if by_path.insert(f.path.clone(), f).is_some() {
+            anyhow::bail!("duplicate path in package: {}", f.path);
+        }
+        match f.kind.as_str() {
+            "file" if valid_blake3(&f.blake3) => {}
+            "dir" | "symlink" | "hardlink" => {}
+            _ => anyhow::bail!("invalid manifest entry {}: {}", f.path, f.kind),
+        }
+    }
+    for f in &manifest.files {
+        if f.kind == "hardlink" {
+            let target = by_path
+                .get(&f.link)
+                .with_context(|| format!("hardlink {} has no file target {}", f.path, f.link))?;
+            if target.kind != "file" {
+                anyhow::bail!("hardlink {} target is not a file", f.path);
+            }
+        }
+        let mut ancestor = PathBuf::new();
+        let components: Vec<_> = Path::new(&f.path).components().collect();
+        let parent_len = components.len().saturating_sub(1);
+        for component in components.into_iter().take(parent_len) {
+            ancestor.push(component.as_os_str());
+            if let Some(parent) = by_path.get(&ancestor.to_string_lossy().to_string()) {
+                if parent.kind != "dir" {
+                    anyhow::bail!(
+                        "{} is nested under non-directory {}",
+                        f.path,
+                        ancestor.display()
+                    );
+                }
+            }
+        }
+    }
+    Ok(())
+}
+
+struct Backup {
+    dst: PathBuf,
+    dir: Option<tempfile::TempDir>,
+}
+
+pub struct Transaction {
+    root: PathBuf,
+    backups: Vec<Backup>,
+    created_paths: Vec<PathBuf>,
+    created_dirs: Vec<PathBuf>,
+    saved_dir_modes: HashMap<PathBuf, u32>,
+    checked_dirs: HashSet<PathBuf>,
+    active: bool,
+}
+
+impl Transaction {
+    pub fn new(root: &Path) -> Result<Self> {
+        fs::create_dir_all(root)?;
+        Ok(Self {
+            root: fs::canonicalize(root)?,
+            backups: Vec::new(),
+            created_paths: Vec::new(),
+            created_dirs: Vec::new(),
+            saved_dir_modes: HashMap::new(),
+            checked_dirs: HashSet::new(),
+            active: true,
+        })
+    }
+
+    fn ensure_parent(&mut self, dst: &Path) -> Result<()> {
+        let parent = dst.parent().context("package path has no parent")?;
+        let rel = parent.strip_prefix(&self.root)?;
+        let mut current = self.root.clone();
+        for component in rel.components() {
+            current.push(component.as_os_str());
+            if self.checked_dirs.contains(&current) {
+                continue;
+            }
+            match fs::symlink_metadata(&current) {
+                Ok(md) if md.is_dir() => {}
+                Ok(_) => anyhow::bail!("package path uses non-directory {}", current.display()),
+                Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+                    fs::create_dir(&current)?;
+                    self.created_dirs.push(current.clone());
+                }
+                Err(e) => return Err(e.into()),
+            }
+            self.checked_dirs.insert(current.clone());
+        }
+        Ok(())
+    }
+
+    pub fn prepare(&mut self, rel: &str, kind: &str) -> Result<PathBuf> {
+        self.prepare_inner(rel, kind, false)
+    }
+
+    pub fn prepare_remove(&mut self, rel: &str, kind: &str) -> Result<PathBuf> {
+        self.prepare_inner(rel, kind, true)
+    }
+
+    fn prepare_inner(&mut self, rel: &str, kind: &str, remove: bool) -> Result<PathBuf> {
+        let dst = self.root.join(crate::util::safe_rel(rel)?);
+        self.ensure_parent(&dst)?;
+        let exists = match fs::symlink_metadata(&dst) {
+            Ok(md) => {
+                if md.is_dir() {
+                    if kind != "dir" {
+                        anyhow::bail!("refusing to replace directory {}", dst.display());
+                    }
+                    if !remove {
+                        self.saved_dir_modes
+                            .entry(dst.clone())
+                            .or_insert(md.permissions().mode() & 0o7777);
+                        return Ok(dst);
+                    }
+                }
+                true
+            }
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => false,
+            Err(e) => return Err(e.into()),
+        };
+        if !exists && remove {
+            return Ok(dst);
+        }
+        if exists {
+            let dir = tempfile::Builder::new()
+                .prefix(".bulb-backup-")
+                .tempdir_in(&self.root)?;
+            let backup = dir.path().join("path");
+            fs::rename(&dst, &backup)?;
+            self.backups.push(Backup {
+                dst: dst.clone(),
+                dir: Some(dir),
+            });
+        }
+        self.created_paths.push(dst.clone());
+        if !remove && kind == "dir" {
+            fs::create_dir(&dst)?;
+        }
+        Ok(dst)
+    }
+
+    fn remove_path(path: &Path) -> Result<()> {
+        match fs::symlink_metadata(path) {
+            Ok(md) if md.is_dir() => fs::remove_dir_all(path).map_err(Into::into),
+            Ok(_) => fs::remove_file(path).map_err(Into::into),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
+            Err(e) => Err(e.into()),
+        }
+    }
+
+    pub fn rollback(&mut self) -> Result<()> {
+        if !self.active {
+            return Ok(());
+        }
+        let mut first_error = None;
+        for path in self.created_paths.iter().rev() {
+            if let Err(e) = Self::remove_path(path) {
+                first_error.get_or_insert(e);
+            }
+        }
+        for backup in self.backups.iter_mut().rev() {
+            if let Err(e) = Self::remove_path(&backup.dst) {
+                first_error.get_or_insert(e);
+            }
+            if let Some(dir) = backup.dir.take() {
+                let saved = dir.path().join("path");
+                if let Err(e) = fs::rename(&saved, &backup.dst) {
+                    first_error.get_or_insert(e.into());
+                    let _recovery_copy = dir.keep();
+                }
+            }
+        }
+        for dir in self.created_dirs.iter().rev() {
+            if let Err(e) = fs::remove_dir(dir) {
+                if e.kind() != std::io::ErrorKind::NotFound {
+                    first_error.get_or_insert(e.into());
+                }
+            }
+        }
+        for (path, mode) in &self.saved_dir_modes {
+            if let Err(e) = fs::set_permissions(path, fs::Permissions::from_mode(*mode)) {
+                first_error.get_or_insert(e.into());
+            }
+        }
+        self.backups.clear();
+        self.created_paths.clear();
+        self.created_dirs.clear();
+        self.saved_dir_modes.clear();
+        self.checked_dirs.clear();
+        self.active = false;
+        match first_error {
+            Some(e) => Err(e),
+            None => Ok(()),
+        }
+    }
+
+    pub fn commit(mut self) {
+        self.active = false;
+        self.backups.clear();
+        self.created_paths.clear();
+        self.created_dirs.clear();
+        self.saved_dir_modes.clear();
+        self.checked_dirs.clear();
+    }
+}
+
+impl Drop for Transaction {
+    fn drop(&mut self) {
+        let _ = self.rollback();
+    }
+}
+
+/// Stream a package into root and roll back every changed path on failure.
+pub fn extract_package(pkg: &Path, root: &Path) -> Result<(Meta, Manifest)> {
+    let mut tx = Transaction::new(root)?;
+    match extract_package_with_transaction(pkg, &mut tx) {
+        Ok(result) => {
+            tx.commit();
+            Ok(result)
+        }
+        Err(error) => {
+            if let Err(rollback) = tx.rollback() {
+                anyhow::bail!("{error:#}; rollback failed: {rollback:#}");
+            }
+            Err(error)
+        }
+    }
+}
+
+pub fn extract_package_with_transaction(
+    pkg: &Path,
+    tx: &mut Transaction,
+) -> Result<(Meta, Manifest)> {
     let f = File::open(pkg)?;
     let dec = zstd::Decoder::new(f)?;
     let mut tar = tar::Archive::new(dec);
     let mut meta: Option<Meta> = None;
     let mut manifest: Option<Manifest> = None;
     let mut by_path: HashMap<String, FileEntry> = HashMap::new();
-    let mut hardlinks: Vec<FileEntry> = Vec::new();
-    let mut symlinks: Vec<FileEntry> = Vec::new();
+    let mut payload_seen = HashSet::new();
 
-    for ent in tar.entries()? {
+    for (index, ent) in tar.entries()?.enumerate() {
         let mut ent = ent?;
-        let path = ent.path()?.to_string_lossy().replace('\\', "/");
+        let path = ent.path()?.to_string_lossy().to_string();
+        if path.contains('\\') {
+            anyhow::bail!("unsafe package path: {path}");
+        }
         if path == "meta.json" {
+            if index != 0 || meta.is_some() {
+                anyhow::bail!("meta.json must be the first and only metadata entry");
+            }
             let mut v = Vec::new();
-            ent.read_to_end(&mut v)?;
-            meta = Some(serde_json::from_slice(&v)?);
+            ent.take(16 * 1024 * 1024 + 1).read_to_end(&mut v)?;
+            if v.len() > 16 * 1024 * 1024 {
+                anyhow::bail!("meta.json is too large");
+            }
+            let parsed: Meta = serde_json::from_slice(&v)?;
+            validate_meta(&parsed)?;
+            meta = Some(parsed);
             continue;
         }
         if path == "manifest.json" {
-            let mut v = Vec::new();
-            ent.read_to_end(&mut v)?;
-            let m: Manifest = serde_json::from_slice(&v)?;
-            for f in &m.files {
-                by_path.insert(f.path.clone(), f.clone());
+            if index != 1 || manifest.is_some() {
+                anyhow::bail!("manifest.json must be the second and only manifest entry");
             }
-            manifest = Some(m);
+            let mut v = Vec::new();
+            ent.take(16 * 1024 * 1024 + 1).read_to_end(&mut v)?;
+            if v.len() > 16 * 1024 * 1024 {
+                anyhow::bail!("manifest.json is too large");
+            }
+            let parsed: Manifest = serde_json::from_slice(&v)?;
+            validate_manifest(&parsed)?;
+            by_path = parsed
+                .files
+                .iter()
+                .map(|f| (f.path.clone(), f.clone()))
+                .collect();
+            manifest = Some(parsed);
             continue;
         }
         let Some(rel) = path.strip_prefix("payload/") else {
-            continue;
+            anyhow::bail!("unexpected package entry: {path}");
         };
+        manifest.as_ref().context("payload before manifest.json")?;
         let fe = by_path
             .get(rel)
-            .with_context(|| format!("payload without manifest entry: {rel}"))?
-            .clone();
-        let dst = crate::util::root_path(root, rel)?;
-        if let Some(parent) = dst.parent() {
-            fs::create_dir_all(parent)?;
+            .with_context(|| format!("payload without manifest entry: {rel}"))?;
+        if fe.kind != "file" || !ent.header().entry_type().is_file() {
+            anyhow::bail!("{rel}: payload is not a regular file");
         }
-        let tmp = dst.with_extension(format!("bulb-tmp.{}", std::process::id()));
-        let mut out = File::create(&tmp)?;
+        if ent.header().size()? != fe.size {
+            anyhow::bail!("{rel}: payload size mismatch");
+        }
+        if !payload_seen.insert(rel.to_string()) {
+            anyhow::bail!("{rel}: duplicate payload");
+        }
+        let dst = tx.prepare(rel, "file")?;
+        let parent = dst.parent().context("package path has no parent")?;
+        let mut out = tempfile::NamedTempFile::new_in(parent)?;
         let mut hasher = blake3::Hasher::new();
         let mut buf = [0u8; 64 * 1024];
-        loop {
-            let n = ent.read(&mut buf)?;
+        let mut remaining = fe.size;
+        while remaining > 0 {
+            let want = remaining.min(buf.len() as u64) as usize;
+            let n = ent.read(&mut buf[..want])?;
             if n == 0 {
-                break;
+                anyhow::bail!("{rel}: truncated payload");
             }
             hasher.update(&buf[..n]);
             out.write_all(&buf[..n])?;
+            remaining -= n as u64;
+        }
+        if ent.read(&mut buf[..1])? != 0 {
+            anyhow::bail!("{rel}: payload size mismatch");
         }
         if hasher.finalize().to_hex().to_string() != fe.blake3 {
-            let _ = fs::remove_file(&tmp);
             anyhow::bail!("{rel}: payload hash mismatch");
         }
-        fs::set_permissions(&tmp, fs::Permissions::from_mode(fe.mode & 0o7777))?;
-        fs::rename(&tmp, &dst)?;
-        committed.push(dst);
+        out.as_file()
+            .set_permissions(fs::Permissions::from_mode(fe.mode & 0o7777))?;
+        out.persist(&dst).map_err(|e| e.error)?;
     }
 
     let meta = meta.context("meta.json missing")?;
     let manifest = manifest.context("manifest.json missing")?;
     for fe in &manifest.files {
-        match fe.kind.as_str() {
-            "hardlink" => hardlinks.push(fe.clone()),
-            "symlink" => symlinks.push(fe.clone()),
-            _ => {}
+        if fe.kind == "file" && !payload_seen.contains(&fe.path) {
+            anyhow::bail!("{}: payload missing", fe.path);
         }
     }
-    for fe in symlinks {
-        let dst = crate::util::root_path(root, &fe.path)?;
-        if let Some(parent) = dst.parent() {
-            fs::create_dir_all(parent)?;
-        }
-        let _ = fs::remove_file(&dst);
+    let mut dirs = Vec::new();
+    for fe in manifest.files.iter().filter(|f| f.kind == "dir") {
+        dirs.push((fe, tx.prepare(&fe.path, "dir")?));
+    }
+    for fe in manifest.files.iter().filter(|f| f.kind == "symlink") {
+        let dst = tx.prepare(&fe.path, "symlink")?;
         std::os::unix::fs::symlink(&fe.link, &dst)?;
-        committed.push(dst);
     }
-    for fe in hardlinks {
-        let dst = crate::util::root_path(root, &fe.path)?;
-        let src = crate::util::root_path(root, &fe.link)?;
-        if let Some(parent) = dst.parent() {
-            fs::create_dir_all(parent)?;
+    for fe in manifest.files.iter().filter(|f| f.kind == "hardlink") {
+        let dst = tx.prepare(&fe.path, "hardlink")?;
+        let src = tx.root.join(crate::util::safe_rel(&fe.link)?);
+        let md = fs::symlink_metadata(&src)?;
+        if !md.file_type().is_file() {
+            anyhow::bail!("hardlink {} target is not a regular file", fe.path);
         }
-        let _ = fs::remove_file(&dst);
-        fs::hard_link(&src, &dst)?;
-        committed.push(dst);
+        fs::hard_link(src, dst)?;
+    }
+    dirs.sort_by_key(|(file, _)| std::cmp::Reverse(Path::new(&file.path).components().count()));
+    for (file, dst) in dirs {
+        fs::set_permissions(dst, fs::Permissions::from_mode(file.mode & 0o7777))?;
     }
     Ok((meta, manifest))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn meta(name: &str) -> Meta {
+        Meta {
+            name: name.into(),
+            version: "1.0".into(),
+            ..Default::default()
+        }
+    }
+
+    fn raw_package(path: &Path, meta: Meta, manifest: Manifest, file: &str, data: &[u8]) {
+        let f = File::create(path).unwrap();
+        let mut enc = zstd::Encoder::new(f, 1).unwrap();
+        {
+            let mut tar = tar::Builder::new(&mut enc);
+            let json = serde_json::to_vec(&meta).unwrap();
+            tar.append(
+                &tar_header(
+                    "meta.json",
+                    json.len() as u64,
+                    0o644,
+                    tar::EntryType::Regular,
+                )
+                .unwrap(),
+                json.as_slice(),
+            )
+            .unwrap();
+            let json = serde_json::to_vec(&manifest).unwrap();
+            tar.append(
+                &tar_header(
+                    "manifest.json",
+                    json.len() as u64,
+                    0o644,
+                    tar::EntryType::Regular,
+                )
+                .unwrap(),
+                json.as_slice(),
+            )
+            .unwrap();
+            tar.append(
+                &tar_header(
+                    &format!("payload/{file}"),
+                    data.len() as u64,
+                    0o644,
+                    tar::EntryType::Regular,
+                )
+                .unwrap(),
+                data,
+            )
+            .unwrap();
+            tar.finish().unwrap();
+        }
+        enc.finish().unwrap();
+    }
+
+    #[test]
+    fn failed_extraction_restores_overwritten_file() {
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path().join("root");
+        fs::create_dir_all(root.join("usr/bin")).unwrap();
+        fs::write(root.join("usr/bin/tool"), b"original").unwrap();
+        let package = tmp.path().join("bad.bulb");
+        raw_package(
+            &package,
+            meta("bad"),
+            Manifest {
+                files: vec![FileEntry {
+                    path: "usr/bin/tool".into(),
+                    kind: "file".into(),
+                    mode: 0o755,
+                    size: 3,
+                    blake3: "00".repeat(32),
+                    link: String::new(),
+                }],
+            },
+            "usr/bin/tool",
+            b"bad",
+        );
+
+        assert!(extract_package(&package, &root).is_err());
+        assert_eq!(fs::read(root.join("usr/bin/tool")).unwrap(), b"original");
+    }
+
+    #[test]
+    fn transaction_rollback_restores_existing_directory_mode() {
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path().join("root");
+        let shared = root.join("usr/shared");
+        fs::create_dir_all(&shared).unwrap();
+        fs::set_permissions(&shared, fs::Permissions::from_mode(0o711)).unwrap();
+        let mut tx = Transaction::new(&root).unwrap();
+
+        let dir = tx.prepare("usr/shared", "dir").unwrap();
+        fs::set_permissions(dir, fs::Permissions::from_mode(0o700)).unwrap();
+        tx.rollback().unwrap();
+
+        assert_eq!(
+            fs::metadata(&shared).unwrap().permissions().mode() & 0o7777,
+            0o711
+        );
+    }
+
+    #[test]
+    fn extraction_rejects_symlinked_parent() {
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path().join("root");
+        let outside = tmp.path().join("outside");
+        let stage = tmp.path().join("stage");
+        fs::create_dir_all(&root).unwrap();
+        fs::create_dir_all(&outside).unwrap();
+        fs::create_dir_all(stage.join("usr/lib")).unwrap();
+        fs::write(stage.join("usr/lib/escape"), b"escape").unwrap();
+        fs::write(
+            tmp.path().join("meta.json"),
+            serde_json::to_vec(&meta("escape")).unwrap(),
+        )
+        .unwrap();
+        let package = tmp.path().join("escape.bulb");
+        write_package(&stage, &tmp.path().join("meta.json"), &package).unwrap();
+        std::os::unix::fs::symlink(&outside, root.join("usr")).unwrap();
+
+        assert!(extract_package(&package, &root).is_err());
+        assert!(!outside.join("lib/escape").exists());
+    }
+
+    #[test]
+    fn package_preserves_empty_directory_entries_and_modes() {
+        let tmp = tempfile::tempdir().unwrap();
+        let stage = tmp.path().join("stage");
+        let empty = stage.join("usr/share/empty");
+        let read_only = stage.join("usr/share/read-only");
+        let nested = read_only.join("nested");
+        fs::create_dir_all(&empty).unwrap();
+        fs::create_dir_all(&nested).unwrap();
+        fs::set_permissions(&empty, fs::Permissions::from_mode(0o711)).unwrap();
+        fs::set_permissions(&nested, fs::Permissions::from_mode(0o711)).unwrap();
+        fs::set_permissions(&read_only, fs::Permissions::from_mode(0o500)).unwrap();
+        let meta_path = tmp.path().join("meta.json");
+        fs::write(&meta_path, serde_json::to_vec(&meta("dirs")).unwrap()).unwrap();
+        let package = tmp.path().join("dirs.bulb");
+
+        write_package(&stage, &meta_path, &package).unwrap();
+
+        let manifest = read_manifest(&package).unwrap();
+        let dir = manifest
+            .files
+            .iter()
+            .find(|file| file.path == "usr/share/empty")
+            .expect("empty directory missing from manifest");
+        assert_eq!(dir.kind, "dir");
+        assert_eq!(dir.mode, 0o711);
+        assert_eq!(dir.size, 0);
+        let read_only_entry = manifest
+            .files
+            .iter()
+            .find(|file| file.path == "usr/share/read-only")
+            .expect("read-only directory missing from manifest");
+        assert_eq!(read_only_entry.kind, "dir");
+        assert_eq!(read_only_entry.mode, 0o500);
+        assert!(dir.blake3.is_empty());
+        assert!(dir.link.is_empty());
+
+        let root = tmp.path().join("root");
+        extract_package(&package, &root).unwrap();
+        let installed = root.join("usr/share/empty");
+        assert!(installed.is_dir());
+        assert_eq!(fs::read_dir(&installed).unwrap().count(), 0);
+        assert_eq!(
+            fs::metadata(&installed).unwrap().permissions().mode() & 0o7777,
+            0o711
+        );
+        let installed_read_only = root.join("usr/share/read-only");
+        assert_eq!(
+            fs::metadata(&installed_read_only)
+                .unwrap()
+                .permissions()
+                .mode()
+                & 0o7777,
+            0o500
+        );
+        assert_eq!(
+            fs::metadata(installed_read_only.join("nested"))
+                .unwrap()
+                .permissions()
+                .mode()
+                & 0o7777,
+            0o711
+        );
+        fs::set_permissions(&read_only, fs::Permissions::from_mode(0o755)).unwrap();
+        fs::set_permissions(&installed_read_only, fs::Permissions::from_mode(0o755)).unwrap();
+    }
+
+    #[test]
+    fn manifest_rejects_hardlink_outside_package() {
+        let manifest = Manifest {
+            files: vec![
+                FileEntry {
+                    path: "usr/bin/tool".into(),
+                    kind: "file".into(),
+                    mode: 0o755,
+                    size: 0,
+                    blake3: "00".repeat(32),
+                    link: String::new(),
+                },
+                FileEntry {
+                    path: "usr/bin/link".into(),
+                    kind: "hardlink".into(),
+                    mode: 0,
+                    size: 0,
+                    blake3: String::new(),
+                    link: "../../outside".into(),
+                },
+            ],
+        };
+        assert!(validate_manifest(&manifest).is_err());
+    }
 }

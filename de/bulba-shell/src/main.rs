@@ -1,7 +1,12 @@
 use std::cell::{Cell, RefCell};
+use std::ffi::OsString;
 use std::fs;
+use std::io::{Read, Write};
+use std::os::unix::net::UnixStream;
+use std::path::PathBuf;
 use std::process::Command;
 use std::rc::Rc;
+use std::time::Duration;
 
 use glib::prelude::ToValue;
 use gtk::prelude::*;
@@ -214,6 +219,39 @@ struct AppEntry {
     exec: String,
 }
 
+fn parse_app(text: &str) -> Option<AppEntry> {
+    let mut in_entry = false;
+    let mut name = None;
+    let mut exec = None;
+    let mut app_type = None;
+    let mut hidden = false;
+    for line in text.lines().map(str::trim) {
+        if line.starts_with('[') {
+            in_entry = line == "[Desktop Entry]";
+            continue;
+        }
+        if !in_entry {
+            continue;
+        }
+        if let Some(value) = line.strip_prefix("Name=") {
+            name.get_or_insert_with(|| value.to_string());
+        } else if let Some(value) = line.strip_prefix("Exec=") {
+            exec.get_or_insert_with(|| value.to_string());
+        } else if let Some(value) = line.strip_prefix("Type=") {
+            app_type = Some(value);
+        } else if matches!(line, "Hidden=true" | "NoDisplay=true") {
+            hidden = true;
+        }
+    }
+    if hidden || app_type.is_some_and(|kind| kind != "Application") {
+        return None;
+    }
+    Some(AppEntry {
+        name: name?,
+        exec: exec?,
+    })
+}
+
 fn read_apps() -> Vec<AppEntry> {
     let mut apps = Vec::new();
     for dir in ["/usr/share/applications", "/usr/local/share/applications"] {
@@ -222,108 +260,159 @@ fn read_apps() -> Vec<AppEntry> {
         };
         for entry in entries.flatten() {
             let path = entry.path();
-            if path.extension().and_then(|e| e.to_str()) != Some("desktop") {
+            if path.extension().and_then(|extension| extension.to_str()) != Some("desktop") {
                 continue;
             }
             let Ok(text) = fs::read_to_string(&path) else {
                 continue;
             };
-            let mut name = None;
-            let mut exec = None;
-            let mut hidden = false;
-            for line in text.lines() {
-                if let Some(v) = line.strip_prefix("Name=") {
-                    if name.is_none() {
-                        name = Some(v.to_string());
-                    }
-                } else if let Some(v) = line.strip_prefix("Exec=") {
-                    exec = Some(v.to_string());
-                } else if line == "NoDisplay=true" || line == "Hidden=true" {
-                    hidden = true;
-                }
-            }
-            if hidden {
-                continue;
-            }
-            if let (Some(name), Some(exec)) = (name, exec) {
-                apps.push(AppEntry { name, exec });
+            if let Some(app) = parse_app(&text) {
+                apps.push(app);
             }
         }
     }
-    apps.sort_by(|a, b| a.name.to_lowercase().cmp(&b.name.to_lowercase()));
+    apps.sort_by_key(|app| app.name.to_lowercase());
+    apps.dedup_by(|left, right| left.name == right.name && left.exec == right.exec);
     apps
 }
 
+fn exec_arguments(exec: &str) -> Option<Vec<OsString>> {
+    let mut arguments = glib::shell_parse_argv(exec).ok()?;
+    arguments.retain(|argument| {
+        argument.to_str().is_none_or(|value| {
+            if value == "%%" {
+                return true;
+            }
+            value.len() != 2 || !value.starts_with('%') || !value.is_ascii()
+        })
+    });
+    for argument in &mut arguments {
+        if argument == "%%" {
+            *argument = OsString::from("%");
+        }
+    }
+    (!arguments.is_empty()).then_some(arguments)
+}
+
 fn launch_exec(exec: &str) {
-    let cmd = exec
-        .split_whitespace()
-        .filter(|part| !part.starts_with('%'))
-        .collect::<Vec<_>>()
-        .join(" ");
-    let _ = Command::new("sh").arg("-c").arg(cmd).spawn();
+    let Some(arguments) = exec_arguments(exec) else {
+        return;
+    };
+    let _ = Command::new(&arguments[0]).args(&arguments[1..]).spawn();
 }
 
 fn run_command(cmd: &str) {
     let _ = Command::new("sh").arg("-c").arg(cmd).spawn();
 }
 
+fn comp_command(command: &str) -> Option<String> {
+    let runtime = std::env::var_os("XDG_RUNTIME_DIR")?;
+    let mut stream = UnixStream::connect(PathBuf::from(runtime).join("bulba-comp.sock")).ok()?;
+    stream
+        .set_read_timeout(Some(Duration::from_millis(200)))
+        .ok()?;
+    stream
+        .set_write_timeout(Some(Duration::from_millis(200)))
+        .ok()?;
+    writeln!(stream, "{command}").ok()?;
+    stream.shutdown(std::net::Shutdown::Write).ok()?;
+    let mut response = String::new();
+    stream.read_to_string(&mut response).ok()?;
+    Some(response)
+}
+
+fn parse_workspace_status(response: &str) -> Option<(usize, usize)> {
+    let mut words = response.split_whitespace();
+    if words.next()? != "workspace" {
+        return None;
+    }
+    let active = words.next()?.parse::<usize>().ok()?.checked_sub(1)?;
+    let count = words.next()?.parse::<usize>().ok()?;
+    (words.next().is_none() && count > 0 && active < count).then_some((active, count))
+}
+
+fn update_workspace_ui(
+    active: &Rc<Cell<usize>>,
+    dots: &Rc<RefCell<Vec<gtk::Button>>>,
+    index: usize,
+) {
+    active.set(index);
+    for (dot_index, dot) in dots.borrow().iter().enumerate() {
+        if dot_index == index {
+            dot.add_css_class("active");
+        } else {
+            dot.remove_css_class("active");
+        }
+    }
+}
+
+fn switch_workspace(index: usize, active: &Rc<Cell<usize>>, dots: &Rc<RefCell<Vec<gtk::Button>>>) {
+    if let Some(response) = comp_command(&format!("workspace {}", index + 1)) {
+        if let Some((current, _)) = parse_workspace_status(&response) {
+            update_workspace_ui(active, dots, current);
+        }
+    }
+}
+
 fn launch_in_workspace(exec: &str, workspace: usize) {
-    let cmd = exec
-        .split_whitespace()
-        .filter(|part| !part.starts_with('%'))
-        .collect::<Vec<_>>()
-        .join(" ");
-    if std::env::var_os("NIRI_SOCKET").is_some() {
-        let idx = (workspace + 1).to_string();
+    if PathBuf::from(std::env::var_os("XDG_RUNTIME_DIR").unwrap_or_default())
+        .join("bulba-comp.sock")
+        .exists()
+    {
+        let _ = comp_command(&format!("workspace {}", workspace + 1));
+    } else if std::env::var_os("NIRI_SOCKET").is_some() {
+        let index = (workspace + 1).to_string();
         let _ = Command::new("niri")
-            .args(["msg", "action", "focus-workspace", &idx])
+            .args(["msg", "action", "focus-workspace", &index])
             .status();
-        let _ = Command::new("niri")
-            .args(["msg", "action", "spawn-sh", "--", &cmd])
+    } else if std::env::var_os("SWAYSOCK").is_some() {
+        let _ = Command::new("swaymsg")
+            .arg(format!("workspace number {}", workspace + 1))
             .status();
-        return;
     }
-    if std::env::var_os("SWAYSOCK").is_some() {
-        let ws = format!("workspace number {}", workspace + 1);
-        let _ = Command::new("swaymsg").arg(ws).status();
-    }
-    launch_exec(&cmd);
+    launch_exec(exec);
+}
+
+fn user_config(name: &str) -> Option<String> {
+    let home = std::env::var("HOME").ok()?;
+    fs::read_to_string(PathBuf::from(home).join(".config/bulba").join(name))
+        .ok()
+        .map(|value| value.trim().to_string())
+}
+
+fn config_value(name: &str, environment: &str) -> Option<String> {
+    std::env::var(environment)
+        .ok()
+        .or_else(|| user_config(name))
 }
 
 fn blur_enabled() -> bool {
-    if let Ok(v) = std::env::var("BULBA_BLUR") {
-        return v != "0" && v != "off";
-    }
-    if let Ok(home) = std::env::var("HOME") {
-        if let Ok(v) = fs::read_to_string(format!("{home}/.config/bulba/blur")) {
-            return v.trim() != "off";
-        }
-    }
-    true
+    config_value("blur", "BULBA_BLUR")
+        .map(|value| !matches!(value.as_str(), "0" | "off"))
+        .unwrap_or(true)
+}
+
+fn topbar_enabled() -> bool {
+    config_value("topbar", "BULBA_TOPBAR")
+        .map(|value| !matches!(value.as_str(), "0" | "off"))
+        .unwrap_or(true)
 }
 
 fn theme_is_light() -> bool {
-    if let Ok(v) = std::env::var("BULBA_THEME") {
-        return v == "light";
-    }
-    if let Ok(home) = std::env::var("HOME") {
-        if let Ok(v) = fs::read_to_string(format!("{home}/.config/bulba/theme")) {
-            match v.trim() {
-                "light" => return true,
-                "dark" => return false,
-                _ => {}
-            }
+    if let Some(value) = config_value("theme", "BULBA_THEME") {
+        match value.as_str() {
+            "light" => return true,
+            "dark" => return false,
+            _ => {}
         }
     }
     if let Ok(v) = fs::read_to_string("/etc/bulba/theme") {
         return v.trim() == "light";
     }
-    let hour = Command::new("date")
-        .arg("+%H")
-        .output()
+    let hour = glib::DateTime::now_local()
         .ok()
-        .and_then(|o| String::from_utf8(o.stdout).ok())
-        .and_then(|s| s.trim().parse::<u32>().ok())
+        .and_then(|now| now.format("%H").ok())
+        .and_then(|hour| hour.parse::<u32>().ok())
         .unwrap_or(0);
     (7..19).contains(&hour)
 }
@@ -368,6 +457,19 @@ fn volume_icon(volume: u32, muted: bool) -> gtk::Image {
     let img = gtk::Image::from_icon_name(name);
     img.set_pixel_size(16);
     img
+}
+
+fn set_volume(volume: u32) {
+    let percent = format!("{volume}%");
+    let changed = Command::new("wpctl")
+        .args(["set-volume", "@DEFAULT_AUDIO_SINK@", &percent])
+        .status()
+        .is_ok_and(|status| status.success());
+    if !changed {
+        let _ = Command::new("pactl")
+            .args(["set-sink-volume", "@DEFAULT_SINK@", &percent])
+            .status();
+    }
 }
 
 fn change_volume(delta: &str) {
@@ -503,7 +605,7 @@ fn build_control_center() -> gtk::Box {
     for (name, label, page) in &pages {
         stack.add_titled(page, Some(*name), label);
     }
-    let mut tabs = Vec::new();
+    let tabs: Rc<RefCell<Vec<gtk::ToggleButton>>> = Rc::new(RefCell::new(Vec::new()));
     for (name, label, icon) in [
         ("home", "Home", "go-home-symbolic"),
         ("calendar", "Calendar", "x-office-calendar-symbolic"),
@@ -522,16 +624,20 @@ fn build_control_center() -> gtk::Box {
         box_.append(&l);
         b.set_child(Some(&box_));
         let stack_for_tab = stack.clone();
-        if let Some(first) = tabs.first() {
-            let _: &gtk::ToggleButton = first;
-        }
-        b.connect_clicked(move |_| {
+        let tabs_for_click = tabs.clone();
+        b.connect_clicked(move |button| {
+            button.set_active(true);
+            for tab in tabs_for_click.borrow().iter() {
+                if tab != button {
+                    tab.set_active(false);
+                }
+            }
             stack_for_tab.set_visible_child_name(name);
         });
-        tabs.push(b.clone());
+        tabs.borrow_mut().push(b.clone());
         sidebar.append(&b);
     }
-    if let Some(first) = tabs.first() {
+    if let Some(first) = tabs.borrow().first() {
         first.set_active(true);
     }
     let content = gtk::Box::new(gtk::Orientation::Vertical, 8);
@@ -594,32 +700,9 @@ fn toggle_caffeine(on: bool) {
             let _ = std::fs::write(&path, child.id().to_string());
         }
     } else if let Ok(pid) = std::fs::read_to_string(&path) {
-        let _ = Command::new("kill").arg(pid.trim()).status();
-        let _ = std::fs::remove_file(&path);
-    }
-}
-
-fn dnd_path() -> String {
-    let uid = Command::new("id")
-        .arg("-u")
-        .output()
-        .ok()
-        .and_then(|o| String::from_utf8(o.stdout).ok())
-        .map(|s| s.trim().to_string())
-        .unwrap_or_else(|| "1000".into());
-    let runtime = std::env::var("XDG_RUNTIME_DIR").unwrap_or_else(|_| format!("/run/user/{uid}"));
-    format!("{runtime}/bulba-dnd")
-}
-
-fn dnd_enabled() -> bool {
-    std::path::Path::new(&dnd_path()).is_file()
-}
-
-fn toggle_dnd(on: bool) {
-    let path = dnd_path();
-    if on {
-        let _ = std::fs::write(&path, b"1\n");
-    } else {
+        if let Ok(pid) = pid.trim().parse::<u32>() {
+            let _ = Command::new("kill").arg(pid.to_string()).status();
+        }
         let _ = std::fs::remove_file(&path);
     }
 }
@@ -654,9 +737,6 @@ fn build_cc_home() -> gtk::Widget {
         ("Wi-Fi", "network-wireless-symbolic"),
         ("Bluetooth", "bluetooth-symbolic"),
         ("Caffeine", "preferences-desktop-screensaver-symbolic"),
-        ("Night Light", "night-light-symbolic"),
-        ("Do Not Disturb", "notifications-disabled-symbolic"),
-        ("Performance", "system-run-symbolic"),
     ]
     .iter()
     .enumerate()
@@ -690,13 +770,9 @@ fn build_cc_home() -> gtk::Widget {
                 b.set_active(caffeine_enabled());
                 b.connect_toggled(|b| toggle_caffeine(b.is_active()));
             }
-            "Do Not Disturb" => {
-                b.set_active(dnd_enabled());
-                b.connect_toggled(|b| toggle_dnd(b.is_active()));
-            }
             _ => {}
         }
-        quick.attach(&b, (i % 3) as i32, (i / 3) as i32, 1, 1);
+        quick.attach(&b, (i % 2) as i32, (i / 2) as i32, 1, 1);
     }
     page.append(&quick);
 
@@ -709,10 +785,7 @@ fn build_cc_home() -> gtk::Widget {
     scale.set_value(volume_state().0 as f64);
     scale.set_hexpand(true);
     scale.connect_value_changed(|scale| {
-        let v = scale.value().round() as u32;
-        let _ = Command::new("wpctl")
-            .args(["set-volume", "@DEFAULT_AUDIO_SINK@", &format!("{v}%")])
-            .status();
+        set_volume(scale.value().round() as u32);
     });
     vol.append(&scale);
     page.append(&vol);
@@ -746,7 +819,7 @@ fn build_cc_overview() -> gtk::Widget {
     page.add_css_class("cc-page");
     page.append(&page_header("Overview"));
     for text in [
-        "Dynamic workspaces: main + scrollable neighbours",
+        "Four workspaces: Super+1–4 or click a workspace card",
         "Pinned apps: icons only, no labels",
         "Spotlight: Super+Space",
         "Overview: Super+Tab / F1",
@@ -821,11 +894,11 @@ impl Lazy {
         w
     }
 
-    fn toggle(&self) {
-        let w = self.widget();
-        let next = !w.is_visible();
-        w.set_visible(next);
-        (self.on_show)(next);
+    fn is_visible(&self) -> bool {
+        self.slot
+            .borrow()
+            .as_ref()
+            .is_some_and(|widget| widget.is_visible())
     }
 
     fn show(&self) {
@@ -841,11 +914,58 @@ impl Lazy {
     }
 }
 
+#[derive(Clone, Copy)]
+enum Panel {
+    Overview,
+    Control,
+    Calendar,
+    Spotlight,
+}
+
+#[derive(Clone)]
+struct Panels {
+    overview: Lazy,
+    control: Lazy,
+    calendar: Lazy,
+    spotlight: Lazy,
+}
+
+impl Panels {
+    fn lazy(&self, panel: Panel) -> &Lazy {
+        match panel {
+            Panel::Overview => &self.overview,
+            Panel::Control => &self.control,
+            Panel::Calendar => &self.calendar,
+            Panel::Spotlight => &self.spotlight,
+        }
+    }
+
+    fn toggle(&self, panel: Panel) {
+        let show = !self.lazy(panel).is_visible();
+        self.hide_all();
+        if show {
+            self.lazy(panel).show();
+        }
+    }
+
+    fn show(&self, panel: Panel) {
+        self.hide_all();
+        self.lazy(panel).show();
+    }
+
+    fn hide_all(&self) {
+        self.overview.hide();
+        self.control.hide();
+        self.calendar.hide();
+        self.spotlight.hide();
+    }
+}
+
 fn build_topbar(
     clock: &gtk::Label,
-    overview: &Lazy,
-    control: &Lazy,
-    calendar: &Lazy,
+    panels: &Panels,
+    active: &Rc<Cell<usize>>,
+    dots: &Rc<RefCell<Vec<gtk::Button>>>,
 ) -> gtk::CenterBox {
     let bar = gtk::CenterBox::new();
     bar.add_css_class("topbar");
@@ -857,29 +977,32 @@ fn build_topbar(
         "logo",
         "application-x-executable-symbolic",
     )));
-    let overview_for_click = overview.clone();
-    logo.connect_clicked(move |_| overview_for_click.toggle());
+    let panels_for_click = panels.clone();
+    logo.connect_clicked(move |_| panels_for_click.toggle(Panel::Overview));
     let left = gtk::Box::new(gtk::Orientation::Horizontal, 8);
     left.append(&logo);
-    let dots = gtk::Box::new(gtk::Orientation::Horizontal, 4);
-    for i in 0..4 {
+    let workspace_dots = gtk::Box::new(gtk::Orientation::Horizontal, 4);
+    for index in 0..4 {
         let dot = gtk::Button::with_label("●");
         dot.add_css_class("ws-dot");
-        if i == 0 {
+        dot.set_tooltip_text(Some(&format!("Workspace {}", index + 1)));
+        if index == active.get() {
             dot.add_css_class("active");
         }
-        let overview_for_dot = overview.clone();
-        dot.connect_clicked(move |_| overview_for_dot.toggle());
-        dots.append(&dot);
+        let active = active.clone();
+        let dots = dots.clone();
+        dots.borrow_mut().push(dot.clone());
+        dot.connect_clicked(move |_| switch_workspace(index, &active, &dots));
+        workspace_dots.append(&dot);
     }
-    left.append(&dots);
+    left.append(&workspace_dots);
 
     clock.add_css_class("clock");
     let clock_button = gtk::Button::new();
     clock_button.add_css_class("clock-button");
     clock_button.set_child(Some(clock));
-    let cal_for_clock = calendar.clone();
-    clock_button.connect_clicked(move |_| cal_for_clock.toggle());
+    let panels_for_clock = panels.clone();
+    clock_button.connect_clicked(move |_| panels_for_clock.toggle(Panel::Calendar));
     let center = gtk::Box::new(gtk::Orientation::Horizontal, 8);
     center.set_halign(gtk::Align::Center);
     center.append(&clock_button);
@@ -893,13 +1016,10 @@ fn build_topbar(
         "logo",
         "application-x-executable-symbolic",
     )));
-    let control_for_bulba = control.clone();
-    bulba.connect_clicked(move |_| control_for_bulba.toggle());
+    let panels_for_bulba = panels.clone();
+    bulba.connect_clicked(move |_| panels_for_bulba.toggle(Panel::Control));
     right.append(&bulba);
     right.append(&build_volume());
-    let menu = gtk::Button::with_label("⋯");
-    menu.add_css_class("activities");
-    right.append(&menu);
 
     bar.set_start_widget(Some(&left));
     bar.set_center_widget(Some(&center));
@@ -938,18 +1058,15 @@ fn symbolic_icon(name: &str) -> gtk::Image {
 }
 
 fn dock_mode() -> String {
-    if let Ok(v) = std::env::var("BULBA_DOCK") {
-        return v;
+    match config_value("dock", "BULBA_DOCK").as_deref() {
+        Some("always") => "always",
+        Some("auto") => "auto",
+        _ => "overview",
     }
-    if let Ok(home) = std::env::var("HOME") {
-        if let Ok(v) = fs::read_to_string(format!("{home}/.config/bulba/dock")) {
-            return v.trim().to_string();
-        }
-    }
-    "overview".into()
+    .into()
 }
 
-fn build_dock(spotlight: &Lazy) -> gtk::Box {
+fn build_dock(panels: &Panels) -> gtk::Box {
     let dock = gtk::Box::new(gtk::Orientation::Horizontal, 8);
     dock.add_css_class("dock");
     dock.set_halign(gtk::Align::Center);
@@ -959,18 +1076,17 @@ fn build_dock(spotlight: &Lazy) -> gtk::Box {
         ("Settings", "bulba-settings", "settings"),
         ("Spotlight", "", "spotlight"),
     ];
-    for (tooltip, cmd, icon) in apps {
+    for (tooltip, command, icon) in apps {
         let button = gtk::Button::new();
         button.add_css_class("dock-icon");
         button.set_tooltip_text(Some(tooltip));
         button.set_child(Some(&image_icon(icon, "application-x-executable-symbolic")));
-        let cmd = cmd.to_string();
-        let spotlight = spotlight.clone();
+        let panels = panels.clone();
         button.connect_clicked(move |_| {
-            if cmd.is_empty() {
-                spotlight.toggle();
+            if command.is_empty() {
+                panels.toggle(Panel::Spotlight);
             } else {
-                run_command(&cmd);
+                run_command(command);
             }
         });
         dock.append(&button);
@@ -985,7 +1101,7 @@ fn build_spotlight(apps: Rc<Vec<AppEntry>>) -> gtk::Box {
     panel.set_visible(false);
 
     let entry = gtk::Entry::new();
-    entry.set_placeholder_text(Some("Spotlight — apps, settings, actions"));
+    entry.set_placeholder_text(Some("Spotlight — search applications"));
     panel.append(&entry);
 
     let list = gtk::ListBox::new();
@@ -1036,7 +1152,11 @@ fn build_spotlight(apps: Rc<Vec<AppEntry>>) -> gtk::Box {
     panel
 }
 
-fn build_overview(apps: Rc<Vec<AppEntry>>) -> gtk::Box {
+fn build_overview(
+    apps: Rc<Vec<AppEntry>>,
+    active: &Rc<Cell<usize>>,
+    dots: &Rc<RefCell<Vec<gtk::Button>>>,
+) -> gtk::Box {
     let panel = gtk::Box::new(gtk::Orientation::Vertical, 10);
     panel.add_css_class("overview");
     panel.set_valign(gtk::Align::Fill);
@@ -1055,67 +1175,68 @@ fn build_overview(apps: Rc<Vec<AppEntry>>) -> gtk::Box {
     panel.append(&strip);
 
     let cards: Rc<RefCell<Vec<gtk::Box>>> = Rc::new(RefCell::new(Vec::new()));
-    let selected: Rc<Cell<usize>> = Rc::new(Cell::new(0));
+    let selected: Rc<Cell<usize>> = Rc::new(Cell::new(active.get()));
 
     fn make_workspace(
         row: &gtk::Box,
         cards: &Rc<RefCell<Vec<gtk::Box>>>,
         selected: &Rc<Cell<usize>>,
         apps: &Rc<Vec<AppEntry>>,
-        wide: bool,
+        active: &Rc<Cell<usize>>,
+        dots: &Rc<RefCell<Vec<gtk::Button>>>,
+        index: usize,
     ) -> gtk::Box {
         let card = gtk::Box::new(gtk::Orientation::Vertical, 6);
         card.add_css_class("ws-card");
-        card.set_size_request(if wide { 720 } else { 320 }, 330);
+        card.set_size_request(320, 330);
+        let title = gtk::Label::new(Some(&format!("Workspace {}", index + 1)));
+        title.add_css_class("ws-title");
+        title.set_halign(gtk::Align::Start);
+        card.append(&title);
+        if index == active.get() {
+            card.add_css_class("selected");
+        }
 
         let click = gtk::GestureClick::new();
-        let cards_c = cards.clone();
-        let selected_c = selected.clone();
+        let cards_for_click = cards.clone();
+        let selected_for_click = selected.clone();
+        let active_for_click = active.clone();
+        let dots_for_click = dots.clone();
         let card_for_click = card.clone();
         click.connect_pressed(move |_, _, _, _| {
-            let my = cards_c
+            let Some(index) = cards_for_click
                 .borrow()
                 .iter()
-                .position(|c| c == &card_for_click)
-                .unwrap_or(0);
-            selected_c.set(my);
-            for (i, c) in cards_c.borrow().iter().enumerate() {
-                if i == my {
-                    c.add_css_class("selected");
+                .position(|candidate| candidate == &card_for_click)
+            else {
+                return;
+            };
+            selected_for_click.set(index);
+            for (card_index, candidate) in cards_for_click.borrow().iter().enumerate() {
+                if card_index == index {
+                    candidate.add_css_class("selected");
                 } else {
-                    c.remove_css_class("selected");
+                    candidate.remove_css_class("selected");
                 }
             }
+            switch_workspace(index, &active_for_click, &dots_for_click);
         });
         card.add_controller(click);
 
         let drop = gtk::DropTarget::new(glib::Type::STRING, gdk::DragAction::COPY);
-        let cards_d = cards.clone();
-        let selected_d = selected.clone();
-        let row_d = row.clone();
-        let apps_d = apps.clone();
+        let active_for_drop = active.clone();
+        let dots_for_drop = dots.clone();
+        let apps_for_drop = apps.clone();
         drop.connect_drop(move |_, value, _, _| {
             let Ok(name) = value.get::<String>() else {
                 return false;
             };
-            let Some(app) = apps_d.iter().find(|a| a.name == name).cloned() else {
+            let Some(app) = apps_for_drop.iter().find(|app| app.name == name) else {
                 return false;
             };
-            let idx = selected_d.get();
-            let last = cards_d.borrow().len().saturating_sub(1);
-            if let Some(card) = cards_d.borrow().get(idx) {
-                let chip = gtk::Label::new(Some(&app.name));
-                chip.add_css_class("window-chip");
-                chip.set_halign(gtk::Align::Start);
-                card.append(&chip);
-                launch_in_workspace(&app.exec, idx);
-                if idx == last {
-                    make_workspace(&row_d, &cards_d, &selected_d, &apps_d, false);
-                }
-                true
-            } else {
-                false
-            }
+            switch_workspace(index, &active_for_drop, &dots_for_drop);
+            launch_in_workspace(&app.exec, index);
+            true
         });
         card.add_controller(drop);
 
@@ -1124,47 +1245,42 @@ fn build_overview(apps: Rc<Vec<AppEntry>>) -> gtk::Box {
         card
     }
 
-    make_workspace(&row, &cards, &selected, &apps, true).add_css_class("selected");
-    make_workspace(&row, &cards, &selected, &apps, false);
+    for index in 0..4 {
+        make_workspace(&row, &cards, &selected, &apps, active, dots, index);
+    }
 
     let app_row = gtk::Box::new(gtk::Orientation::Horizontal, 8);
     app_row.add_css_class("pinned-row");
     app_row.set_halign(gtk::Align::Center);
     for app in apps.iter().take(10) {
-        let b = gtk::Button::new();
-        b.add_css_class("dock-icon");
-        b.set_tooltip_text(Some(&format!("{} — drag to a workspace", app.name)));
-        b.set_child(Some(&symbolic_icon("application-x-executable-symbolic")));
+        let button = gtk::Button::new();
+        button.add_css_class("dock-icon");
+        button.set_tooltip_text(Some(&format!("{} — drag to a workspace", app.name)));
+        button.set_child(Some(&symbolic_icon("application-x-executable-symbolic")));
 
         let drag = gtk::DragSource::new();
         drag.set_actions(gdk::DragAction::COPY);
         let app_name = app.name.clone();
         drag.connect_prepare(move |_, _, _| {
-            let value = app_name.to_value();
-            Some(gdk::ContentProvider::for_value(&value))
+            Some(gdk::ContentProvider::for_value(&app_name.to_value()))
         });
-        b.add_controller(drag);
+        button.add_controller(drag);
 
-        let cards_c = cards.clone();
-        let selected_c = selected.clone();
-        let app_name = app.name.clone();
+        let selected = selected.clone();
+        let active = active.clone();
+        let dots = dots.clone();
         let app_exec = app.exec.clone();
-        b.connect_clicked(move |_| {
-            let idx = selected_c.get();
-            if let Some(card) = cards_c.borrow().get(idx) {
-                let chip = gtk::Label::new(Some(&app_name));
-                chip.add_css_class("window-chip");
-                chip.set_halign(gtk::Align::Start);
-                card.append(&chip);
-                launch_in_workspace(&app_exec, idx);
-            }
+        button.connect_clicked(move |_| {
+            let index = selected.get();
+            switch_workspace(index, &active, &dots);
+            launch_in_workspace(&app_exec, index);
         });
-        app_row.append(&b);
+        app_row.append(&button);
     }
     panel.append(&app_row);
 
     let hint = gtk::Label::new(Some(
-        "Drag an app onto a workspace to launch it there · swipe horizontally to switch",
+        "Click a workspace to switch · drag an app onto a workspace to launch it there",
     ));
     hint.add_css_class("hint");
     hint.set_halign(gtk::Align::Center);
@@ -1231,6 +1347,10 @@ fn fallback_palette(light: bool) -> Palette {
     }
 }
 
+fn valid_hex(value: &str) -> bool {
+    value.len() == 6 && value.as_bytes().iter().all(|byte| byte.is_ascii_hexdigit())
+}
+
 fn parse_palette(text: &str, section: &str) -> Option<Palette> {
     let mut active = false;
     let mut p = fallback_palette(section == "light");
@@ -1259,7 +1379,12 @@ fn parse_palette(text: &str, section: &str) -> Option<Palette> {
         }
         any = true;
     }
-    any.then_some(p)
+    let valid = [
+        &p.bg, &p.panel, &p.panel2, &p.border, &p.fg, &p.muted, &p.accent,
+    ]
+    .into_iter()
+    .all(|value| valid_hex(value));
+    (any && valid).then_some(p)
 }
 
 fn load_palette(light: bool) -> Palette {
@@ -1280,6 +1405,37 @@ fn load_palette(light: bool) -> Palette {
         }
     }
     fallback_palette(light)
+}
+
+fn replace_hex_colors(css: &str, pairs: Vec<(&str, String)>) -> String {
+    let mut output = String::with_capacity(css.len());
+    let mut remaining = css;
+    while let Some(start) = remaining.find('#') {
+        output.push_str(&remaining[..start]);
+        let tail = &remaining[start..];
+        if let Some(color) = tail.get(..7) {
+            if !color.as_bytes()[1..]
+                .iter()
+                .all(|byte| byte.is_ascii_hexdigit())
+            {
+                output.push('#');
+                remaining = &tail[1..];
+                continue;
+            }
+            if let Some((_, replacement)) = pairs.iter().find(|(from, _)| *from == color) {
+                output.push('#');
+                output.push_str(replacement);
+            } else {
+                output.push_str(color);
+            }
+            remaining = &tail[7..];
+        } else {
+            output.push('#');
+            remaining = &tail[1..];
+        }
+    }
+    output.push_str(remaining);
+    output
 }
 
 fn css_with_palette(light: bool) -> String {
@@ -1319,31 +1475,96 @@ fn css_with_palette(light: bool) -> String {
             ("#e2a44a", p.accent.clone()),
         ]
     };
-    for (from, to) in pairs {
-        css = css.replace(from, &format!("#{to}"));
-    }
+    css = replace_hex_colors(&css, pairs);
     if !blur_enabled() {
         if light {
             css = css.replace("rgba(250,248,243,0.90)", &format!("#{}", p.panel));
             css = css.replace("rgba(250,248,243,0.96)", &format!("#{}", p.panel));
             css = css.replace("rgba(255,255,255,0.82)", &format!("#{}", p.panel));
+            css = css.replace("rgba(255,255,255,0.42)", &format!("#{}", p.panel));
         } else {
             css = css.replace("rgba(10,10,10,0.88)", &format!("#{}", p.panel));
             css = css.replace("rgba(10,10,10,0.94)", &format!("#{}", p.panel));
             css = css.replace("rgba(8,8,8,0.98)", &format!("#{}", p.panel));
             css = css.replace("rgba(0,0,0,0.80)", &format!("#{}", p.panel));
+            css = css.replace("rgba(10,10,10,0.42)", &format!("#{}", p.panel));
         }
     }
     css
 }
 
+fn watch_config(
+    window: &gtk::ApplicationWindow,
+    provider: &gtk::CssProvider,
+    topbar: &gtk::Revealer,
+    dock: &gtk::Revealer,
+    mode: &Rc<RefCell<String>>,
+    overview: &Lazy,
+) {
+    let provider = provider.clone();
+    let topbar = topbar.clone();
+    let dock = dock.clone();
+    let mode = mode.clone();
+    let overview = overview.clone();
+    let reload: Rc<dyn Fn()> = Rc::new(move || {
+        provider.load_from_data(&css_with_palette(theme_is_light()));
+        topbar.set_reveal_child(topbar_enabled());
+        let current = dock_mode();
+        dock.set_reveal_child(current == "always" || overview.is_visible());
+        *mode.borrow_mut() = current;
+    });
+
+    let Some(home) = std::env::var_os("HOME") else {
+        return;
+    };
+    let directory = PathBuf::from(home).join(".config/bulba");
+    if fs::create_dir_all(&directory).is_err() {
+        return;
+    }
+    let Ok(monitor) = gtk::gio::File::for_path(&directory).monitor_directory(
+        gtk::gio::FileMonitorFlags::NONE,
+        None::<&gtk::gio::Cancellable>,
+    ) else {
+        return;
+    };
+    monitor.set_rate_limit(100);
+    monitor.connect_changed(move |_, _, _, _| (reload)());
+    window.connect_destroy(move |_| {
+        monitor.cancel();
+    });
+}
+
 fn main() -> glib::ExitCode {
+    if std::env::args_os().nth(1).as_deref() == Some(std::ffi::OsStr::new("--worker")) {
+        return run_shell();
+    }
+
+    loop {
+        let status = Command::new(
+            std::env::current_exe().unwrap_or_else(|_| std::path::PathBuf::from("bulba-shell")),
+        )
+        .arg("--worker")
+        .status();
+        match status {
+            Ok(status) if status.success() => return glib::ExitCode::SUCCESS,
+            Ok(_) => std::thread::sleep(Duration::from_secs(1)),
+            Err(_) => return glib::ExitCode::FAILURE,
+        }
+    }
+}
+
+fn run_shell() -> glib::ExitCode {
     let app = gtk::Application::builder()
         .application_id("org.bulbaos.Shell")
         .build();
 
-    let overview_demo = std::env::var("BULBA_OVERVIEW").is_ok();
+    let overview_demo = std::env::var_os("BULBA_OVERVIEW").is_some();
     app.connect_activate(move |app| {
+        if let Some(window) = app.active_window() {
+            window.present();
+            return;
+        }
+
         let window = gtk::ApplicationWindow::builder()
             .application(app)
             .title("BulbaOS Shell")
@@ -1354,10 +1575,8 @@ fn main() -> glib::ExitCode {
         window.set_decorated(false);
         window.fullscreen();
 
-        let light = theme_is_light();
         let provider = gtk::CssProvider::new();
-        let css = css_with_palette(light);
-        provider.load_from_data(&css);
+        provider.load_from_data(&css_with_palette(theme_is_light()));
         gtk::style_context_add_provider_for_display(
             &gdk::Display::default().expect("display"),
             &provider,
@@ -1366,17 +1585,19 @@ fn main() -> glib::ExitCode {
 
         let root = gtk::Overlay::new();
         root.add_css_class("root");
-
         let apps = Rc::new(read_apps());
-        // Overlays are built on first use. The old shell built every widget at
-        // login, including the full control center, calendar and spotlight.
+        let active = Rc::new(Cell::new(0usize));
+        let dots = Rc::new(RefCell::new(Vec::new()));
+
         let overview_lazy = Lazy::new(&root, {
             let apps = apps.clone();
-            move || build_overview(apps.clone())
+            let active = active.clone();
+            let dots = dots.clone();
+            move || build_overview(apps.clone(), &active, &dots)
         });
         let control = Lazy::new(&root, build_control_center);
         let calendar = Lazy::new(&root, build_calendar);
-        let spotlight_lazy = Lazy::new(&root, {
+        let spotlight = Lazy::new(&root, {
             let apps = apps.clone();
             move || build_spotlight(apps.clone())
         });
@@ -1384,73 +1605,76 @@ fn main() -> glib::ExitCode {
         let dock_revealer = gtk::Revealer::new();
         dock_revealer.set_transition_type(gtk::RevealerTransitionType::SlideUp);
         dock_revealer.set_transition_duration(180);
-        let mode = dock_mode();
-        dock_revealer.set_reveal_child(mode == "always");
-        let dock_for_vis = dock_revealer.clone();
-        let mode_for_vis = mode.clone();
+        let mode = Rc::new(RefCell::new(dock_mode()));
+        dock_revealer.set_reveal_child(*mode.borrow() == "always");
+        let dock_for_visibility = dock_revealer.clone();
+        let mode_for_visibility = mode.clone();
         let overview = overview_lazy.on_show(move |open| {
-            if open {
-                dock_for_vis.set_reveal_child(true);
-            } else if mode_for_vis != "always" {
-                dock_for_vis.set_reveal_child(false);
-            }
+            dock_for_visibility.set_reveal_child(open || *mode_for_visibility.borrow() == "always");
         });
-        if overview_demo {
-            overview.show();
-        }
-        if std::env::var("BULBA_CONTROL_CENTER").is_ok() {
-            control.show();
-        }
+        let panels = Panels {
+            overview,
+            control,
+            calendar,
+            spotlight,
+        };
 
         let layout = gtk::Box::new(gtk::Orientation::Vertical, 0);
+        let topbar_revealer = gtk::Revealer::new();
+        topbar_revealer.set_reveal_child(topbar_enabled());
         let clock = gtk::Label::new(Some("--:--"));
-        layout.append(&build_topbar(&clock, &overview, &control, &calendar));
+        topbar_revealer.set_child(Some(&build_topbar(&clock, &panels, &active, &dots)));
+        layout.append(&topbar_revealer);
         let spacer = gtk::Box::new(gtk::Orientation::Vertical, 0);
         spacer.set_vexpand(true);
         layout.append(&spacer);
-        dock_revealer.set_child(Some(&build_dock(&spotlight_lazy)));
+        dock_revealer.set_child(Some(&build_dock(&panels)));
         layout.append(&dock_revealer);
         root.set_child(Some(&layout));
 
-        if mode == "auto" {
-            let dock_for_motion = dock_revealer.clone();
-            let motion = gtk::EventControllerMotion::new();
-            motion.connect_motion(move |_, _x, y| {
-                let h = 720.0;
-                if y > h - 90.0 {
-                    dock_for_motion.set_reveal_child(true);
-                } else {
-                    dock_for_motion.set_reveal_child(false);
-                }
-            });
-            root.add_controller(motion);
-        }
+        let dock_for_motion = dock_revealer.clone();
+        let mode_for_motion = mode.clone();
+        let panels_for_motion = panels.clone();
+        let root_for_motion = root.clone();
+        let motion = gtk::EventControllerMotion::new();
+        motion.connect_motion(move |_, _, y| {
+            if *mode_for_motion.borrow() != "auto" {
+                return;
+            }
+            let height = root_for_motion.height().max(1) as f64;
+            dock_for_motion
+                .set_reveal_child(y > height - 90.0 || panels_for_motion.overview.is_visible());
+        });
+        root.add_controller(motion);
 
-        let spotlight_for_key = spotlight_lazy.clone();
-        let overview_for_key = overview.clone();
+        let panels_for_key = panels.clone();
+        let active_for_key = active.clone();
+        let dots_for_key = dots.clone();
         let key = gtk::EventControllerKey::new();
         key.set_propagation_phase(gtk::PropagationPhase::Capture);
         let window_for_key = window.clone();
         key.connect_key_pressed(move |_, keyval, _, modifiers| {
-            if (keyval == gdk::Key::space && modifiers.contains(gdk::ModifierType::SUPER_MASK))
-                || keyval == gdk::Key::F1
-            {
-                spotlight_for_key.toggle();
+            if keyval == gdk::Key::space && modifiers.contains(gdk::ModifierType::SUPER_MASK) {
+                panels_for_key.toggle(Panel::Spotlight);
                 return glib::Propagation::Stop;
             }
-            if keyval == gdk::Key::Tab && modifiers.contains(gdk::ModifierType::SUPER_MASK) {
-                overview_for_key.toggle();
+            if keyval == gdk::Key::F1
+                || (keyval == gdk::Key::Tab && modifiers.contains(gdk::ModifierType::SUPER_MASK))
+            {
+                panels_for_key.toggle(Panel::Overview);
                 return glib::Propagation::Stop;
             }
             if (keyval == gdk::Key::Left || keyval == gdk::Key::Right)
                 && modifiers.contains(gdk::ModifierType::SUPER_MASK)
             {
-                overview_for_key.show();
+                let offset = if keyval == gdk::Key::Right { 1 } else { 3 };
+                let index = (active_for_key.get() + offset) % 4;
+                switch_workspace(index, &active_for_key, &dots_for_key);
+                panels_for_key.show(Panel::Overview);
                 return glib::Propagation::Stop;
             }
             if keyval == gdk::Key::Escape {
-                spotlight_for_key.hide();
-                overview_for_key.hide();
+                panels_for_key.hide_all();
                 return glib::Propagation::Stop;
             }
             if keyval == gdk::Key::q && modifiers.contains(gdk::ModifierType::SUPER_MASK) {
@@ -1461,26 +1685,122 @@ fn main() -> glib::ExitCode {
         });
         window.add_controller(key);
 
-        let overview_for_swipe = overview.clone();
+        let panels_for_swipe = panels.clone();
+        let active_for_swipe = active.clone();
+        let dots_for_swipe = dots.clone();
         let gesture = gtk::GestureSwipe::new();
-        gesture.connect_swipe(move |_, vx, _| {
-            if vx.abs() > 150.0 {
-                overview_for_swipe.show();
+        gesture.connect_swipe(move |_, velocity_x, _| {
+            if velocity_x.abs() > 150.0 {
+                let offset = if velocity_x > 0.0 { 3 } else { 1 };
+                let index = (active_for_swipe.get() + offset) % 4;
+                switch_workspace(index, &active_for_swipe, &dots_for_swipe);
+                panels_for_swipe.show(Panel::Overview);
             }
         });
         root.add_controller(gesture);
 
         let clock_for_tick = clock.clone();
+        let update_clock: Rc<dyn Fn()> = Rc::new(move || {
+            if let Ok(now) = glib::DateTime::now_local() {
+                if let Ok(formatted) = now.format("%H:%M") {
+                    clock_for_tick.set_label(&formatted);
+                }
+            }
+        });
+        (update_clock)();
         glib::timeout_add_seconds_local(1, move || {
-            if let Ok(out) = Command::new("date").arg("+%H:%M").output() {
-                clock_for_tick.set_label(String::from_utf8_lossy(&out.stdout).trim());
+            (update_clock)();
+            glib::ControlFlow::Continue
+        });
+
+        let active_for_workspace_tick = active.clone();
+        let dots_for_workspace_tick = dots.clone();
+        glib::timeout_add_seconds_local(1, move || {
+            if let Some(response) = comp_command("workspace") {
+                if let Some((index, _)) = parse_workspace_status(&response) {
+                    update_workspace_ui(
+                        &active_for_workspace_tick,
+                        &dots_for_workspace_tick,
+                        index,
+                    );
+                }
             }
             glib::ControlFlow::Continue
         });
+
+        watch_config(
+            &window,
+            &provider,
+            &topbar_revealer,
+            &dock_revealer,
+            &mode,
+            &panels.overview,
+        );
+        if overview_demo {
+            panels.show(Panel::Overview);
+        }
+        if std::env::var_os("BULBA_CONTROL_CENTER").is_some() {
+            panels.show(Panel::Control);
+        }
 
         window.set_child(Some(&root));
         window.present();
     });
 
     app.run()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn desktop_entry_parser_ignores_action_sections() {
+        let entry = parse_app(
+            "[Desktop Entry]\nType=Application\nName=Files\nExec=foot %U\n\
+             [Desktop Action New]\nName=Wrong\nExec=wrong\nHidden=true\n",
+        );
+        let entry = entry.unwrap();
+        assert_eq!(entry.name, "Files");
+        assert_eq!(entry.exec, "foot %U");
+        assert!(
+            parse_app("[Desktop Entry]\nType=Application\nHidden=true\nName=X\nExec=x\n").is_none()
+        );
+    }
+
+    #[test]
+    fn exec_arguments_preserve_quoting_and_drop_field_codes() {
+        let arguments = exec_arguments("foot --title \"Two Words\" %U").unwrap();
+        let arguments: Vec<_> = arguments
+            .iter()
+            .map(|argument| argument.to_string_lossy())
+            .collect();
+        assert_eq!(arguments, ["foot", "--title", "Two Words"]);
+        let percent = exec_arguments("foot %%").unwrap();
+        assert_eq!(percent[1], "%");
+    }
+
+    #[test]
+    fn workspace_status_is_validated() {
+        assert_eq!(parse_workspace_status("workspace 2 4\n"), Some((1, 4)));
+        assert_eq!(parse_workspace_status("workspace 0 4\n"), None);
+        assert_eq!(parse_workspace_status("workspace 5 4\n"), None);
+        assert_eq!(parse_workspace_status("workspace 1 4 extra\n"), None);
+        assert_eq!(parse_workspace_status("error\n"), None);
+    }
+
+    #[test]
+    fn palette_replacement_does_not_recurse() {
+        let css = replace_hex_colors(
+            ".a { color: #ffffff; background: #000000; }",
+            vec![("#ffffff", "000000".into()), ("#000000", "ffffff".into())],
+        );
+        assert_eq!(css, ".a { color: #000000; background: #ffffff; }");
+    }
+
+    #[test]
+    fn invalid_palette_values_are_rejected() {
+        assert!(parse_palette("[dark]\naccent=red\n", "dark").is_none());
+        assert!(parse_palette("[dark]\naccent=ffa62b\n", "dark").is_some());
+    }
 }

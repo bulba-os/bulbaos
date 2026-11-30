@@ -1,6 +1,6 @@
-#!/bin/sh
+#!/usr/bin/env bash
 # Build the BulbaOS live initramfs: static busybox + the live init script.
-set -eu
+set -euo pipefail
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
 BB="$ROOT/build/busybox"
 
@@ -20,12 +20,16 @@ fi
 rm -rf "$ROOT/build/initramfs"
 mkdir -p "$ROOT/build/initramfs"/bin "$ROOT/build/initramfs"/{dev,proc,sys,run,tmp,media,sysroot}
 cp "$BB/busybox" "$ROOT/build/initramfs/bin/busybox"
-for a in sh mount umount mkdir cat echo sleep switch_root blkid find grep cut ls mdev dmesg poweroff reboot chmod chown ln mv rm sync; do
+for a in sh mount umount mkdir cat echo sleep switch_root blkid find grep cut ls mdev dmesg poweroff reboot chmod chown ln mv rm sync losetup; do
 	ln -sf busybox "$ROOT/build/initramfs/bin/$a"
 done
 cp "$ROOT/live/init" "$ROOT/build/initramfs/init"
 chmod 755 "$ROOT/build/initramfs/init"
 
 cd "$ROOT/build/initramfs"
-find . -print0 | cpio --null -o -H newc 2>/dev/null | zstd -19 -T0 > "$ROOT/build/initramfs-live.img"
+out="$ROOT/build/initramfs-live.img.tmp"
+trap 'rm -f "$out"' EXIT
+find . -print0 | cpio --null -o -H newc | zstd -19 -T0 > "$out"
+mv "$out" "$ROOT/build/initramfs-live.img"
+trap - EXIT
 ls -lh "$ROOT/build/initramfs-live.img"

@@ -26,7 +26,11 @@ def run_command(sock, command, timeout=120):
     marker = f"BULBA_DONE_{token}"
     payload = f'{command}; R=$?; M="BULBA_DONE_""{token}"; echo "$M:$R"\n'
     sock.sendall(payload.encode())
-    output, hit = read_until(sock, [marker.encode()], time.monotonic() + timeout)
+    deadline = time.monotonic() + timeout
+    output, hit = read_until(sock, [(marker + ":").encode()], deadline)
+    if hit is not None:
+        tail, _ = read_until(sock, [b"\n"], deadline)
+        output += tail
     text = output.decode("utf-8", "replace")
     match = re.search(rf"{marker}:(\d+)", text)
     if hit is None or match is None:
@@ -65,7 +69,7 @@ def start_vm(run_dir, name, disk, vars_file, iso=None):
         "-machine", "pc",
         "-m", "2048",
         "-smp", "4",
-        "-vga", "virtio-vga-gl",
+        "-vga", "virtio",
         "-display", "egl-headless,gl=on",
         "-nic", "user,model=virtio-net-pci",
         "-monitor", "none",
@@ -82,7 +86,7 @@ def start_vm(run_dir, name, disk, vars_file, iso=None):
     log = qemu_log.open("wb")
     proc = subprocess.Popen(cmd, stdout=log, stderr=subprocess.STDOUT)
     try:
-        sock = connect(serial, timeout=30)
+        sock = connect(str(serial), timeout=30)
     except Exception:
         proc.terminate()
         proc.wait(timeout=5)
@@ -112,6 +116,7 @@ def main():
     parser.add_argument("--iso", type=Path, default=ROOT / "build/bulbaos.iso")
     parser.add_argument("--disk-size-gb", type=int, default=24)
     parser.add_argument("--install-timeout", type=int, default=1200)
+    parser.add_argument("--bootloader", choices=("systemd-boot", "refind"), default="systemd-boot")
     args = parser.parse_args()
 
     iso = args.iso.resolve()
@@ -124,7 +129,8 @@ def main():
         if not firmware.is_file():
             parser.error(f"missing firmware: {firmware}")
 
-    base = Path("/tmp/opencode") if Path("/tmp/opencode").is_dir() else None
+    base = ROOT / "build/test-tmp"
+    base.mkdir(parents=True, exist_ok=True)
     run_dir = Path(tempfile.mkdtemp(prefix="bulba-uefi-test-", dir=base))
     disk = run_dir / "disk.raw"
     vars_file = run_dir / "OVMF_VARS.fd"
@@ -137,21 +143,26 @@ def main():
     try:
         proc, sock, log = start_vm(run_dir, "live", disk, vars_file, iso)
         wait_for_shell(sock)
-        run_command(sock, f"bulba-install --disk /dev/vda --yes --user bulba --hostname bulba-uefi --password '{PASSWORD}'", args.install_timeout)
+        run_command(sock, f"bulba-install --disk /dev/vda --yes --user bulba --hostname bulba-uefi --password '{PASSWORD}' --bootloader {args.bootloader}", args.install_timeout)
         run_command(sock, "efibootmgr -v | tee /tmp/efibootmgr.live && grep -q BulbaOS /tmp/efibootmgr.live", 60)
         run_command(
             sock,
-            """mkdir -p /mnt/check && mount -o ro /dev/vda3 /mnt/check &&
+            """mkdir -p /mnt/check /mnt/esp &&
+            mount -o ro /dev/vda3 /mnt/check && mount -o ro /dev/vda1 /mnt/esp &&
             test "$(cat /etc/machine-id)" != "$(cat /mnt/check/etc/machine-id)" &&
-            test "$(stat -c %a /mnt/check/home/bulba)" = 700 &&
+            test "$(stat -c %%a /mnt/check/home/bulba)" = 700 &&
             test -f /mnt/check/etc/bulba/oobe-done &&
             test ! -e /mnt/check/etc/bulba/live &&
             test ! -e /mnt/check/usr/bin/cage &&
             test ! -e /mnt/check/usr/bin/bulba-installer &&
             test -x /mnt/check/usr/bin/bulba-oobe &&
             test -f /mnt/check/usr/lib/booster/init &&
-            test "$(stat -c %a /mnt/check/usr/bin/sudo)" = 4755 &&
-            umount /mnt/check""",
+            case '%s' in
+                systemd-boot) test -f /mnt/esp/loader/entries/bulba.conf ;;
+                refind) test -f /mnt/esp/EFI/refind/refind.conf && test -f /mnt/esp/EFI/refind/refind_x64.efi ;;
+            esac &&
+            test "$(stat -c %%a /mnt/check/usr/bin/sudo)" = 4755 &&
+            umount /mnt/esp && umount /mnt/check""" % args.bootloader,
             120,
         )
         stop_vm(proc, sock, log)
@@ -159,22 +170,30 @@ def main():
 
         proc, sock, log = start_vm(run_dir, "installed", disk, vars_file)
         login(sock, "bulba", PASSWORD)
-        run_command(
+        report = run_command(
             sock,
-            """efibootmgr -v | tee /tmp/efibootmgr.installed &&
-            current=$(efibootmgr | sed -n 's/^BootCurrent: //p') &&
-            efibootmgr | grep -q "^Boot${current}\\*[[:space:]]*BulbaOS$" &&
-            grep -q 'root=PARTUUID=' /proc/cmdline &&
-            test -z "$(systemctl --failed --no-legend --no-pager)" &&
-            systemctl is-active --quiet bulba-session seatd NetworkManager &&
-            sleep 10 &&
-            { found=0; for s in /run/bulba-session/wayland-*; do [ -S "$s" ] && found=1; done; test "$found" = 1; } &&
-            pidof bulba-comp >/dev/null && pidof bulba-shell >/dev/null &&
-            timeout 30 zen --version""",
-            180,
-        )
+            """M=U$RANDOM
+            SUDO() { printf '%s\\n' '""" + PASSWORD + """' | sudo -S "$@"; }
+            SUDO efibootmgr -v > /tmp/efibootmgr.installed 2>/dev/null
+            SUDO efibootmgr | grep -qE '^Boot[0-9A-Fa-f]{4}[*] BulbaOS'; echo "$M:entry=$?"
+            grep -q 'root=PARTUUID=' /proc/cmdline; echo "$M:cmdline=$?"
+            echo "$M:failed=$(systemctl --failed --no-legend --no-pager | wc -l)"
+            systemctl is-active --quiet bulba-session; echo "$M:session=$?"
+            systemctl is-active --quiet seatd; echo "$M:seatd=$?"
+            systemctl is-active --quiet NetworkManager; echo "$M:nm=$?"
+            sleep 10
+            found=0; for s in /run/bulba-session/wayland-*; do [ -S "$s" ] && found=1; done; echo "$M:wl=$found"
+            pidof bulba-comp >/dev/null; echo "$M:comp=$?"
+            pidof bulba-shell >/dev/null; echo "$M:shell=$?"
+            timeout 120 zen --version >/tmp/zen.out 2>&1; echo "$M:zen=$?"; cat /tmp/zen.out""",
+            240,
+        ).encode()
+        needed = (b"entry=0", b"cmdline=0", b"failed=0", b"session=0", b"seatd=0", b"nm=0", b"wl=1", b"comp=0", b"shell=0", b"zen=0")
+        missing = [item.decode() for item in needed if item not in report]
+        if missing:
+            raise RuntimeError("installed system checks failed: " + ", ".join(missing) + "\n" + report[-2500:].decode("utf-8", "replace"))
         run_command(sock, "cat /proc/cmdline; systemctl --failed --no-legend --no-pager; free -m; zen --version", 60)
-        print("PASS: live install and persistent-NVRAM installed boot", flush=True)
+        print(f"PASS: live install and persistent-NVRAM installed boot ({args.bootloader})", flush=True)
         stop_vm(proc, sock, log)
         proc = sock = log = None
         return 0

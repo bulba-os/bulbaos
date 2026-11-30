@@ -1,0 +1,24 @@
+[package]
+name = "unzip"
+version = "6.0"
+release = 1
+arch = "x86_64"
+desc = "ZIP archive extraction utility"
+license = "Info-ZIP"
+deps = ["glibc"]
+provides = ["unzip"]
+conflicts = []
+
+[[source]]
+url = "https://downloads.sourceforge.net/infozip/unzip60.tar.gz"
+blake3 = "5969810311361d686f6408091d60d0a36bf29f1abfae05831be9c42e69aaf67f"
+extract = true
+strip = 1
+
+[build]
+build = ["make -f unix/Makefile unzips CC=cc CFLAGS=\"-O2 -pipe\" LOC=\"-DBSD -DLARGE_FILE_SUPPORT -DUNICODE_SUPPORT\""]
+check = ["make -f unix/Makefile check"]
+install = [
+  "make -f unix/Makefile prefix=\"$PREFIX\" BINDIR=\"$DESTDIR$PREFIX/bin\" MANDIR=\"$DESTDIR$PREFIX/share/man/man1\" install",
+  "install -Dm644 LICENSE \"$DESTDIR/usr/share/doc/unzip/LICENSE\"",
+]

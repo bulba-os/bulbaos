@@ -19,6 +19,21 @@ struct Disk {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Bootloader {
+    SystemdBoot,
+    Refind,
+}
+
+impl Bootloader {
+    fn name(self) -> &'static str {
+        match self {
+            Self::SystemdBoot => "systemd-boot",
+            Self::Refind => "refind",
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Page {
     Welcome,
     Disk,
@@ -105,14 +120,14 @@ fn is_vm() -> bool {
         .unwrap_or(false)
 }
 
-fn installer_command(disk: &str) -> Command {
+fn installer_command(disk: &str, bootloader: Bootloader) -> Command {
     let mut command = Command::new("bulba-install");
-    command.args(["--disk", disk, "--yes"]);
+    command.args(["--disk", disk, "--yes", "--bootloader", bootloader.name()]);
     command
 }
 
-fn install(disk: &str) -> InstallResult {
-    let output = match installer_command(disk).output() {
+fn install(disk: &str, bootloader: Bootloader) -> InstallResult {
+    let output = match installer_command(disk, bootloader).output() {
         Ok(output) => output,
         Err(error) => {
             return InstallResult {
@@ -226,6 +241,11 @@ fn main() -> glib::ExitCode {
         header.add_css_class("bulba-header");
         let window_title = adw::WindowTitle::new("Install BulbaOS", "Welcome");
         header.set_title_widget(Some(&window_title));
+        let bootloader = Rc::new(Cell::new(Bootloader::SystemdBoot));
+        let advanced = gtk::Button::from_icon_name("preferences-system-symbolic");
+        advanced.set_tooltip_text(Some("Advanced"));
+        advanced.add_css_class("flat");
+        header.pack_end(&advanced);
         root.append(&header);
 
         let stack = gtk::Stack::new();
@@ -264,6 +284,35 @@ fn main() -> glib::ExitCode {
         let selected = Rc::new(RefCell::new(None::<Disk>));
         let page = Rc::new(Cell::new(Page::Welcome));
         let complete = Rc::new(Cell::new(false));
+        let advanced_window = adw::PreferencesWindow::builder()
+            .title("Advanced")
+            .default_width(520)
+            .default_height(320)
+            .build();
+        let advanced_page = adw::PreferencesPage::new();
+        let advanced_group = adw::PreferencesGroup::new();
+        advanced_group.set_title("Boot loader");
+        advanced_group.set_description(Some("Default: systemd-boot. Choose rEFInd only if you need its graphical boot menu."));
+        let bootloader_row = adw::ComboRow::new();
+        bootloader_row.set_title("Boot loader");
+        bootloader_row.set_model(Some(&gtk::StringList::new(&["systemd-boot", "rEFInd"]))
+        );
+        advanced_group.add(&bootloader_row);
+        advanced_page.add(&advanced_group);
+        advanced_window.add(&advanced_page);
+        let advanced_bootloader = bootloader.clone();
+        bootloader_row.connect_selected_notify(move |row| {
+            advanced_bootloader.set(if row.selected() == 1 {
+                Bootloader::Refind
+            } else {
+                Bootloader::SystemdBoot
+            });
+        });
+        let advanced_parent = window.clone();
+        advanced.connect_clicked(move |_| {
+            advanced_window.set_transient_for(Some(&advanced_parent));
+            advanced_window.present();
+        });
         let understood_box = gtk::CheckButton::with_label("I understand");
         let confirm_title = gtk::Label::new(Some("Confirm installation"));
         confirm_title.add_css_class("page-title");
@@ -511,6 +560,7 @@ fn main() -> glib::ExitCode {
         let primary_button = primary.clone();
         let primary_window = window.clone();
         let primary_disk_list = disk_list.clone();
+        let primary_bootloader = bootloader.clone();
         primary.connect_clicked(move |_| {
             match primary_page.get() {
                 Page::Welcome => {
@@ -564,8 +614,9 @@ fn main() -> glib::ExitCode {
                     primary_button.set_label("Installing...");
                     primary_button.set_sensitive(false);
                     let (sender, receiver) = mpsc::channel();
+                    let bootloader = primary_bootloader.get();
                     thread::spawn(move || {
-                        let _ = sender.send(install(&disk.device));
+                        let _ = sender.send(install(&disk.device, bootloader));
                     });
                     let result_stack = primary_confirm_stack.clone();
                     let result_spinner = primary_spinner.clone();
@@ -714,13 +765,22 @@ mod tests {
     }
 
     #[test]
-    fn backend_invocation_has_only_disk_and_yes() {
-        let command = installer_command("/dev/nvme0n1");
+    fn backend_invocation_selects_bootloader() {
+        let command = installer_command("/dev/nvme0n1", Bootloader::SystemdBoot);
         assert_eq!(command.get_program(), "bulba-install");
         let args: Vec<_> = command
             .get_args()
             .map(|arg| arg.to_string_lossy().into_owned())
             .collect();
-        assert_eq!(args, ["--disk", "/dev/nvme0n1", "--yes"]);
+        assert_eq!(
+            args,
+            [
+                "--disk",
+                "/dev/nvme0n1",
+                "--yes",
+                "--bootloader",
+                "systemd-boot"
+            ]
+        );
     }
 }

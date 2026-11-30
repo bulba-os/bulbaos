@@ -21,6 +21,12 @@ make_key PK
 make_key KEK
 make_key db
 
+# The kernel signer expects the private key and certificate in one PEM file.
+umask 077
+cat db.key db.crt > db.pem.tmp
+chmod 600 db.pem.tmp
+mv db.pem.tmp db.pem
+
 [ -s PK.esl ] || cert-to-efi-sig-list PK.crt PK.esl
 [ -s KEK.esl ] || cert-to-efi-sig-list KEK.crt KEK.esl
 [ -s db.esl ] || cert-to-efi-sig-list db.crt db.esl

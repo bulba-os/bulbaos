@@ -1,0 +1,22 @@
+[package]
+name = "strace"
+version = "6.15"
+release = 1
+arch = "x86_64"
+desc = "System call tracer and signal decoder"
+license = "LGPL-2.1-or-later"
+deps = ["glibc"]
+provides = ["strace"]
+conflicts = []
+
+[[source]]
+url = "https://github.com/strace/strace/releases/download/v6.15/strace-6.15.tar.xz"
+blake3 = "e5155954f4d55facb6ed5e1e2e27b65615626240b5ff062bb71d1bd05a2e077e"
+extract = false
+
+[build]
+env = { CFLAGS = "-O2 -pipe" }
+prepare = ["mkdir strace-src && bsdtar -xf \"$SRC_DIR/strace-6.15.tar.xz\" -C strace-src --strip-components 1"]
+build = ["cd strace-src && ./configure --prefix=\"$PREFIX\" --enable-mpers=no --enable-bundled=yes --disable-stacktrace --disable-gcc-Werror && make"]
+check = ["cd strace-src/src && ./strace -V", "cd strace-src/src && ./strace -qq -o smoke.log /bin/true && grep -q execve smoke.log && rm -f smoke.log"]
+install = ["cd strace-src && make DESTDIR=\"$DESTDIR\" install", "install -Dm644 strace-src/COPYING \"$DESTDIR/usr/share/doc/strace/COPYING\""]

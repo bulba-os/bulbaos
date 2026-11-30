@@ -1,0 +1,32 @@
+[package]
+name = "bzip2"
+version = "1.0.8"
+release = 1
+arch = "x86_64"
+desc = "Block-sorting file compressor and libbz2"
+license = "BSD-4-Clause"
+deps = ["glibc"]
+provides = ["bzip2", "libbz2"]
+conflicts = []
+
+[[source]]
+url = "https://sourceware.org/pub/bzip2/bzip2-1.0.8.tar.gz"
+blake3 = "97af3f520629c65fe41292f77e6ca798fe594d7987bfb2aebe7c6fcdc7ab5ed2"
+extract = true
+strip = 1
+
+[build]
+build = [
+  "make CFLAGS=\"-O2 -pipe -D_FILE_OFFSET_BITS=64\"",
+  "make -f Makefile-libbz2_so clean",
+  "make -f Makefile-libbz2_so",
+]
+check = ["make check", "./bzip2 --version 2>&1 | grep -q '1.0.8'"]
+install = [
+  "make PREFIX=\"$DESTDIR$PREFIX\" install",
+  "install -Dm755 libbz2.so.1.0.8 \"$DESTDIR/usr/lib/libbz2.so.1.0.8\"",
+  "ln -s libbz2.so.1.0.8 \"$DESTDIR/usr/lib/libbz2.so.1.0\"",
+  "ln -s libbz2.so.1.0.8 \"$DESTDIR/usr/lib/libbz2.so.1\"",
+  "ln -s libbz2.so.1.0.8 \"$DESTDIR/usr/lib/libbz2.so\"",
+  "install -Dm644 LICENSE \"$DESTDIR/usr/share/doc/bzip2/LICENSE\"",
+]

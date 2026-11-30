@@ -9,7 +9,6 @@ use smithay::{
     desktop::WindowSurface,
     input::Seat,
     utils::{Logical, Point, Serial},
-    wayland::shell::xdg::XdgShellHandler,
 };
 
 use std::cell::{RefCell, RefMut};
@@ -72,7 +71,7 @@ impl HeaderBar {
             }
             Some(loc) if loc.x >= (self.width - (BUTTON_WIDTH * 2)) as f64 => {
                 match window.0.underlying_surface() {
-                    WindowSurface::Wayland(w) => state.maximize_request(w.clone()),
+                    WindowSurface::Wayland(w) => state.toggle_maximize(w.clone()),
                     #[cfg(feature = "xwayland")]
                     WindowSurface::X11(w) => {
                         let surface = w.clone();
@@ -154,7 +153,7 @@ impl HeaderBar {
             }
             Some(loc) if loc.x >= (self.width - (BUTTON_WIDTH * 2)) as f64 => {
                 match window.0.underlying_surface() {
-                    WindowSurface::Wayland(w) => state.maximize_request(w.clone()),
+                    WindowSurface::Wayland(w) => state.toggle_maximize(w.clone()),
                     #[cfg(feature = "xwayland")]
                     WindowSurface::X11(w) => {
                         let surface = w.clone();
@@ -211,7 +210,7 @@ impl HeaderBar {
             .pointer_loc
             .as_ref()
             .map(|l| {
-                l.x >= (width - BUTTON_WIDTH * 2) as f64 && l.x <= (width - BUTTON_WIDTH) as f64
+                l.x >= (width - BUTTON_WIDTH * 2) as f64 && l.x < (width - BUTTON_WIDTH) as f64
             })
             .unwrap_or(false)
             && (needs_redraw_buttons || !self.maximize_button_hover)
@@ -223,7 +222,7 @@ impl HeaderBar {
             .pointer_loc
             .as_ref()
             .map(|l| {
-                l.x >= (width - BUTTON_WIDTH * 2) as f64 && l.x <= (width - BUTTON_WIDTH) as f64
+                l.x >= (width - BUTTON_WIDTH * 2) as f64 && l.x < (width - BUTTON_WIDTH) as f64
             })
             .unwrap_or(false)
             && (needs_redraw_buttons || self.maximize_button_hover)
@@ -250,8 +249,8 @@ impl<R: Renderer> AsRenderElements<R> for HeaderBar {
 
         vec![
             SolidColorRenderElement::from_buffer(
-                &self.close_button,
-                location + (header_end_offset - button_offset).to_physical_precise_round(scale),
+                &self.background,
+                location,
                 scale,
                 alpha,
                 Kind::Unspecified,
@@ -268,8 +267,8 @@ impl<R: Renderer> AsRenderElements<R> for HeaderBar {
             )
             .into(),
             SolidColorRenderElement::from_buffer(
-                &self.background,
-                location,
+                &self.close_button,
+                location + (header_end_offset - button_offset).to_physical_precise_round(scale),
                 scale,
                 alpha,
                 Kind::Unspecified,

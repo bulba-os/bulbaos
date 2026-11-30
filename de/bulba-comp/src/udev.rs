@@ -417,11 +417,27 @@ pub fn run_udev() {
             error!("Skipping device {device_id}: {err}");
         }
     }
+    // Preferred GPU node for rendering: the udev render node when the driver
+    // registered one, otherwise the node we actually added (software/VM case).
+    // Keep the session's primary_gpu consistent with the node in the gpu store
+    // so later renderer lookups (cursor rendering, scanout) resolve.
+    let renderer_node = if state
+        .backend_data
+        .gpus
+        .single_renderer(&primary_gpu)
+        .is_ok()
+    {
+        primary_gpu
+    } else {
+        primary_node.unwrap_or(primary_gpu)
+    };
+    state.backend_data.primary_gpu = renderer_node;
+
     state.shm_state.update_formats(
         state
             .backend_data
             .gpus
-            .single_renderer(&primary_gpu)
+            .single_renderer(&renderer_node)
             .unwrap()
             .shm_formats(),
     );
@@ -430,7 +446,7 @@ pub fn run_udev() {
     let mut renderer = state
         .backend_data
         .gpus
-        .single_renderer(&primary_gpu)
+        .single_renderer(&renderer_node)
         .unwrap();
 
     #[cfg(feature = "debug")]
@@ -838,7 +854,10 @@ impl AnvilState<UdevData> {
                 EGLDevice::device_for_display(&display).map_err(DeviceAddError::AddNode)?;
 
             if egl_device.is_software() {
-                return Err(DeviceAddError::NoRenderNode);
+                // No hardware renderer (VM without virtio-gpu 3D, llvmpipe-only host).
+                // Keep going with the node's own render path so the session still
+                // comes up; hardware GPUs take the branch below.
+                warn!("EGL device is software-backed; continuing with software rendering");
             }
 
             let render_node = egl_device

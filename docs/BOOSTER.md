@@ -8,22 +8,25 @@ runs it inside the target chroot after mounting the target root and ESP, while
 chroot "$TARGET" /usr/bin/booster build -f --compression=zstd /boot/initramfs-linux.img
 ```
 
-A successful image is copied to `/boot/efi/EFI/bulba/initramfs-linux.img`, and
-the installed systemd-boot entry loads it with:
+The installer passes the detected target kernel release with `--kernel-version`.
+A successful, nonempty image is copied to `/boot/efi/EFI/bulba/initramfs-linux.img`.
+Both installed loader configurations always load it with:
 
 ```text
 initrd /EFI/bulba/initramfs-linux.img
 ```
 
-If Booster fails, the installer logs the error, removes the incomplete image,
-and continues with the EFI-stub kernel without an initramfs.
+If Booster fails or produces a missing/empty image, installation aborts. The
+installer never falls back to an EFI-stub entry without an initramfs.
 
 ## Configuration
 
 The installed configuration is `/etc/booster.yaml`. It selects the kernel
-modules needed to reach the Btrfs root, common storage, LUKS/TPM, and NVIDIA,
-plus the binaries and files included in the image. Update it when the installed
-system needs additional early-boot drivers or userspace.
+modules needed to reach the Btrfs root, common storage and LUKS/TPM, plus the
+binaries and files included in the image. NVIDIA modules are not in the default
+list. Add them only when NVIDIA support is configured and those modules are
+needed during early boot. Update the file when the installed system needs
+additional early-boot drivers or userspace.
 
 ## Regenerating
 

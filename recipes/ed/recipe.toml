@@ -1,0 +1,22 @@
+[package]
+name = "ed"
+version = "1.22.6"
+release = 1
+arch = "x86_64"
+desc = "Line-oriented text editor"
+license = "GPL-2.0-or-later"
+deps = ["glibc"]
+provides = ["ed"]
+conflicts = []
+
+[[source]]
+url = "https://ftp.gnu.org/gnu/ed/ed-1.22.6.tar.lz"
+blake3 = "72027ff96ed868f3f9274aeba6f02fe1294e781df51a2e3642b1e8831922decb"
+extract = false
+
+[build]
+env = { CFLAGS = "-O2 -pipe" }
+prepare = ["mkdir ed-src && bsdtar -xf \"$SRC_DIR/ed-1.22.6.tar.lz\" -C ed-src --strip-components 1"]
+build = ["cd ed-src && ./configure --prefix=\"$PREFIX\" && make"]
+check = ["cd ed-src && make check"]
+install = ["cd ed-src && make DESTDIR=\"$DESTDIR\" install", "install -Dm644 ed-src/COPYING \"$DESTDIR/usr/share/doc/ed/COPYING\""]

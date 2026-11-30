@@ -2,6 +2,7 @@
 use std::os::unix::io::OwnedFd;
 use std::{
     collections::HashMap,
+    path::PathBuf,
     sync::{Arc, atomic::AtomicBool},
     time::Duration,
 };
@@ -153,6 +154,9 @@ pub struct AnvilState<BackendData: Backend + 'static> {
     // desktop
     pub space: Space<WindowElement>,
     pub popups: PopupManager,
+    pub workspace_windows: Vec<WindowElement>,
+    pub active_workspace: usize,
+    ipc_path: Option<PathBuf>,
 
     // smithay state
     pub compositor_state: CompositorState,
@@ -206,6 +210,14 @@ pub struct AnvilState<BackendData: Backend + 'static> {
 pub struct DndIcon {
     pub surface: WlSurface,
     pub offset: Point<i32, Logical>,
+}
+
+impl<BackendData: Backend + 'static> Drop for AnvilState<BackendData> {
+    fn drop(&mut self) {
+        if let Some(path) = &self.ipc_path {
+            let _ = std::fs::remove_file(path);
+        }
+    }
 }
 
 impl<BackendData: Backend> DataDeviceHandler for AnvilState<BackendData> {
@@ -798,6 +810,8 @@ impl<BackendData: Backend + 'static> AnvilState<BackendData> {
         #[cfg(feature = "xwayland")]
         XWaylandKeyboardGrabState::new::<Self>(&dh.clone());
 
+        let ipc_path = crate::ipc::init(handle.clone());
+
         AnvilState {
             backend_data,
             display_handle: dh,
@@ -806,6 +820,9 @@ impl<BackendData: Backend + 'static> AnvilState<BackendData> {
             handle,
             space: Space::default(),
             popups: PopupManager::default(),
+            workspace_windows: Vec::new(),
+            active_workspace: 0,
+            ipc_path,
             compositor_state,
             data_device_state,
             layer_shell_state,

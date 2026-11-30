@@ -4,7 +4,7 @@
 //! throw-away directory, installs into a staging tree with DESTDIR, and emits a
 //! deterministic `.bulb` plus an SBOM. No fakeroot, no implicit host files.
 
-use crate::model::Meta;
+use crate::model::{Meta, RecipeEntry};
 use crate::pkg;
 use anyhow::{Context, Result};
 use serde::{Deserialize, Serialize};
@@ -98,6 +98,18 @@ fn default_arch() -> String {
     "x86_64".into()
 }
 
+const RESERVED_BUILD_ENV: &[&str] = &[
+    "DESTDIR",
+    "STAGE_DIR",
+    "TOOLCHAIN_DIR",
+    "SRC_DIR",
+    "RECIPE_DIR",
+    "CACHE_DIR",
+    "SYSROOT",
+    "PKG_CONFIG_SYSROOT_DIR",
+    "PKG_CONFIG_LIBDIR",
+];
+
 #[derive(Debug, Serialize)]
 struct Sbom {
     spdx_version: String,
@@ -112,17 +124,58 @@ pub fn load(path: &Path) -> Result<Recipe> {
     let text = fs::read_to_string(path).with_context(|| format!("read {}", path.display()))?;
     let r: Recipe = toml::from_str(&text).with_context(|| format!("parse {}", path.display()))?;
     if r.package.name.is_empty() || r.package.version.is_empty() {
-        anyhow::bail!("{}: package.name and package.version are required", path.display());
+        anyhow::bail!(
+            "{}: package.name and package.version are required",
+            path.display()
+        );
+    }
+    crate::pkg::validate_meta(&Meta {
+        name: r.package.name.clone(),
+        version: r.package.version.clone(),
+        arch: r.package.arch.clone(),
+        ..Default::default()
+    })?;
+    for key in r.build.env.keys() {
+        if RESERVED_BUILD_ENV.contains(&key.as_str()) {
+            anyhow::bail!("{}: build.env key {key} is reserved", path.display());
+        }
+    }
+    for sub in &r.subpackages {
+        crate::util::safe_file_name(&sub.name)?;
     }
     for s in &r.source {
-        if s.blake3.len() != 64 {
-            anyhow::bail!("{}: source {} needs a 64-char BLAKE3", path.display(), s.url);
+        if !crate::pkg::valid_blake3(&s.blake3) {
+            anyhow::bail!(
+                "{}: source {} needs a 64-char hexadecimal BLAKE3",
+                path.display(),
+                s.url
+            );
         }
         if s.url.is_empty() && s.path.is_empty() {
             anyhow::bail!("{}: source needs url or path", path.display());
         }
+        if !s.dest.is_empty() {
+            crate::util::safe_file_name(&s.dest)?;
+        }
     }
     Ok(r)
+}
+
+fn cached_package_valid(cached: &Path) -> bool {
+    let Ok(text) = fs::read_to_string(cached.with_extension("lock.json")) else {
+        return false;
+    };
+    let Ok(lock) = serde_json::from_str::<serde_json::Value>(&text) else {
+        return false;
+    };
+    let (Some(expected_hash), Some(expected_size)) =
+        (lock["blake3"].as_str(), lock["size"].as_u64())
+    else {
+        return false;
+    };
+    crate::util::sha256_file(cached).is_ok_and(|(actual_hash, actual_size)| {
+        actual_hash == expected_hash && actual_size == expected_size
+    })
 }
 
 pub fn build_recipe(
@@ -143,7 +196,7 @@ pub fn build_recipe(
         "{}-{}-r{}-{}.bulb",
         pkg.name, pkg.version, pkg.release, pkg.arch
     );
-    if recipe.subpackages.is_empty() && cached.is_file() {
+    if recipe.subpackages.is_empty() && cached_package_valid(&cached) {
         let name = out_dir.join(&file_name);
         fs::copy(&cached, &name)?;
         let sbom = cached.with_extension("sbom.json");
@@ -155,7 +208,10 @@ pub fn build_recipe(
             let txt = fs::read_to_string(&lock)?;
             let mut v: serde_json::Value = serde_json::from_str(&txt)?;
             v["package"] = serde_json::Value::String(file_name.clone());
-            fs::write(name.with_extension("lock.json"), serde_json::to_vec_pretty(&v)?)?;
+            fs::write(
+                name.with_extension("lock.json"),
+                serde_json::to_vec_pretty(&v)?,
+            )?;
         }
         return Ok(name);
     }
@@ -182,7 +238,15 @@ pub fn build_recipe(
         source_records.push(rec);
     }
 
-    let env = build_env(recipe_path, &src, &stage, cache, jobs, toolchain, &recipe.build.env);
+    let env = build_env(
+        recipe_path,
+        &src,
+        &stage,
+        cache,
+        jobs,
+        toolchain,
+        &recipe.build.env,
+    );
     let sandbox = !no_sandbox && recipe.build.sandbox.unwrap_or(true);
     run_all(&recipe.build.prepare, &src, &env, "prepare", sandbox)?;
     run_all(&recipe.build.build, &src, &env, "build", sandbox)?;
@@ -199,7 +263,11 @@ pub fn build_recipe(
             version: pkg.version.clone(),
             release: pkg.release,
             arch: pkg.arch.clone(),
-            desc: if sub.desc.is_empty() { format!("{} subpackage", pkg.name) } else { sub.desc.clone() },
+            desc: if sub.desc.is_empty() {
+                format!("{} subpackage", pkg.name)
+            } else {
+                sub.desc.clone()
+            },
             deps: {
                 let mut d = pkg.deps.clone();
                 d.extend(sub.deps.clone());
@@ -210,7 +278,14 @@ pub fn build_recipe(
             conflicts: Vec::new(),
             scripts: BTreeMap::new(),
         };
-        outputs.push(emit_package(&sub_stage, &meta, recipe_path, recipe_blake3.clone(), &source_records, out_dir)?);
+        outputs.push(emit_package(
+            &sub_stage,
+            &meta,
+            recipe_path,
+            recipe_blake3.clone(),
+            &source_records,
+            out_dir,
+        )?);
     }
     let meta = Meta {
         name: pkg.name.clone(),
@@ -223,7 +298,14 @@ pub fn build_recipe(
         conflicts: pkg.conflicts.clone(),
         scripts: BTreeMap::new(),
     };
-    outputs.push(emit_package(&stage, &meta, recipe_path, recipe_blake3.clone(), &source_records, out_dir)?);
+    outputs.push(emit_package(
+        &stage,
+        &meta,
+        recipe_path,
+        recipe_blake3.clone(),
+        &source_records,
+        out_dir,
+    )?);
     let out = outputs.last().unwrap().clone();
     if !recipe.subpackages.is_empty() {
         return Ok(out);
@@ -231,8 +313,14 @@ pub fn build_recipe(
 
     if recipe.subpackages.is_empty() {
         fs::copy(&out, &cached)?;
-        fs::copy(out.with_extension("sbom.json"), cached.with_extension("sbom.json"))?;
-        fs::copy(out.with_extension("lock.json"), cached.with_extension("lock.json"))?;
+        fs::copy(
+            out.with_extension("sbom.json"),
+            cached.with_extension("sbom.json"),
+        )?;
+        fs::copy(
+            out.with_extension("lock.json"),
+            cached.with_extension("lock.json"),
+        )?;
     }
     Ok(out)
 }
@@ -246,7 +334,11 @@ pub fn build_all(
     no_sandbox: bool,
 ) -> Result<Vec<PathBuf>> {
     let mut recipes = Vec::new();
-    for e in WalkDir::new(root).max_depth(4).into_iter().filter_map(|e| e.ok()) {
+    for e in WalkDir::new(root)
+        .max_depth(4)
+        .into_iter()
+        .filter_map(|e| e.ok())
+    {
         if e.file_name() == "recipe.toml" {
             recipes.push(e.path().to_path_buf());
         }
@@ -265,7 +357,9 @@ pub fn build_all(
     }
     let mut built = Vec::new();
     for path in order {
-        built.push(build_recipe(&path, out_dir, cache, jobs, toolchain, no_sandbox)?);
+        built.push(build_recipe(
+            &path, out_dir, cache, jobs, toolchain, no_sandbox,
+        )?);
     }
     Ok(built)
 }
@@ -312,32 +406,39 @@ fn fetch_source(recipe_path: &Path, s: &Source, cache: &Path) -> Result<(PathBuf
             .map(|v| v.to_string_lossy().to_string())
             .unwrap_or_else(|| "source".into())
     };
+    crate::util::safe_file_name(&name)?;
     let dl = cache.join("downloads");
     fs::create_dir_all(&dl)?;
     let stored = dl.join(format!("{}-{}", &s.blake3[..16], name));
+    if stored.is_file() {
+        let (hash, _) = crate::util::sha256_file(&stored)?;
+        if hash != s.blake3 {
+            fs::remove_file(&stored)?;
+        }
+    }
     if !stored.is_file() {
+        let mut tmp = tempfile::NamedTempFile::new_in(&dl)?;
         if !s.url.is_empty() {
             let resp = ureq::get(&s.url)
                 .call()
                 .with_context(|| format!("download {}", s.url))?;
-            let mut reader = resp.into_reader();
-            let tmp = stored.with_extension("part");
-            let mut f = fs::File::create(&tmp)?;
-            std::io::copy(&mut reader, &mut f)?;
-            fs::rename(tmp, &stored)?;
+            std::io::copy(&mut resp.into_reader(), &mut tmp)?;
         } else {
             let p = if Path::new(&s.path).is_absolute() {
                 PathBuf::from(&s.path)
             } else {
                 recipe_path.parent().unwrap_or(Path::new(".")).join(&s.path)
             };
-            fs::copy(&p, &stored).with_context(|| format!("copy {}", p.display()))?;
+            let mut source = fs::File::open(&p).with_context(|| format!("open {}", p.display()))?;
+            std::io::copy(&mut source, &mut tmp)?;
         }
-        let (hash, _) = crate::util::sha256_file(&stored)?;
-        if hash != s.blake3 {
-            let _ = fs::remove_file(&stored);
-            anyhow::bail!("{name}: source BLAKE3 mismatch (got {hash})");
-        }
+        tmp.as_file().sync_all()?;
+        tmp.persist(&stored).map_err(|e| e.error)?;
+    }
+    let (hash, _) = crate::util::sha256_file(&stored)?;
+    if hash != s.blake3 {
+        let _ = fs::remove_file(&stored);
+        anyhow::bail!("{name}: source BLAKE3 mismatch (got {hash})");
     }
     Ok((stored, name))
 }
@@ -358,21 +459,23 @@ fn extract(archive: &Path, dst: &Path, strip: u32, name: &str) -> Result<()> {
     for entry in ar.entries()? {
         let mut entry = entry?;
         let path = entry.path()?.to_path_buf();
-        let rel: PathBuf = path.components().skip(strip as usize).collect();
-        if rel.as_os_str().is_empty() {
+        let raw_rel: PathBuf = path.components().skip(strip as usize).collect();
+        if raw_rel.as_os_str().is_empty() {
             continue;
         }
-        let target = dst.join(&rel);
-        if let Some(parent) = target.parent() {
-            fs::create_dir_all(parent)?;
+        let rel = crate::util::safe_rel(&raw_rel.to_string_lossy())?;
+        if rel != raw_rel {
+            anyhow::bail!("non-canonical source archive path: {}", path.display());
         }
-        entry.unpack(&target)?;
+        if !entry.unpack_in(dst)? {
+            anyhow::bail!("unsafe source archive path: {}", entry.path()?.display());
+        }
     }
     Ok(())
 }
 
 fn build_env(
-    recipe_path: &Path,
+    _recipe_path: &Path,
     src: &Path,
     stage: &Path,
     cache: &Path,
@@ -380,16 +483,29 @@ fn build_env(
     toolchain: Option<&Path>,
     extra: &BTreeMap<String, String>,
 ) -> BTreeMap<String, String> {
-    let mut env: BTreeMap<String, String> = std::env::vars().collect();
+    let mut env: BTreeMap<String, String> = std::env::vars_os()
+        .filter_map(|(k, v)| {
+            let key = k.to_str()?;
+            if matches!(key, "PATH" | "TERM" | "LANG" | "LC_ALL" | "LC_CTYPE" | "TZ") {
+                Some((key.to_string(), v.to_string_lossy().into_owned()))
+            } else {
+                None
+            }
+        })
+        .collect();
+    env.entry("PATH".into())
+        .or_insert_with(|| "/usr/bin:/bin".into());
+    env.insert("HOME".into(), "/tmp".into());
     env.insert("DESTDIR".into(), stage.display().to_string());
     env.insert("PREFIX".into(), "/usr".into());
     env.insert("SOURCE_DATE_EPOCH".into(), "0".into());
     env.insert("MAKEFLAGS".into(), format!("-j{}", jobs.max(1)));
-    env.insert("RECIPE_DIR".into(), recipe_path.parent().unwrap_or(Path::new(".")).display().to_string());
+    env.insert("RECIPE_DIR".into(), src.display().to_string());
     env.insert("SRC_DIR".into(), src.display().to_string());
     env.insert("STAGE_DIR".into(), stage.display().to_string());
     env.insert("CACHE_DIR".into(), cache.display().to_string());
     if let Some(tc) = toolchain {
+        env.insert("TOOLCHAIN_DIR".into(), tc.display().to_string());
         let bin = tc.join("bin");
         let old = env.get("PATH").cloned().unwrap_or_default();
         env.insert("PATH".into(), format!("{}:{}", bin.display(), old));
@@ -407,7 +523,10 @@ fn build_env(
         let sysroot = tc.join("sysroot");
         if sysroot.is_dir() {
             env.insert("SYSROOT".into(), sysroot.display().to_string());
-            env.insert("PKG_CONFIG_SYSROOT_DIR".into(), sysroot.display().to_string());
+            env.insert(
+                "PKG_CONFIG_SYSROOT_DIR".into(),
+                sysroot.display().to_string(),
+            );
             env.insert(
                 "PKG_CONFIG_LIBDIR".into(),
                 sysroot.join("usr/lib/pkgconfig").display().to_string(),
@@ -419,7 +538,6 @@ fn build_env(
     }
     env
 }
-
 
 fn path_match(rel: &str, pat: &str) -> bool {
     if let Some(suffix) = pat.strip_prefix('*') {
@@ -440,10 +558,16 @@ fn take_paths(stage: &Path, dest: &Path, paths: &[String]) -> Result<()> {
         .collect();
     entries.sort_by(|a, b| b.path().cmp(a.path()));
     for e in entries {
-        let rel = e.path().strip_prefix(stage)?.to_string_lossy().replace('\\', "/");
+        let rel = e
+            .path()
+            .strip_prefix(stage)?
+            .to_string_lossy()
+            .replace('\\', "/");
         if paths.iter().any(|p| path_match(&rel, p)) {
             let dst = dest.join(&rel);
-            if let Some(parent) = dst.parent() { fs::create_dir_all(parent)?; }
+            if let Some(parent) = dst.parent() {
+                fs::create_dir_all(parent)?;
+            }
             fs::rename(e.path(), &dst)?;
         }
     }
@@ -460,29 +584,43 @@ fn emit_package(
 ) -> Result<PathBuf> {
     let meta_path = stage.with_extension("meta.json");
     fs::write(&meta_path, serde_json::to_vec_pretty(meta)?)?;
-    let file = format!("{}-{}-r{}-{}.bulb", meta.name, meta.version, meta.release, meta.arch);
+    let file = format!(
+        "{}-{}-r{}-{}.bulb",
+        meta.name, meta.version, meta.release, meta.arch
+    );
     let out = out_dir.join(&file);
     pkg::write_package(stage, &meta_path, &out)?;
     let manifest = pkg::read_manifest(&out)?;
     let sbom = Sbom {
         spdx_version: "SPDX-2.3".into(),
         name: format!("{}-{}-r{}", meta.name, meta.version, meta.release),
-        document_namespace: format!("https://bulbaos.org/spdx/{}/{}/{}", meta.name, meta.version, meta.release),
+        document_namespace: format!(
+            "https://bulbaos.org/spdx/{}/{}/{}",
+            meta.name, meta.version, meta.release
+        ),
         recipe: BTreeMap::from([
             ("path".into(), recipe_path.display().to_string()),
             ("blake3".into(), recipe_blake3.clone()),
             ("license".into(), String::new()),
         ]),
         sources: sources.to_vec(),
-        files: manifest.files.iter().filter(|f| f.kind == "file").map(|f| {
-            BTreeMap::from([
-                ("path".into(), f.path.clone()),
-                ("blake3".into(), f.blake3.clone()),
-                ("size".into(), f.size.to_string()),
-            ])
-        }).collect(),
+        files: manifest
+            .files
+            .iter()
+            .filter(|f| f.kind == "file")
+            .map(|f| {
+                BTreeMap::from([
+                    ("path".into(), f.path.clone()),
+                    ("blake3".into(), f.blake3.clone()),
+                    ("size".into(), f.size.to_string()),
+                ])
+            })
+            .collect(),
     };
-    fs::write(out.with_extension("sbom.json"), serde_json::to_vec_pretty(&sbom)?)?;
+    fs::write(
+        out.with_extension("sbom.json"),
+        serde_json::to_vec_pretty(&sbom)?,
+    )?;
     let (hash, size) = crate::util::sha256_file(&out)?;
     let lock = serde_json::json!({
         "schema": 1,
@@ -492,9 +630,85 @@ fn emit_package(
         "recipe": recipe_blake3,
         "sources": sources,
     });
-    fs::write(out.with_extension("lock.json"), serde_json::to_vec_pretty(&lock)?)?;
+    fs::write(
+        out.with_extension("lock.json"),
+        serde_json::to_vec_pretty(&lock)?,
+    )?;
     Ok(out)
 }
+pub fn search(entries: &[RecipeEntry], query: &str) -> Vec<RecipeEntry> {
+    let query = crate::search::norm(query);
+    if query.is_empty() {
+        return Vec::new();
+    }
+    let mut hits: Vec<_> = entries
+        .iter()
+        .filter(|entry| {
+            let name = crate::search::norm(&entry.name);
+            let desc = crate::search::norm(&entry.desc);
+            name.contains(&query) || desc.contains(&query)
+        })
+        .cloned()
+        .collect();
+    hits.sort_by(|a, b| {
+        let a_name = crate::search::norm(&a.name);
+        let b_name = crate::search::norm(&b.name);
+        let score = |name: &str| {
+            if name == query {
+                3
+            } else if name.starts_with(&query) {
+                2
+            } else {
+                1
+            }
+        };
+        score(&b_name)
+            .cmp(&score(&a_name))
+            .then_with(|| {
+                b.trust
+                    .unwrap_or(crate::model::RepoTrust::Local)
+                    .rank()
+                    .cmp(&a.trust.unwrap_or(crate::model::RepoTrust::Local).rank())
+            })
+            .then_with(|| crate::vercmp::vercmp(&b.version, &a.version))
+            .then_with(|| a.name.cmp(&b.name))
+    });
+    hits
+}
+
+pub fn exact_latest<'a>(entries: &'a [RecipeEntry], name: &str) -> Option<&'a RecipeEntry> {
+    entries
+        .iter()
+        .filter(|entry| entry.name == name)
+        .max_by(|a, b| {
+            a.trust
+                .unwrap_or(crate::model::RepoTrust::Local)
+                .rank()
+                .cmp(&b.trust.unwrap_or(crate::model::RepoTrust::Local).rank())
+                .then_with(|| crate::vercmp::vercmp(&a.version, &b.version))
+        })
+}
+
+pub fn validate_remote(recipe: &Recipe, name: &str, version: &str) -> Result<()> {
+    if recipe.package.name != name || recipe.package.version != version {
+        anyhow::bail!(
+            "recipe identity mismatch: catalog has {name} {version}, recipe has {} {}",
+            recipe.package.name,
+            recipe.package.version
+        );
+    }
+    for source in &recipe.source {
+        if !source.path.is_empty()
+            || !(source.url.starts_with("https://") || source.url.starts_with("http://"))
+        {
+            anyhow::bail!(
+                "remote recipe sources must use HTTP(S) URLs; local paths are not allowed"
+            );
+        }
+    }
+    Ok(())
+}
+
 fn run_all(
     cmds: &[String],
     dir: &Path,
@@ -508,13 +722,39 @@ fn run_all(
             b.arg("--die-with-parent")
                 .arg("--new-session")
                 .arg("--unshare-all")
-                .arg("--ro-bind").arg("/").arg("/")
-                .arg("--dev").arg("/dev")
-                .arg("--proc").arg("/proc")
-                .arg("--tmpfs").arg("/tmp")
-                .arg("--bind").arg(dir).arg(dir)
-                .arg("--bind").arg(env.get("STAGE_DIR").map(String::as_str).unwrap_or("/tmp")).arg(env.get("STAGE_DIR").map(String::as_str).unwrap_or("/tmp"))
-                .arg("--chdir").arg(dir)
+                .arg("--dev")
+                .arg("/dev")
+                .arg("--proc")
+                .arg("/proc")
+                .arg("--tmpfs")
+                .arg("/tmp");
+            for path in [
+                "/usr",
+                "/bin",
+                "/sbin",
+                "/lib",
+                "/lib64",
+                "/etc/ld.so.cache",
+                "/etc/ld.so.conf",
+                "/etc/ld.so.conf.d",
+            ] {
+                if Path::new(path).exists() {
+                    b.arg("--ro-bind").arg(path).arg(path);
+                }
+            }
+            if let Some(toolchain) = env.get("TOOLCHAIN_DIR") {
+                if Path::new(toolchain).exists() {
+                    b.arg("--ro-bind").arg(toolchain).arg(toolchain);
+                }
+            }
+            b.arg("--bind")
+                .arg(dir)
+                .arg(dir)
+                .arg("--bind")
+                .arg(env.get("STAGE_DIR").map(String::as_str).unwrap_or("/tmp"))
+                .arg(env.get("STAGE_DIR").map(String::as_str).unwrap_or("/tmp"))
+                .arg("--chdir")
+                .arg(dir)
                 .arg("--clearenv");
             for (k, v) in env {
                 b.arg("--setenv").arg(k).arg(v);
@@ -526,12 +766,138 @@ fn run_all(
             b.arg("-c").arg(cmd).current_dir(dir).env_clear().envs(env);
             b
         };
-        let status = c
-            .status()
-            .with_context(|| format!("run {phase}: {cmd}"))?;
+        let status = c.status().with_context(|| format!("run {phase}: {cmd}"))?;
         if !status.success() {
             anyhow::bail!("{phase} failed ({}): {cmd}", status);
         }
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn remote_recipe_identity_must_match_catalog() {
+        let recipe: Recipe =
+            toml::from_str("[package]\nname = \"actual\"\nversion = \"1.0\"\n").unwrap();
+        let err = validate_remote(&recipe, "catalog", "1.0").unwrap_err();
+        assert!(err.to_string().contains("identity mismatch"));
+    }
+
+    #[test]
+    fn build_env_rejects_controlled_mount_paths() {
+        let tmp = tempfile::tempdir().unwrap();
+        let recipe = tmp.path().join("recipe.toml");
+        for key in [
+            "DESTDIR",
+            "STAGE_DIR",
+            "TOOLCHAIN_DIR",
+            "SRC_DIR",
+            "RECIPE_DIR",
+            "CACHE_DIR",
+            "SYSROOT",
+            "PKG_CONFIG_SYSROOT_DIR",
+            "PKG_CONFIG_LIBDIR",
+        ] {
+            fs::write(
+                &recipe,
+                format!(
+                    "[package]\nname = \"escape\"\nversion = \"1.0\"\n[build.env]\n{key} = \"/\"\n"
+                ),
+            )
+            .unwrap();
+            let err = load(&recipe).unwrap_err().to_string();
+            assert!(err.contains("reserved"), "{key}: {err}");
+            assert!(err.contains(key), "{key}: {err}");
+        }
+    }
+
+    #[test]
+    fn build_environment_does_not_inherit_secrets() {
+        std::env::set_var("BULB_TEST_SECRET", "do-not-pass");
+        let env = build_env(
+            Path::new("/recipe/recipe.toml"),
+            Path::new("/src"),
+            Path::new("/stage"),
+            Path::new("/cache"),
+            1,
+            None,
+            &BTreeMap::new(),
+        );
+        std::env::remove_var("BULB_TEST_SECRET");
+        assert!(!env.contains_key("BULB_TEST_SECRET"));
+        assert!(env.contains_key("PATH"));
+        assert_eq!(env.get("DESTDIR").unwrap(), "/stage");
+    }
+
+    #[test]
+    fn source_cache_is_rehashed_before_reuse() {
+        let tmp = tempfile::tempdir().unwrap();
+        let source = tmp.path().join("source.txt");
+        fs::write(&source, b"original").unwrap();
+        let hash = crate::util::sha256_file(&source).unwrap().0;
+        let recipe = tmp.path().join("recipe.toml");
+        let cache = tmp.path().join("cache");
+        let source = Source {
+            url: String::new(),
+            path: source.display().to_string(),
+            blake3: hash,
+            dest: "source.txt".into(),
+            extract: false,
+            strip: 1,
+        };
+        let (stored, _) = fetch_source(&recipe, &source, &cache).unwrap();
+        fs::write(&stored, b"tampered").unwrap();
+        let (stored, _) = fetch_source(&recipe, &source, &cache).unwrap();
+        assert_eq!(fs::read(stored).unwrap(), b"original");
+    }
+
+    #[test]
+    fn corrupted_package_cache_is_rebuilt() {
+        let tmp = tempfile::tempdir().unwrap();
+        let recipe = tmp.path().join("recipe.toml");
+        fs::write(&recipe, "[package]\nname = \"cached\"\nversion = \"1.0\"\n").unwrap();
+        let cache = tmp.path().join("cache");
+        let out = tmp.path().join("out");
+        build_recipe(&recipe, &out, &cache, 1, None, false).unwrap();
+        let recipe_hash = crate::util::sha256_file(&recipe).unwrap().0;
+        let cached = cache.join("packages").join(format!("{recipe_hash}.bulb"));
+        fs::write(&cached, b"corrupted").unwrap();
+
+        build_recipe(&recipe, &out, &cache, 1, None, false).unwrap();
+        assert!(pkg::read_manifest(&out.join("cached-1.0-r1-x86_64.bulb")).is_ok());
+    }
+
+    #[test]
+    fn source_archive_cannot_escape_extraction_directory() {
+        let tmp = tempfile::tempdir().unwrap();
+        let archive = tmp.path().join("bad.tar");
+        let f = fs::File::create(&archive).unwrap();
+        let mut tar = tar::Builder::new(f);
+        let outside = tmp.path().join("outside");
+        fs::create_dir_all(&outside).unwrap();
+        let mut header = tar::Header::new_gnu();
+        header.set_path("link").unwrap();
+        header.set_entry_type(tar::EntryType::Symlink);
+        header
+            .set_link_name(outside.to_string_lossy().as_ref())
+            .unwrap();
+        header.set_mode(0o777);
+        header.set_size(0);
+        header.set_cksum();
+        tar.append(&header, b"".as_slice()).unwrap();
+        let mut header = tar::Header::new_gnu();
+        header.set_path("link/escape").unwrap();
+        header.set_size(6);
+        header.set_mode(0o644);
+        header.set_cksum();
+        tar.append(&header, b"escape".as_slice()).unwrap();
+        tar.finish().unwrap();
+        let dst = tmp.path().join("dst");
+        fs::create_dir_all(&dst).unwrap();
+        assert!(extract(&archive, &dst, 0, "bad.tar").is_err());
+        assert!(!outside.join("escape").exists());
+    }
 }

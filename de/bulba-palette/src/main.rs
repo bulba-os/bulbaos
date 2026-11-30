@@ -215,6 +215,16 @@ fn make_light(colors: &[((u8, u8, u8), f64)], accent: (u8, u8, u8)) -> String {
     )
 }
 
+fn write_atomic(path: &std::path::Path, content: &str) -> std::io::Result<()> {
+    let temporary = path.with_extension(format!("{}.tmp", std::process::id()));
+    fs::write(&temporary, content)?;
+    if let Err(error) = fs::rename(&temporary, path) {
+        let _ = fs::remove_file(temporary);
+        return Err(error);
+    }
+    Ok(())
+}
+
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let args: Vec<String> = std::env::args().collect();
     let wallpaper = args
@@ -223,7 +233,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         .unwrap_or_else(|| "/usr/share/backgrounds/bulbaos.png".into());
     let output = args.get(2).cloned();
     let img = image::open(&wallpaper)?;
-    let small = img.resize_exact(96, 96, FilterType::Triangle).to_rgb8();
+    let small = img.resize(96, 96, FilterType::Triangle).to_rgb8();
     let colors = quantize(&small);
     let accent = choose_accent(&colors);
     let palette = format!(
@@ -236,7 +246,45 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     if let Some(parent) = path.parent() {
         let _ = fs::create_dir_all(parent);
     }
-    fs::write(&path, palette)?;
+    write_atomic(&path, &palette)?;
     println!("palette: {} accent=#{}", path.display(), hex(accent));
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn grayscale_wallpapers_keep_the_bulba_accent() {
+        assert_eq!(choose_accent(&[((128, 128, 128), 1.0)]), (255, 166, 43));
+    }
+
+    #[test]
+    fn palette_has_both_themes_and_hex_colors() {
+        let colors = [((20, 30, 40), 1.0)];
+        let accent = choose_accent(&colors);
+        let palette = format!(
+            "{}{}",
+            make_dark(&colors, accent),
+            make_light(&colors, accent)
+        );
+        assert!(palette.starts_with("[dark]\n"));
+        assert!(palette.contains("[light]\n"));
+        for line in palette
+            .lines()
+            .skip(1)
+            .filter(|line| !line.starts_with('['))
+        {
+            let value = line.split_once('=').unwrap().1;
+            assert_eq!(value.len(), 6);
+            assert!(value.as_bytes().iter().all(|byte| byte.is_ascii_hexdigit()));
+        }
+    }
+
+    #[test]
+    fn mixing_clamps_the_ratio() {
+        assert_eq!(mix((0, 0, 0), (255, 255, 255), -1.0), (0, 0, 0));
+        assert_eq!(mix((0, 0, 0), (255, 255, 255), 2.0), (255, 255, 255));
+    }
 }

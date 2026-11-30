@@ -1,6 +1,7 @@
 use anyhow::{Context, Result};
 use std::fs;
 use std::io::Write;
+use std::os::unix::fs::PermissionsExt;
 use std::path::{Component, Path, PathBuf};
 
 /// Reject absolute paths, `..`, and empty components before anything touches the root.
@@ -27,6 +28,27 @@ pub fn root_path(root: &Path, rel: &str) -> Result<PathBuf> {
     Ok(root.join(safe_rel(rel)?))
 }
 
+pub fn checked_path(root: &Path, rel: &str) -> Result<PathBuf> {
+    let root = fs::canonicalize(root)?;
+    let path = root.join(safe_rel(rel)?);
+    let rel_parent = path
+        .parent()
+        .context("path has no parent")?
+        .strip_prefix(&root)?
+        .to_path_buf();
+    let mut current = root;
+    for component in rel_parent.components() {
+        current.push(component.as_os_str());
+        match fs::symlink_metadata(&current) {
+            Ok(md) if md.is_dir() => {}
+            Ok(_) => anyhow::bail!("path uses non-directory {}", current.display()),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => break,
+            Err(e) => return Err(e.into()),
+        }
+    }
+    Ok(path)
+}
+
 pub fn sha256_file(path: &Path) -> Result<(String, u64)> {
     let mut f = fs::File::open(path).with_context(|| format!("open {}", path.display()))?;
     let mut hasher = blake3::Hasher::new();
@@ -35,17 +57,41 @@ pub fn sha256_file(path: &Path) -> Result<(String, u64)> {
 }
 
 pub fn atomic_write(path: &Path, data: &[u8]) -> Result<()> {
-    if let Some(parent) = path.parent() {
-        fs::create_dir_all(parent)?;
-    }
-    let tmp = path.with_extension(format!("tmp.{}", std::process::id()));
-    {
-        let mut f = fs::File::create(&tmp)?;
-        f.write_all(data)?;
-        f.sync_all()?;
-    }
-    fs::rename(&tmp, path)?;
+    let mode = fs::metadata(path)
+        .map(|metadata| metadata.permissions().mode() & 0o7777)
+        .unwrap_or(0o644);
+    atomic_write_mode(path, data, mode)
+}
+
+pub fn atomic_write_private(path: &Path, data: &[u8]) -> Result<()> {
+    atomic_write_mode(path, data, 0o600)
+}
+
+fn atomic_write_mode(path: &Path, data: &[u8], mode: u32) -> Result<()> {
+    let parent = path
+        .parent()
+        .filter(|p| !p.as_os_str().is_empty())
+        .unwrap_or_else(|| Path::new("."));
+    fs::create_dir_all(parent)?;
+    let mut tmp = tempfile::NamedTempFile::new_in(parent)?;
+    tmp.as_file()
+        .set_permissions(fs::Permissions::from_mode(mode))?;
+    tmp.write_all(data)?;
+    tmp.as_file().sync_all()?;
+    tmp.persist(path).map_err(|e| e.error)?;
     Ok(())
+}
+
+pub fn safe_file_name(name: &str) -> Result<&str> {
+    if name.is_empty()
+        || name == "."
+        || name == ".."
+        || name.contains(['/', '\\'])
+        || name.chars().any(char::is_control)
+    {
+        anyhow::bail!("unsafe file name: {name}");
+    }
+    Ok(name)
 }
 
 pub fn fmt_size(n: u64) -> String {
@@ -59,5 +105,33 @@ pub fn fmt_size(n: u64) -> String {
         format!("{:.1} KiB", n / K)
     } else {
         format!("{n:.0} B")
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn file_names_reject_traversal() {
+        assert_eq!(safe_file_name("foo-1.0.toml").unwrap(), "foo-1.0.toml");
+        for bad in ["", ".", "..", "../foo", "a/b", "a\\b"] {
+            assert!(safe_file_name(bad).is_err(), "accepted {bad}");
+        }
+    }
+
+    #[test]
+    fn atomic_write_does_not_follow_predictable_temp_symlink() {
+        let tmp = tempfile::tempdir().unwrap();
+        let victim = tmp.path().join("victim");
+        fs::write(&victim, b"original").unwrap();
+        let output = tmp.path().join("state.json");
+        let predictable = output.with_extension(format!("tmp.{}", std::process::id()));
+        std::os::unix::fs::symlink(&victim, &predictable).unwrap();
+
+        atomic_write(&output, b"replacement").unwrap();
+
+        assert_eq!(fs::read(victim).unwrap(), b"original");
+        assert_eq!(fs::read(output).unwrap(), b"replacement");
     }
 }

@@ -7,9 +7,35 @@ use libadwaita as adw;
 
 fn write_user(path: &str, content: &str) -> bool {
     let home = std::env::var("HOME").unwrap_or_else(|_| "/root".into());
-    let dir = format!("{home}/.config/bulba");
-    let _ = fs::create_dir_all(&dir);
-    fs::write(format!("{dir}/{path}"), content).is_ok()
+    let dir = std::path::PathBuf::from(home).join(".config/bulba");
+    if fs::create_dir_all(&dir).is_err() {
+        return false;
+    }
+    let temporary = dir.join(format!(".{path}.{}.tmp", std::process::id()));
+    if fs::write(&temporary, content).is_err() {
+        return false;
+    }
+    if fs::rename(&temporary, dir.join(path)).is_err() {
+        let _ = fs::remove_file(temporary);
+        return false;
+    }
+    true
+}
+
+fn theme_selection(mode: &str) -> u32 {
+    match mode {
+        "light" => 1,
+        "dark" => 2,
+        _ => 0,
+    }
+}
+
+fn dock_selection(mode: &str) -> u32 {
+    match mode {
+        "always" => 1,
+        "auto" => 2,
+        _ => 0,
+    }
 }
 
 fn blur_on() -> bool {
@@ -28,7 +54,9 @@ fn appearance_page() -> adw::PreferencesPage {
     theme.set_title("Style");
     theme.set_subtitle("Adwaita light or dark; Auto follows the wallpaper/sun position");
     theme.set_model(Some(&gtk::StringList::new(&["Auto", "Light", "Dark"])));
-    theme.set_selected(0);
+    let home = std::env::var("HOME").unwrap_or_else(|_| "/root".into());
+    let saved_theme = fs::read_to_string(format!("{home}/.config/bulba/theme")).unwrap_or_default();
+    theme.set_selected(theme_selection(saved_theme.trim()));
     theme.connect_selected_notify(|row| {
         let mode = match row.selected() {
             1 => "light",
@@ -72,7 +100,13 @@ fn bar_page() -> adw::PreferencesPage {
     let bar = adw::SwitchRow::new();
     bar.set_title("Top bar");
     bar.set_subtitle("Noctalia-style floating bar with logo, clock, workspace dots and status");
-    bar.set_active(true);
+    let home = std::env::var("HOME").unwrap_or_else(|_| "/root".into());
+    let saved_topbar =
+        fs::read_to_string(format!("{home}/.config/bulba/topbar")).unwrap_or_else(|_| "on".into());
+    bar.set_active(saved_topbar.trim() != "off");
+    bar.connect_active_notify(|row| {
+        let _ = write_user("topbar", if row.is_active() { "on\n" } else { "off\n" });
+    });
     group.add(&bar);
 
     let dock = adw::ComboRow::new();
@@ -83,13 +117,8 @@ fn bar_page() -> adw::PreferencesPage {
         "Always visible",
         "Auto-hide",
     ])));
-    let home = std::env::var("HOME").unwrap_or_else(|_| "/root".into());
     let current = fs::read_to_string(format!("{home}/.config/bulba/dock")).unwrap_or_default();
-    dock.set_selected(match current.trim() {
-        "always" => 1,
-        "auto" => 2,
-        _ => 0,
-    });
+    dock.set_selected(dock_selection(current.trim()));
     dock.connect_selected_notify(|row| {
         let mode = match row.selected() {
             1 => "always",
@@ -115,15 +144,15 @@ fn overview_page() -> adw::PreferencesPage {
     group.set_title("Overview");
 
     let workspaces = adw::ActionRow::new();
-    workspaces.set_title("Dynamic workspaces");
+    workspaces.set_title("Four workspaces");
     workspaces.set_subtitle(
-        "Grow when an app is dropped on the last workspace; drag an app to launch it there",
+        "Click a workspace to switch; drag an app onto a workspace to launch it there",
     );
     group.add(&workspaces);
 
     let spotlight = adw::ActionRow::new();
     spotlight.set_title("Spotlight");
-    spotlight.set_subtitle("Super+Space — apps, files, actions; no rofi");
+    spotlight.set_subtitle("Super+Space — search installed applications; no rofi");
     group.add(&spotlight);
     page.add(&group);
     page
@@ -196,6 +225,10 @@ fn main() -> glib::ExitCode {
         .build();
 
     app.connect_activate(|app| {
+        if let Some(window) = app.active_window() {
+            window.present();
+            return;
+        }
         let window = adw::ApplicationWindow::builder()
             .application(app)
             .title("Settings")
@@ -239,7 +272,6 @@ fn main() -> glib::ExitCode {
         split.set_sidebar(Some(&side_page));
         split.set_content(Some(&content_page));
 
-        let sidebar_for_rows = sidebar.clone();
         let stack_for_rows = stack.clone();
         sidebar.connect_row_activated(move |_, row| {
             let idx = row.index().max(0) as u32;
@@ -251,12 +283,6 @@ fn main() -> glib::ExitCode {
                 _ => "about",
             };
             stack_for_rows.set_visible_child_name(name);
-            let _ = &sidebar_for_rows;
-        });
-        sidebar.connect_row_selected(|_, row| {
-            if let Some(row) = row {
-                let _ = row.index();
-            }
         });
 
         let root = gtk::Box::new(gtk::Orientation::Vertical, 0);
@@ -267,4 +293,21 @@ fn main() -> glib::ExitCode {
     });
 
     app.run()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn restores_saved_selections() {
+        assert_eq!(theme_selection("auto"), 0);
+        assert_eq!(theme_selection("light"), 1);
+        assert_eq!(theme_selection("dark"), 2);
+        assert_eq!(theme_selection("broken"), 0);
+        assert_eq!(dock_selection("overview"), 0);
+        assert_eq!(dock_selection("always"), 1);
+        assert_eq!(dock_selection("auto"), 2);
+        assert_eq!(dock_selection("broken"), 0);
+    }
 }

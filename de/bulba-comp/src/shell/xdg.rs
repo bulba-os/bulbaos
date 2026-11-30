@@ -21,7 +21,7 @@ use smithay::{
         seat::WaylandFocus,
         shell::xdg::{
             Configure, PopupSurface, PositionerState, ToplevelCachedState, ToplevelSurface,
-            XdgShellHandler, XdgShellState,
+            XdgShellHandler, XdgShellState, XdgToplevelSurfaceRoleAttributes,
         },
     },
 };
@@ -35,7 +35,7 @@ use crate::{
 
 use super::{
     FullscreenSurface, PointerMoveSurfaceGrab, PointerResizeSurfaceGrab, ResizeData, ResizeEdge,
-    ResizeState, SurfaceData, WindowElement, fullscreen_output_geometry, place_new_window,
+    ResizeState, SurfaceData, WindowElement, place_new_window, ssd::HEADER_BAR_HEIGHT,
 };
 
 impl<BackendData: Backend> XdgShellHandler for AnvilState<BackendData> {
@@ -48,6 +48,13 @@ impl<BackendData: Backend> XdgShellHandler for AnvilState<BackendData> {
         // of a xdg_surface has to be sent during the commit if
         // the surface is not already configured
         let window = WindowElement(Window::new_wayland_window(surface.clone()));
+        let app_id = with_states(surface.wl_surface(), |states| {
+            states
+                .data_map
+                .get::<XdgToplevelSurfaceRoleAttributes>()
+                .and_then(|attributes| attributes.app_id.clone())
+        });
+        self.track_window(&window, app_id.as_deref() == Some("org.bulbaos.Shell"));
         place_new_window(
             &mut self.space,
             self.pointer.current_location(),
@@ -58,6 +65,28 @@ impl<BackendData: Backend> XdgShellHandler for AnvilState<BackendData> {
         compositor::add_post_commit_hook(surface.wl_surface(), |state: &mut Self, _, surface| {
             handle_toplevel_commit(&mut state.space, surface);
         });
+    }
+
+    fn toplevel_destroyed(&mut self, surface: ToplevelSurface) {
+        self.workspace_windows
+            .retain(|window| window.0.toplevel() != Some(&surface));
+    }
+
+    fn app_id_changed(&mut self, surface: ToplevelSurface) {
+        let app_id = with_states(surface.wl_surface(), |states| {
+            states
+                .data_map
+                .get::<XdgToplevelSurfaceRoleAttributes>()
+                .and_then(|attributes| attributes.app_id.clone())
+        });
+        if app_id.as_deref() == Some("org.bulbaos.Shell")
+            && let Some(window) = self
+                .workspace_windows
+                .iter()
+                .find(|window| window.0.toplevel() == Some(&surface))
+        {
+            window.set_workspace(None);
+        }
     }
 
     fn new_popup(&mut self, surface: PopupSurface, _positioner: PositionerState) {
@@ -127,7 +156,9 @@ impl<BackendData: Backend> XdgShellHandler for AnvilState<BackendData> {
                 return;
             }
             let geometry = window.geometry();
-            let loc = self.space.element_location(&window).unwrap();
+            let Some(loc) = self.space.element_location(&window) else {
+                return;
+            };
             let (initial_window_location, initial_window_size) = (loc, geometry.size);
 
             with_states(surface.wl_surface(), move |states| {
@@ -165,7 +196,9 @@ impl<BackendData: Backend> XdgShellHandler for AnvilState<BackendData> {
 
         let start_data = pointer.grab_start_data().unwrap();
 
-        let window = self.window_for_surface(surface.wl_surface()).unwrap();
+        let Some(window) = self.window_for_surface(surface.wl_surface()) else {
+            return;
+        };
 
         // If the focus was for a different surface, ignore the request.
         if start_data.focus.is_none()
@@ -180,7 +213,9 @@ impl<BackendData: Backend> XdgShellHandler for AnvilState<BackendData> {
         }
 
         let geometry = window.geometry();
-        let loc = self.space.element_location(&window).unwrap();
+        let Some(loc) = self.space.element_location(&window) else {
+            return;
+        };
         let (initial_window_location, initial_window_size) = (loc, geometry.size);
 
         with_states(surface.wl_surface(), move |states| {
@@ -274,113 +309,154 @@ impl<BackendData: Backend> XdgShellHandler for AnvilState<BackendData> {
     fn fullscreen_request(
         &mut self,
         surface: ToplevelSurface,
-        mut wl_output: Option<wl_output::WlOutput>,
+        wl_output: Option<wl_output::WlOutput>,
     ) {
-        // NOTE: This is only one part of the solution. We can set the
-        // location and configure size here, but the surface should be rendered fullscreen
-        // independently from its buffer size
-        let wl_surface = surface.wl_surface();
-
-        let output_geometry =
-            fullscreen_output_geometry(wl_surface, wl_output.as_ref(), &mut self.space);
-
-        if let Some(geometry) = output_geometry {
-            let output = wl_output
-                .as_ref()
-                .and_then(Output::from_resource)
-                .unwrap_or_else(|| self.space.outputs().next().unwrap().clone());
-            let client = match self.display_handle.get_client(wl_surface.id()) {
-                Ok(client) => client,
-                Err(_) => return,
-            };
-            for output in output.client_outputs(&client) {
-                wl_output = Some(output);
+        let Some(window) = self
+            .workspace_windows
+            .iter()
+            .find(|window| window.0.toplevel() == Some(&surface))
+            .cloned()
+        else {
+            if surface.is_initial_configure_sent() {
+                surface.send_configure();
             }
-            let window = self
-                .space
-                .elements()
-                .find(|window| {
-                    window
-                        .wl_surface()
-                        .map(|s| &*s == wl_surface)
-                        .unwrap_or(false)
-                })
-                .unwrap();
-
-            surface.with_pending_state(|state| {
-                state.states.set(xdg_toplevel::State::Fullscreen);
-                state.size = Some(geometry.size);
-                state.fullscreen_output = wl_output;
+            return;
+        };
+        let output = wl_output
+            .as_ref()
+            .and_then(Output::from_resource)
+            .or_else(|| {
+                self.space
+                    .outputs_for_element(&window)
+                    .first()
+                    .cloned()
+                    .or_else(|| self.space.outputs().next().cloned())
             });
-            output
-                .user_data()
-                .insert_if_missing(FullscreenSurface::default);
-            output
-                .user_data()
-                .get::<FullscreenSurface>()
-                .unwrap()
-                .set(window.clone());
-            trace!("Fullscreening: {:?}", window);
-        }
+        let Some(output) = output else {
+            if surface.is_initial_configure_sent() {
+                surface.send_configure();
+            }
+            return;
+        };
+        let Some(geometry) = self.space.output_geometry(&output) else {
+            if surface.is_initial_configure_sent() {
+                surface.send_configure();
+            }
+            return;
+        };
+        let client = match self.display_handle.get_client(surface.wl_surface().id()) {
+            Ok(client) => client,
+            Err(_) => return,
+        };
+        let client_output = output.client_outputs(&client).next();
 
-        // The protocol demands us to always reply with a configure,
-        // regardless of we fulfilled the request or not
+        if let Some(location) = self.space.element_location(&window) {
+            window.save_location(location);
+            self.space.unmap_elem(&window);
+        }
+        let mut size = geometry.size;
+        if window.decoration_state().is_ssd {
+            size.h = size.h.saturating_sub(HEADER_BAR_HEIGHT).max(1);
+        }
+        surface.with_pending_state(|state| {
+            state.states.set(xdg_toplevel::State::Fullscreen);
+            state.size = Some(size);
+            state.fullscreen_output = client_output;
+        });
+        output
+            .user_data()
+            .insert_if_missing(FullscreenSurface::default);
+        output
+            .user_data()
+            .get::<FullscreenSurface>()
+            .unwrap()
+            .set(window.clone());
+        trace!("Fullscreening: {:?}", window);
+        self.backend_data.reset_buffers(&output);
+
         if surface.is_initial_configure_sent() {
             surface.send_configure();
-        } else {
-            // Will be sent during initial configure
         }
     }
 
     fn unfullscreen_request(&mut self, surface: ToplevelSurface) {
-        let ret = surface.with_pending_state(|state| {
+        let Some(window) = self
+            .workspace_windows
+            .iter()
+            .find(|window| window.0.toplevel() == Some(&surface))
+            .cloned()
+        else {
+            if surface.is_initial_configure_sent() {
+                surface.send_configure();
+            }
+            return;
+        };
+
+        surface.with_pending_state(|state| {
             state.states.unset(xdg_toplevel::State::Fullscreen);
             state.size = None;
-            state.fullscreen_output.take()
+            state.fullscreen_output = None;
         });
-        if let Some(output) = ret {
-            let output = Output::from_resource(&output).unwrap();
-            if let Some(fullscreen) = output.user_data().get::<FullscreenSurface>() {
-                trace!("Unfullscreening: {:?}", fullscreen.get());
-                fullscreen.clear();
+        for output in self.space.outputs().cloned().collect::<Vec<_>>() {
+            let is_fullscreen = output
+                .user_data()
+                .get::<FullscreenSurface>()
+                .and_then(|fullscreen| fullscreen.get())
+                .as_ref()
+                == Some(&window);
+            if is_fullscreen {
+                if let Some(fullscreen) = output.user_data().get::<FullscreenSurface>() {
+                    fullscreen.clear();
+                }
                 self.backend_data.reset_buffers(&output);
             }
         }
+        self.map_window(&window, true);
 
-        // The protocol demands us to always reply with a configure,
-        // regardless of we fulfilled the request or not
         if surface.is_initial_configure_sent() {
             surface.send_configure();
-        } else {
-            // Will be sent during initial configure
         }
     }
 
     fn maximize_request(&mut self, surface: ToplevelSurface) {
-        // NOTE: This should use layer-shell when it is implemented to
-        // get the correct maximum size
-        let window = self.window_for_surface(surface.wl_surface()).unwrap();
-        let outputs_for_window = self.space.outputs_for_element(&window);
-        let output = outputs_for_window
+        let Some(window) = self.window_for_surface(surface.wl_surface()) else {
+            if surface.is_initial_configure_sent() {
+                surface.send_configure();
+            }
+            return;
+        };
+        let output = self
+            .space
+            .outputs_for_element(&window)
             .first()
-            // The window hasn't been mapped yet, use the primary output instead
-            .or_else(|| self.space.outputs().next())
-            // Assumes that at least one output exists
-            .expect("No outputs found");
-        let geometry = self.space.output_geometry(output).unwrap();
+            .cloned()
+            .or_else(|| self.space.outputs().next().cloned());
+        let Some(output) = output else {
+            if surface.is_initial_configure_sent() {
+                surface.send_configure();
+            }
+            return;
+        };
+        let Some(geometry) = self.space.output_geometry(&output) else {
+            if surface.is_initial_configure_sent() {
+                surface.send_configure();
+            }
+            return;
+        };
 
+        let mut size = geometry.size;
+        if window.decoration_state().is_ssd {
+            size.h = size.h.saturating_sub(HEADER_BAR_HEIGHT).max(1);
+        }
+        window.save_location(self.space.element_location(&window).unwrap_or(geometry.loc));
         surface.with_pending_state(|state| {
             state.states.set(xdg_toplevel::State::Maximized);
-            state.size = Some(geometry.size);
+            state.size = Some(size);
         });
         self.space.map_element(window, geometry.loc, true);
 
-        // The protocol demands us to always reply with a configure,
-        // regardless of we fulfilled the request or not
         if surface.is_initial_configure_sent() {
             surface.send_configure();
-        } else {
-            // Will be sent during initial configure
         }
     }
 
@@ -389,13 +465,18 @@ impl<BackendData: Backend> XdgShellHandler for AnvilState<BackendData> {
             state.states.unset(xdg_toplevel::State::Maximized);
             state.size = None;
         });
+        if let Some(window) = self
+            .workspace_windows
+            .iter()
+            .find(|window| window.0.toplevel() == Some(&surface))
+            .cloned()
+            && let Some(location) = window.saved_location()
+        {
+            self.space.map_element(window, location, true);
+        }
 
-        // The protocol demands us to always reply with a configure,
-        // regardless of we fulfilled the request or not
         if surface.is_initial_configure_sent() {
             surface.send_configure();
-        } else {
-            // Will be sent during initial configure
         }
     }
 
@@ -450,6 +531,16 @@ impl<BackendData: Backend> XdgShellHandler for AnvilState<BackendData> {
 }
 
 impl<BackendData: Backend> AnvilState<BackendData> {
+    pub fn toggle_maximize(&mut self, surface: ToplevelSurface) {
+        let maximized = surface
+            .with_pending_state(|state| state.states.contains(xdg_toplevel::State::Maximized));
+        if maximized {
+            self.unmaximize_request(surface);
+        } else {
+            self.maximize_request(surface);
+        }
+    }
+
     pub fn move_request_xdg(
         &mut self,
         surface: &ToplevelSurface,

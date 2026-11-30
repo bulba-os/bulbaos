@@ -13,6 +13,7 @@ fn help() {
          \x20      bulb-dev pack --stage <dir> --meta <json> --out <pkg.bulb>\n\
          \x20      bulb-dev keygen <secret-key>\n\
          \x20      bulb-dev repo-add --key <secret-key> <repo-dir> <pkg.bulb...>\n\
+         \x20      bulb-dev recipe-repo-add --key <secret-key> <repo-dir> <recipe.toml...>\n\
          \x20      bulb-dev convert <deb|rpm|pkg.tar.zst|apk> [-o out.bulb]\n\
          \x20      bulb-dev hash <file>\n\
          \x20      bulb-dev build <recipe.toml|recipes-dir> --out <dir> [--cache <dir>] [--toolchain <dir>] [--jobs <n>]\n\
@@ -226,6 +227,32 @@ fn main() -> Result<()> {
                 .ok_or_else(|| anyhow::anyhow!("usage: {bin} keygen <secret>"))?;
             let pubkey = repo::keygen(Path::new(path))?;
             println!("{pubkey}");
+        }
+        Some("recipe-repo-add") => {
+            let mut key = None;
+            let mut dir = None;
+            let mut recipes = Vec::new();
+            let mut i = 1;
+            while i < args.len() {
+                match args[i].as_str() {
+                    "--key" => {
+                        key = Some(PathBuf::from(option_value(&args, &mut i, "--key")?));
+                        i += 1;
+                    }
+                    _ if dir.is_none() => {
+                        dir = Some(PathBuf::from(&args[i]));
+                        i += 1;
+                    }
+                    _ => {
+                        recipes.push(PathBuf::from(&args[i]));
+                        i += 1;
+                    }
+                }
+            }
+            let key = key.ok_or_else(|| anyhow::anyhow!("--key is required"))?;
+            let dir = dir.ok_or_else(|| anyhow::anyhow!("repo dir is required"))?;
+            let n = repo::recipe_add(&dir, &key, &recipes)?;
+            println!("indexed {n} recipe(s) in {}", dir.display());
         }
         Some("repo-add") => {
             let mut key = None;

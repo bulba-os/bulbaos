@@ -1,7 +1,7 @@
 use anyhow::{bail, Result};
 use bulb_core::db;
 use bulb_core::install::{InstallPolicy, Installer};
-use bulb_core::model::RepoTrust;
+use bulb_core::model::{RepoKind, RepoTrust};
 use bulb_core::{recipe, repo, search};
 use std::path::{Path, PathBuf};
 
@@ -13,12 +13,14 @@ fn help() {
          \x20      bulb <package>                 search and install a native package\n\
          \x20      bulb install <package...>      install native repository packages\n\
          \x20      bulb install <file...>         import .bulb, .deb, .rpm, .pkg.tar.*, or .apk\n\
-         \x20      bulb build <recipe.toml>       build a native package in the recipe sandbox\n\
+         \x20      bulb build <recipe.toml|name> build a local or repository recipe in the sandbox\n\
+         \x20      bulb recipe search <query>    search enabled recipe repositories\n\
+         \x20      bulb recipe info <name>      show recipe source and trust\n\
          \x20      bulb remove <package...>       remove packages\n\
          \x20      bulb search <query>            search enabled repositories\n\
          \x20      bulb info <package>            package details and source trust\n\
          \x20      bulb list                      installed packages\n\
-         \x20      bulb repo add <name> <url> --trust official|verified|community|local [--key <hex>]\n\
+         \x20      bulb repo add <name> <url> --kind package|recipe --trust official|verified|community|local [--arch <arch>] [--key <hex>]\n\
          \x20      bulb repo list                 list configured repositories\n\
          \x20      bulb repo remove <name>        remove a repository\n\
          \x20      bulb sync                      refresh all enabled repository indexes\n\
@@ -29,7 +31,7 @@ fn help() {
          options:\n\
          \x20      --root <dir> --insecure --dry-run\n\
          \x20      --allow-community --allow-local\n\n\
-         Community packages require --allow-community or interactive confirmation.\n\
+         Community packages and recipes require --allow-community or interactive confirmation.\n\
          Local packages and recipe builds require --allow-local.",
         bulb_core::VERSION
     );
@@ -38,7 +40,7 @@ fn help() {
 fn repo_help() {
     println!(
         "usage:\n\
-         \x20      bulb repo add <name> <url> --trust official|verified|community|local [--key <hex>]\n\
+         \x20      bulb repo add <name> <url> --kind package|recipe --trust official|verified|community|local [--arch <arch>] [--key <hex>]\n\
          \x20      bulb repo list\n\
          \x20      bulb repo remove <name>"
     );
@@ -59,13 +61,17 @@ fn repo_command(root: &Path, args: &[String]) -> Result<()> {
         }
         Some("list") if args.len() == 1 => {
             let repos = repo::repos(root)?;
-            println!("{:<20} {:<40} {:<10} {}", "NAME", "URL", "TRUST", "ENABLED");
+            println!(
+                "{:<20} {:<40} {:<10} {:<8} ENABLED",
+                "NAME", "URL", "TRUST", "KIND"
+            );
             for r in repos {
                 println!(
-                    "{:<20} {:<40} {:<10} {}",
+                    "{:<20} {:<40} {:<10} {:<8} {}",
                     r.name,
                     r.url,
                     r.trust.as_str(),
+                    r.kind.as_str(),
                     if r.enabled { "yes" } else { "no" }
                 );
             }
@@ -76,6 +82,8 @@ fn repo_command(root: &Path, args: &[String]) -> Result<()> {
             let mut url = None;
             let mut trust = None;
             let mut key = None;
+            let mut kind = RepoKind::Package;
+            let mut arch = "x86_64".to_string();
             let mut i = 1;
             while i < args.len() {
                 match args[i].as_str() {
@@ -90,6 +98,14 @@ fn repo_command(root: &Path, args: &[String]) -> Result<()> {
                         });
                     }
                     "--key" => key = Some(option_value(args, &mut i, "--key")?.to_string()),
+                    "--arch" => arch = option_value(args, &mut i, "--arch")?.to_string(),
+                    "--kind" => {
+                        kind = match option_value(args, &mut i, "--kind")? {
+                            "package" => RepoKind::Package,
+                            "recipe" => RepoKind::Recipe,
+                            value => bail!("invalid repository kind: {value}"),
+                        };
+                    }
                     _ if name.is_none() => name = Some(args[i].clone()),
                     _ if url.is_none() => url = Some(args[i].clone()),
                     _ => bail!("unknown repo add argument: {}", args[i]),
@@ -107,8 +123,9 @@ fn repo_command(root: &Path, args: &[String]) -> Result<()> {
                     name: name.clone(),
                     url,
                     trust,
+                    kind,
                     enabled: true,
-                    arch: String::new(),
+                    arch,
                     key,
                     key_fingerprint: fingerprint,
                 },
@@ -133,10 +150,13 @@ fn repo_command(root: &Path, args: &[String]) -> Result<()> {
     }
 }
 
-fn build_command(args: &[String], allow_local: bool, dry_run: bool) -> Result<()> {
-    if !allow_local {
-        bail!("local recipe builds require --allow-local");
-    }
+fn build_command(
+    root: &Path,
+    args: &[String],
+    insecure: bool,
+    dry_run: bool,
+    policy: InstallPolicy,
+) -> Result<()> {
     let mut recipe_path = None;
     let mut out = None;
     let mut cache = None;
@@ -166,39 +186,144 @@ fn build_command(args: &[String], allow_local: bool, dry_run: bool) -> Result<()
         i += 1;
     }
     let recipe_path = recipe_path
-        .ok_or_else(|| anyhow::anyhow!("usage: bulb build <recipe.toml> [--out <dir>]"))?;
-    let recipe = recipe::load(&recipe_path)?;
-    if recipe.build.sandbox == Some(false) {
-        bail!("bulb build requires the recipe sandbox; remove sandbox = false");
-    }
+        .ok_or_else(|| anyhow::anyhow!("usage: bulb build <recipe.toml|name> [--out <dir>]"))?;
+    let interactive = std::io::IsTerminal::is_terminal(&std::io::stdin());
+    let (source, remote) = if recipe_path.is_file() {
+        let recipe = recipe::load(&recipe_path)?;
+        policy.ensure_trust(
+            [(
+                recipe.package.name.as_str(),
+                recipe_path.to_string_lossy().as_ref(),
+                Some(RepoTrust::Local),
+            )],
+            interactive,
+        )?;
+        if recipe.build.sandbox == Some(false) {
+            bail!("bulb build requires the recipe sandbox; remove sandbox = false");
+        }
+        println!(
+            "source: local recipe {} (trust: local)",
+            recipe_path.display()
+        );
+        (recipe_path, None)
+    } else {
+        let name = recipe_path
+            .to_str()
+            .ok_or_else(|| anyhow::anyhow!("remote recipe name must be UTF-8"))?;
+        let (repos, entries) = repo::recipes(root, insecure)?;
+        let entry = recipe::exact_latest(&entries, name)
+            .cloned()
+            .ok_or_else(|| {
+                anyhow::anyhow!("recipe not found in configured recipe repositories: {name}")
+            })?;
+        policy.ensure_trust(
+            [(entry.name.as_str(), entry.repo.as_str(), entry.trust)],
+            interactive,
+        )?;
+        println!(
+            "source: recipe repository {} (trust: {})",
+            entry.repo,
+            entry.trust.map(|t| t.as_str()).unwrap_or("unknown")
+        );
+        if dry_run {
+            println!(
+                "would build {} {} with the bubblewrap sandbox",
+                entry.name, entry.version
+            );
+            return Ok(());
+        }
+        let path = repo::download_recipe(root, &repos, &entry, insecure)?;
+        let recipe = recipe::load(&path)?;
+        recipe::validate_remote(&recipe, &entry.name, &entry.version)?;
+        if recipe.build.sandbox == Some(false) {
+            bail!("bulb build requires the recipe sandbox; remove sandbox = false");
+        }
+        (path, Some(entry))
+    };
     let out = out.unwrap_or_else(|| {
-        recipe_path
-            .parent()
-            .unwrap_or_else(|| Path::new("."))
-            .to_path_buf()
+        if remote.is_some() {
+            PathBuf::from(".")
+        } else {
+            source
+                .parent()
+                .unwrap_or_else(|| Path::new("."))
+                .to_path_buf()
+        }
     });
     let cache = cache.unwrap_or_else(|| std::env::temp_dir().join("bulb-cache"));
-    println!(
-        "source: local recipe {} (trust: local)",
-        recipe_path.display()
-    );
     if dry_run {
+        let recipe = recipe::load(&source)?;
         println!(
             "would build {} with the bubblewrap sandbox",
             recipe.package.name
         );
         return Ok(());
     }
-    let built = recipe::build_recipe(
-        &recipe_path,
-        &out,
-        &cache,
-        jobs,
-        toolchain.as_deref(),
-        false,
-    )?;
-    println!("built {} (trust: local)", built.display());
+    let built = recipe::build_recipe(&source, &out, &cache, jobs, toolchain.as_deref(), false)?;
+    println!(
+        "built {} (trust: {})",
+        built.display(),
+        remote
+            .as_ref()
+            .and_then(|entry| entry.trust)
+            .map(|trust| trust.as_str())
+            .unwrap_or("local")
+    );
     Ok(())
+}
+
+fn recipe_command(root: &Path, args: &[String], insecure: bool) -> Result<()> {
+    match args.first().map(String::as_str) {
+        Some("search") => {
+            let query = args[1..].join(" ");
+            let (_, entries) = repo::recipes(root, insecure)?;
+            let hits = recipe::search(&entries, &query);
+            if hits.is_empty() {
+                println!("no recipe matches for {query}");
+            }
+            for entry in hits {
+                println!(
+                    "{} {:<14} {:<10} {:<16} {}",
+                    entry.name,
+                    entry.version,
+                    entry.trust.map(|t| t.as_str()).unwrap_or("unknown"),
+                    entry.repo,
+                    entry.desc
+                );
+            }
+            Ok(())
+        }
+        Some("info") => {
+            let name = args
+                .get(1)
+                .map(String::as_str)
+                .ok_or_else(|| anyhow::anyhow!("usage: bulb recipe info <name>"))?;
+            if args.len() != 2 {
+                bail!("usage: bulb recipe info <name>");
+            }
+            let (_, entries) = repo::recipes(root, insecure)?;
+            let entry = recipe::exact_latest(&entries, name)
+                .ok_or_else(|| anyhow::anyhow!("recipe not found: {name}"))?;
+            println!("{} {}", entry.name, entry.version);
+            println!("{}", entry.desc);
+            println!(
+                "source: {} (trust: {})",
+                entry.repo,
+                entry.trust.map(|t| t.as_str()).unwrap_or("unknown")
+            );
+            if !entry.deps.is_empty() {
+                println!("depends: {}", entry.deps.join(", "));
+            }
+            println!(
+                "file: {} ({})",
+                entry.file,
+                bulb_core::util::fmt_size(entry.size)
+            );
+            println!("blake3: {}", entry.blake3);
+            Ok(())
+        }
+        _ => bail!("usage: bulb recipe search <query> | bulb recipe info <name>"),
+    }
 }
 
 fn local_path(value: &str) -> bool {
@@ -227,27 +352,27 @@ fn install_command(
             repository.push(req.clone());
         }
     }
-    let (repos, entries) = if repository.is_empty() {
-        (Vec::new(), Vec::new())
-    } else {
-        repo::all(root)?
-    };
+    let (repos, entries) = repo::all(root)?;
     let mut inst = Installer::new_with_policy(root, &entries, &repos, insecure, policy)?;
     let mut installed = 0usize;
-    for path in local {
+    let mixed = !local.is_empty() && !repository.is_empty();
+    if !local.is_empty() {
         if !inst.policy.allow_local {
-            bail!("local package {} requires --allow-local", path.display());
+            bail!("local packages require --allow-local");
         }
-        println!("source: local file {} (trust: local)", path.display());
-        if dry_run {
-            println!("would import {}", path.display());
-            continue;
+        for path in &local {
+            println!("source: local file {} (trust: local)", path.display());
+            if dry_run {
+                println!("would import {}", path.display());
+            }
         }
-        installed += inst.install_file(&path, true)?.len();
+        if !dry_run && !mixed {
+            installed += inst.install_files(&local, true)?.len();
+        }
     }
     if !repository.is_empty() {
         let plan = inst.plan(&repository)?;
-        if plan.is_empty() {
+        if plan.is_empty() && !mixed {
             println!("already up to date");
         } else {
             for p in &plan {
@@ -255,7 +380,11 @@ fn install_command(
             }
             if !dry_run {
                 let t = std::time::Instant::now();
-                installed += inst.install(&repository, true)?.len();
+                if mixed {
+                    installed += inst.install_combined(&local, &repository, true)?.len();
+                } else {
+                    installed += inst.install(&repository, true)?.len();
+                }
                 println!(
                     "installed {} package(s) in {:.0} ms",
                     installed,
@@ -332,7 +461,8 @@ fn main() -> Result<()> {
     match cmd {
         "help" => help(),
         "repo" => repo_command(&root, rest)?,
-        "build" => build_command(rest, allow_local, dry_run)?,
+        "recipe" => recipe_command(&root, rest, insecure)?,
+        "build" => build_command(&root, rest, insecure, dry_run, policy.clone())?,
         "install" | "add" | "-S" => {
             install_command(&root, rest, insecure, dry_run, policy.clone())?
         }
@@ -370,7 +500,7 @@ fn main() -> Result<()> {
                 "info" => {
                     let q = rest.first().map(|s| s.as_str()).unwrap_or("");
                     let hits = search::search(&entries, &state, q);
-                    if let Some(h) = search::exact(&hits, q).or_else(|| hits.first()) {
+                    if let Some(h) = search::exact(&hits, q) {
                         println!("{} {}", h.entry.meta.name, h.entry.meta.version);
                         println!("{}", h.entry.meta.desc);
                         println!(
@@ -396,10 +526,13 @@ fn main() -> Result<()> {
                     }
                 }
                 "sync" | "-Sy" => {
+                    let (recipe_repos, recipe_entries) = repo::recipes(&root, insecure)?;
                     println!(
-                        "synced {} enabled repo(s), {} package(s)",
+                        "synced {} package repo(s), {} package(s), {} recipe repo(s), {} recipe(s)",
                         repos.len(),
-                        entries.len()
+                        entries.len(),
+                        recipe_repos.len(),
+                        recipe_entries.len()
                     );
                 }
                 "verify" => {
@@ -435,7 +568,13 @@ fn main() -> Result<()> {
                     }
                 }
                 "adopt" => {
-                    let mut inst = Installer::new(&root, &entries, &repos, insecure)?;
+                    let mut inst = Installer::new_with_policy(
+                        &root,
+                        &entries,
+                        &repos,
+                        insecure,
+                        policy.clone(),
+                    )?;
                     let n = inst.adopt(rest)?.len();
                     println!("adopted {n} package(s)");
                 }
@@ -465,7 +604,7 @@ fn main() -> Result<()> {
                         let mut inst =
                             Installer::new_with_policy(&root, &entries, &repos, insecure, policy)?;
                         let t = std::time::Instant::now();
-                        let done = inst.install(&[h.entry.meta.name.clone()], true)?;
+                        let done = inst.install(std::slice::from_ref(&h.entry.meta.name), true)?;
                         println!(
                             "installed {} package(s) in {:.0} ms",
                             done.len(),

@@ -14,6 +14,7 @@ SYS_TZ="UTC"
 SYS_KEYMAP="us"
 ERASE=0
 OOBE_MODE=1
+BOOTLOADER=systemd-boot
 TARGET=/mnt/bulba
 
 log() { printf '[bulba-install] %s\n' "$*"; }
@@ -28,14 +29,20 @@ while [ $# -gt 0 ]; do
 	--lang) SYS_LANG=${2:-}; shift 2 ;;
 	--timezone) SYS_TZ=${2:-}; shift 2 ;;
 	--keymap) SYS_KEYMAP=${2:-}; shift 2 ;;
+	--bootloader) BOOTLOADER=${2:-}; shift 2 ;;
 	--yes) ERASE=1; shift ;;
 	*) fail "unknown argument: $1" ;;
 	esac
 done
 
-[ -d /sys/firmware/efi ] || fail "UEFI firmware is required (systemd-boot + EFI stub)"
+[ -d /sys/firmware/efi ] || fail "UEFI firmware is required"
+case "$BOOTLOADER" in
+	systemd-boot|refind) ;;
+	*) fail "unsupported bootloader: $BOOTLOADER" ;;
+esac
 [ -n "$DISK" ] || fail "--disk is required"
 [ -b "$DISK" ] || fail "$DISK is not a block device"
+[ "$(lsblk -dn -o TYPE "$DISK" 2>/dev/null)" = disk ] || fail "$DISK is not a whole disk"
 [ "$ERASE" -eq 1 ] || fail "refusing to erase $DISK without --yes"
 # Password is intentionally optional: OOBE sets it after installation.
 if [ -n "$PASSWORD" ]; then
@@ -73,12 +80,45 @@ esac
 [ -f "$ZONEINFO" ] || fail "unknown timezone: $SYS_TZ"
 
 LIVE_MEDIUM=$(cat /bulba/medium 2>/dev/null || true)
-if [ -n "$LIVE_MEDIUM" ] && [ "$(readlink -f "$LIVE_MEDIUM")" = "$(readlink -f "$DISK")" ]; then
-	fail "refusing to install onto the live medium $DISK"
-fi
+[ -n "$LIVE_MEDIUM" ] || fail "cannot identify the live boot device"
+[ -b "$LIVE_MEDIUM" ] || fail "invalid live boot device: $LIVE_MEDIUM"
+DISK_REAL=$(readlink -f "$DISK")
+MEDIUM_REAL=$(readlink -f "$LIVE_MEDIUM")
+MEDIUM_SYS="/sys/class/block/${MEDIUM_REAL#/dev/}"
+DISK_SYS="/sys/class/block/${DISK_REAL#/dev/}"
+MEDIUM_SYS=$(readlink -f "$MEDIUM_SYS" || true)
+DISK_SYS=$(readlink -f "$DISK_SYS" || true)
+[ -n "$MEDIUM_SYS" ] && [ -n "$DISK_SYS" ] || fail "cannot prove the target disk is distinct from the live medium"
+case "$MEDIUM_SYS/" in
+	"$DISK_SYS"/*) fail "refusing to install onto the live medium $DISK" ;;
+esac
 if lsblk -nlo MOUNTPOINT "$DISK" 2>/dev/null | grep -q '[^[:space:]]'; then
 	fail "$DISK has mounted partitions"
 fi
+
+for cmd in wipefs sfdisk partx udevadm mkfs.fat mkswap mkfs.btrfs mount umount unsquashfs cp awk nproc sync chroot env install id systemd-machine-id-setup blkid readlink grep sleep mkdir rmdir efibootmgr; do
+	command -v "$cmd" >/dev/null 2>&1 || fail "required installer tool is missing: $cmd"
+done
+[ -s /bulba/bootmnt/bulba/rootfs.squashfs ] || fail "live rootfs image is missing"
+case "$BOOTLOADER" in
+	systemd-boot)
+		[ -s /bulba/rootfs/usr/lib/systemd/boot/efi/systemd-bootx64.efi ] || fail "systemd-boot is missing from the live image"
+		;;
+	refind)
+		[ -s /bulba/rootfs/usr/lib/refind/refind_x64.efi ] || fail "rEFInd is missing from the live image"
+		;;
+esac
+
+MOUNTED_ROOT=0
+MOUNTED_ESP=0
+cleanup() {
+	rc=$?
+	trap - EXIT
+	if [ "$MOUNTED_ESP" -eq 1 ]; then umount -R "$TARGET/boot/efi" 2>/dev/null || true; fi
+	if [ "$MOUNTED_ROOT" -eq 1 ]; then umount -R "$TARGET" 2>/dev/null || true; fi
+	exit "$rc"
+}
+trap cleanup EXIT
 
 log "partitioning $DISK"
 MEM_KB=$(awk '/^MemTotal:/{print $2}' /proc/meminfo)
@@ -109,6 +149,7 @@ mkfs.btrfs -f -L BULBAOS-ROOT "$P3" >/dev/null
 
 mkdir -p "$TARGET"
 mount -o compress=zstd:15,ssd,discard=async "$P3" "$TARGET"
+MOUNTED_ROOT=1
 
 log "extracting BulbaOS to $TARGET"
 if ! { command -v unsquashfs >/dev/null 2>&1 && [ -f /bulba/bootmnt/bulba/rootfs.squashfs ] && unsquashfs -f -d "$TARGET" -p "$(nproc)" /bulba/bootmnt/bulba/rootfs.squashfs >/dev/null; }; then
@@ -117,6 +158,7 @@ if ! { command -v unsquashfs >/dev/null 2>&1 && [ -f /bulba/bootmnt/bulba/rootfs
 fi
 mkdir -p "$TARGET/boot/efi"
 mount "$P1" "$TARGET/boot/efi"
+MOUNTED_ESP=1
 
 ROOT_UUID=$(blkid -s PARTUUID -o value "$P3")
 SWAP_UUID=$(blkid -s PARTUUID -o value "$P2")
@@ -139,12 +181,12 @@ for module_dir in "$TARGET"/usr/lib/modules/*; do
 	[ -d "$module_dir" ] && KERNEL_RELEASE=${module_dir##*/} && break
 done
 [ -n "$KERNEL_RELEASE" ] || fail "target kernel modules not found"
-if ! chroot "$TARGET" /usr/bin/booster build -f --compression=zstd --kernel-version="$KERNEL_RELEASE" /boot/initramfs-linux.img; then
-	printf '[bulba-install] ERROR: Booster failed; continuing without an installed initramfs\n' >&2
-	rm -f "$TARGET/boot/initramfs-linux.img" || true
-fi
+INITRAMFS="$TARGET/boot/initramfs-linux.img"
+rm -f "$INITRAMFS"
+chroot "$TARGET" /usr/bin/booster build -f --compression=zstd --kernel-version="$KERNEL_RELEASE" /boot/initramfs-linux.img || fail "Booster failed to generate $INITRAMFS"
+[ -s "$INITRAMFS" ] || fail "Booster generated an empty initramfs: $INITRAMFS"
 
-log "installing systemd-boot and the EFI-stub kernel"
+log "installing $BOOTLOADER and the EFI-stub kernel"
 KERNEL=""
 for k in "$TARGET/boot/vmlinuz-linux" "$TARGET/boot/bzImage" "$TARGET/boot/Image"; do
 	[ -f "$k" ] && KERNEL=$k && break
@@ -158,29 +200,41 @@ if [ -d "$TARGET/usr/share/bulba/secureboot" ]; then
 	cp -a "$TARGET/usr/share/bulba/secureboot/." "$BOOT/EFI/bulba/secureboot/" 2>/dev/null || true
 fi
 install -Dm644 "$KERNEL" "$BOOT/EFI/bulba/vmlinuz-linux"
-mkdir -p "$BOOT/loader/entries"
-SB="$TARGET/usr/lib/systemd/boot/efi/systemd-bootx64.efi"
-[ -f "$SB" ] || fail "systemd-boot binary not found in the live image"
-install -Dm644 "$SB" "$BOOT/EFI/systemd/systemd-bootx64.efi"
-install -Dm644 "$SB" "$BOOT/EFI/BOOT/BOOTX64.EFI"
+BOOT_OPTIONS="root=PARTUUID=$ROOT_UUID rw quiet loglevel=3 nvidia-drm.modeset=1 console=tty0 console=ttyS0,115200 zswap.enabled=0 split_lock_detect=off nowatchdog amd_pstate=active mem_sleep_default=deep resume=PARTUUID=$SWAP_UUID"
+install -Dm644 "$INITRAMFS" "$BOOT/EFI/bulba/initramfs-linux.img"
 
-cat > "$BOOT/loader/loader.conf" <<'EOF'
+case "$BOOTLOADER" in
+systemd-boot)
+	mkdir -p "$BOOT/loader/entries"
+	SB="$TARGET/usr/lib/systemd/boot/efi/systemd-bootx64.efi"
+	[ -f "$SB" ] || fail "systemd-boot binary not found in the live image"
+	install -Dm644 "$SB" "$BOOT/EFI/systemd/systemd-bootx64.efi"
+	install -Dm644 "$SB" "$BOOT/EFI/BOOT/BOOTX64.EFI"
+	cat > "$BOOT/loader/loader.conf" <<'EOF'
 default bulba
 timeout 0
 editor no
 EOF
-cat > "$BOOT/loader/entries/bulba.conf" <<EOF
-title BulbaOS (kernel stub)
-linux /EFI/bulba/vmlinuz-linux
-options root=PARTUUID=$ROOT_UUID rw quiet loglevel=3 nvidia-drm.modeset=1 console=tty0 console=ttyS0,115200 zswap.enabled=0 split_lock_detect=off nowatchdog amd_pstate=active mem_sleep_default=deep resume=PARTUUID=$SWAP_UUID
-EOF
-# The live UKI carries a LABEL-based cmdline and would be auto-discovered
-# by systemd-boot before the correct loader entry; do not copy it.
-
-if [ -f "$TARGET/boot/initramfs-linux.img" ]; then
-	install -Dm644 "$TARGET/boot/initramfs-linux.img" "$BOOT/EFI/bulba/initramfs-linux.img"
-	sed -i '/^linux /a initrd /EFI/bulba/initramfs-linux.img' "$BOOT/loader/entries/bulba.conf"
-fi
+	{
+		printf 'title BulbaOS (kernel stub)\nlinux /EFI/bulba/vmlinuz-linux\n'
+		printf 'initrd /EFI/bulba/initramfs-linux.img\n'
+		printf 'options %s\n' "$BOOT_OPTIONS"
+	} > "$BOOT/loader/entries/bulba.conf"
+	;;
+refind)
+	REFIND="$TARGET/usr/lib/refind"
+	[ -f "$REFIND/refind_x64.efi" ] || fail "rEFInd binary not found in the live image"
+	mkdir -p "$BOOT/EFI/refind"
+	cp -a "$REFIND/." "$BOOT/EFI/refind/"
+	install -Dm644 "$REFIND/refind_x64.efi" "$BOOT/EFI/BOOT/BOOTX64.EFI"
+	{
+		printf 'timeout 5\nmenuentry "BulbaOS" {\n'
+		printf '    loader /EFI/bulba/vmlinuz-linux\n'
+		printf '    initrd /EFI/bulba/initramfs-linux.img\n'
+		printf '    options %s\n}\n' "$BOOT_OPTIONS"
+	} > "$BOOT/EFI/refind/refind.conf"
+	;;
+esac
 
 log "configuring the installed system"
 printf '%s\n' "$HOSTNAME" > "$TARGET/etc/hostname"
@@ -294,9 +348,11 @@ mkdir -p "$TARGET/etc/bulb" "$TARGET/var/lib/bulb" "$TARGET/var/cache/bulb"
 
 for d in run sys proc dev; do umount -R "$TARGET/$d" 2>/dev/null || true; done
 sync
-umount -R "$TARGET" 2>/dev/null || true
+umount "$TARGET/boot/efi" || fail "failed to unmount the installed ESP"
+MOUNTED_ESP=0
+umount "$TARGET" || fail "failed to unmount the installed root"
+MOUNTED_ROOT=0
 
-command -v efibootmgr >/dev/null 2>&1 || fail "efibootmgr is required to install the UEFI boot entry"
 efibootmgr -c -d "$DISK" -p 1 -L "BulbaOS" -l '\EFI\BOOT\BOOTX64.EFI'
 efibootmgr -v | grep -q 'BulbaOS' || fail "UEFI boot entry was not created"
 

@@ -9,6 +9,10 @@ Conflicts=getty@tty1.service
 [Service]
 Type=simple
 Environment=XDG_RUNTIME_DIR=/run/bulba-onboarding
+Environment=WLR_RENDERER=pixman
+# Software renderer: the installer must start on llvmpipe/virtio where the
+# Vulkan renderer cannot match the DRM device.
+Environment=WLR_DRM_NO_MODIFIERS=1
 ExecStartPre=/bin/mkdir -p -m 700 /run/bulba-onboarding
 Environment=LC_ALL=C
 ExecStart=/usr/bin/dbus-run-session -- /usr/bin/cage -- /usr/bin/bulba-installer

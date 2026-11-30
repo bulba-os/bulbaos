@@ -1,0 +1,53 @@
+diff --git a/linux/Config.in b/linux/Config.in
+--- a/linux/Config.in
++++ b/linux/Config.in
+@@ -233,6 +233,15 @@ config BR2_LINUX_KERNEL_CUSTOM_LOGO_PATH
+ 	  converted to the linux kernel format (224 colors only)
+ 	  and copied over the original logo file.
+ 
++config BR2_LINUX_KERNEL_SECUREBOOT_KEYS_DIR
++	string "Secure Boot module signing keys directory"
++	depends on BR2_LINUX_KERNEL_USE_CUSTOM_CONFIG
++	depends on BR2_x86_64
++	help
++	  Directory containing db.pem (private key) and db.crt
++	  (certificate). They are copied into the kernel certs/ directory before
++	  the kernel and out-of-tree modules are built.
++
+ #
+ # Binary format
+ #
+diff --git a/linux/linux.mk b/linux/linux.mk
+--- a/linux/linux.mk
++++ b/linux/linux.mk
+@@ -356,6 +356,19 @@ define LINUX_KERNEL_CUSTOM_LOGO_CONVERT
+ LINUX_PRE_BUILD_HOOKS += LINUX_KERNEL_CUSTOM_LOGO_CONVERT
+ endif
+ 
++LINUX_SECUREBOOT_KEYS_DIR = $(call qstrip,$(BR2_LINUX_KERNEL_SECUREBOOT_KEYS_DIR))
++ifneq ($(LINUX_SECUREBOOT_KEYS_DIR),)
++define LINUX_COPY_SECUREBOOT_KEYS
++	@BULBA_KEYS="$(LINUX_SECUREBOOT_KEYS_DIR)" "$(TOPDIR)/../scripts/sign-secureboot.sh" check
++	$(Q)mkdir -p $(LINUX_DIR)/certs
++	$(Q)$(INSTALL) -m 0600 $(LINUX_SECUREBOOT_KEYS_DIR)/db.pem $(LINUX_DIR)/certs/db.pem
++	$(Q)$(INSTALL) -m 0644 $(LINUX_SECUREBOOT_KEYS_DIR)/db.crt $(LINUX_DIR)/certs/db.crt
++	$(Q)cmp $(LINUX_SECUREBOOT_KEYS_DIR)/db.pem $(LINUX_DIR)/certs/db.pem
++	$(Q)cmp $(LINUX_SECUREBOOT_KEYS_DIR)/db.crt $(LINUX_DIR)/certs/db.crt
++endef
++LINUX_PRE_BUILD_HOOKS += LINUX_COPY_SECUREBOOT_KEYS
++endif
++
+ ifeq ($(BR2_LINUX_KERNEL_USE_DEFCONFIG),y)
+ LINUX_KCONFIG_DEFCONFIG = $(call qstrip,$(BR2_LINUX_KERNEL_DEFCONFIG))_defconfig
+ else ifeq ($(BR2_LINUX_KERNEL_USE_ARCH_DEFAULT_CONFIG),y)
+@@ -716,6 +716,10 @@
+ endif # BR_BUILDING
+ 
+ $(eval $(kconfig-package))
+ 
++ifneq ($(LINUX_SECUREBOOT_KEYS_DIR),)
++$(LINUX_DIR)/.stamp_built: $(LINUX_SECUREBOOT_KEYS_DIR)/db.pem $(LINUX_SECUREBOOT_KEYS_DIR)/db.crt
++endif
++
+ # Support for rebuilding the kernel after the cpio archive has
+ # been generated.

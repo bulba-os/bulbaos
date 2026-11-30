@@ -19,9 +19,13 @@ $C --file .config \
 	--set-val WERROR n \
 	--set-val GCC_PLUGINS n \
 	--set-val LTO_NONE y \
-	--set-str SYSTEM_TRUSTED_KEYS "" \
+	--set-val MODULE_SIG y --set-val MODULE_SIG_FORCE y --set-val MODULE_SIG_ALL y \
+	--set-val MODULE_SIG_SHA512 y \
+	--set-str MODULE_SIG_KEY "certs/db.pem" \
+	--set-val SYSTEM_TRUSTED_KEYRING y \
+	--set-str SYSTEM_TRUSTED_KEYS "certs/db.crt" \
 	--set-str SYSTEM_REVOCATION_KEYS "" \
-	--set-val MODULE_SIG n \
+	--set-val MODULE_SIG_KEY_TYPE_RSA y --set-val MODULE_SIG_KEY_TYPE_ECDSA n \
 	--set-val EFI y --set-val EFI_STUB y \
 	--set-val EFIVAR_FS y \
 	--set-val EXT4_FS y \

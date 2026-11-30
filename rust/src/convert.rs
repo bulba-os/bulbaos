@@ -5,7 +5,7 @@ use std::collections::BTreeMap;
 use std::fs;
 use std::io::Read;
 use std::path::{Path, PathBuf};
-use std::process::Command;
+use std::process::{Command, Stdio};
 
 #[derive(Debug, PartialEq, Eq)]
 pub enum Kind {
@@ -63,16 +63,11 @@ fn tar_from(reader: Box<dyn Read>, stage: &Path) -> Result<Vec<PathBuf>> {
         {
             continue;
         }
-        let dst = stage.join(&rel);
-        if let Some(p) = dst.parent() {
-            fs::create_dir_all(p)?;
+        let rel = crate::util::safe_rel(&rel)?;
+        if !ent.unpack_in(stage)? {
+            anyhow::bail!("unsafe package path: {}", ent.path()?.display());
         }
-        if ent.header().entry_type().is_dir() {
-            fs::create_dir_all(&dst)?;
-            continue;
-        }
-        ent.unpack(&dst)?;
-        paths.push(dst);
+        paths.push(stage.join(rel));
     }
     Ok(paths)
 }
@@ -112,14 +107,15 @@ fn deb(path: &Path, stage: &Path) -> Result<Meta> {
     }
     let control = control.context("deb control.tar missing")?;
     let data = data.context("deb data.tar missing")?;
-    let ctl_name = if path.to_string_lossy().contains("xz") { "xz" } else { "" };
+    let ctl_name = if path.to_string_lossy().contains("xz") {
+        "xz"
+    } else {
+        ""
+    };
     // Debian control archives are commonly xz, gz or zst; sniff the magic.
     let ctl = decompress(control.clone())?;
     let ctl_files = read_tar_entry(ctl, &["control"])?;
-    let control_text = ctl_files
-        .values()
-        .next()
-        .context("control file missing")?;
+    let control_text = ctl_files.values().next().context("control file missing")?;
     let text = String::from_utf8_lossy(control_text);
     let mut fields: BTreeMap<String, String> = BTreeMap::new();
     for line in text.lines() {
@@ -133,9 +129,16 @@ fn deb(path: &Path, stage: &Path) -> Result<Meta> {
     let data_reader = decompress(data)?;
     tar_from(data_reader, stage)?;
     let mut scripts = BTreeMap::new();
-    for (n, v) in read_tar_entry(decompress(control)?, &["postinst", "preinst", "prerm", "postrm"])? {
+    for (n, v) in read_tar_entry(
+        decompress(control)?,
+        &["postinst", "preinst", "prerm", "postrm"],
+    )? {
         scripts.insert(
-            n.rsplit('/').next().unwrap_or(&n).replace("inst", "_install").replace("rm", "_remove"),
+            n.rsplit('/')
+                .next()
+                .unwrap_or(&n)
+                .replace("inst", "_install")
+                .replace("rm", "_remove"),
             String::from_utf8_lossy(&v).to_string(),
         );
     }
@@ -144,17 +147,29 @@ fn deb(path: &Path, stage: &Path) -> Result<Meta> {
         version: fields.get("version").cloned().unwrap_or_default(),
         arch: fields.get("architecture").cloned().unwrap_or_default(),
         release: 1,
-        desc: fields.get("description").cloned().unwrap_or_default().replace('\n', " "),
+        desc: fields
+            .get("description")
+            .cloned()
+            .unwrap_or_default()
+            .replace('\n', " "),
         deps: split_deps(fields.get("depends").map(|s| s.as_str()).unwrap_or(""), ','),
-        provides: split_deps(fields.get("provides").map(|s| s.as_str()).unwrap_or(""), ','),
-        conflicts: split_deps(fields.get("conflicts").map(|s| s.as_str()).unwrap_or(""), ','),
+        provides: split_deps(
+            fields.get("provides").map(|s| s.as_str()).unwrap_or(""),
+            ',',
+        ),
+        conflicts: split_deps(
+            fields.get("conflicts").map(|s| s.as_str()).unwrap_or(""),
+            ',',
+        ),
         scripts,
     })
 }
 
 fn decompress(v: Vec<u8>) -> Result<Box<dyn Read>> {
     if v.starts_with(&[0x1f, 0x8b]) {
-        return Ok(Box::new(flate2::read::GzDecoder::new(std::io::Cursor::new(v))));
+        return Ok(Box::new(flate2::read::GzDecoder::new(
+            std::io::Cursor::new(v),
+        )));
     }
     if v.starts_with(&[0xfd, b'7', b'z', b'X', b'Z', 0x00]) {
         return Ok(Box::new(xz2::read::XzDecoder::new(std::io::Cursor::new(v))));
@@ -163,7 +178,9 @@ fn decompress(v: Vec<u8>) -> Result<Box<dyn Read>> {
         return Ok(Box::new(zstd::Decoder::new(std::io::Cursor::new(v))?));
     }
     if v.starts_with(b"BZh") {
-        return Ok(Box::new(bzip2::read::BzDecoder::new(std::io::Cursor::new(v))));
+        return Ok(Box::new(bzip2::read::BzDecoder::new(std::io::Cursor::new(
+            v,
+        ))));
     }
     Ok(Box::new(std::io::Cursor::new(v)))
 }
@@ -292,16 +309,23 @@ fn rpm(path: &Path, stage: &Path) -> Result<Meta> {
                 .collect();
         }
     }
-    let cpio = Command::new("sh")
-        .arg("-c")
-        .arg(format!(
-            "rpm2cpio '{}' | (cd '{}' && cpio -idm --quiet --no-absolute-filenames)",
-            path.display(),
-            stage.display()
-        ))
-        .status();
-    if !cpio.map(|s| s.success()).unwrap_or(false) {
-        bail!("rpm2cpio/cpio failed (install rpm2cpio and cpio)");
+    let mut producer = Command::new("rpm2cpio")
+        .arg(path)
+        .stdout(Stdio::piped())
+        .spawn()
+        .map_err(|_| anyhow::anyhow!("rpm2cpio is not installed"))?;
+    let mut consumer = Command::new("cpio")
+        .args(["-idm", "--quiet", "--no-absolute-filenames"])
+        .current_dir(stage)
+        .stdin(Stdio::from(producer.stdout.take().unwrap()))
+        .spawn()
+        .map_err(|_| anyhow::anyhow!("cpio is not installed"))?;
+    let output = producer.wait_with_output()?;
+    if !output.status.success() {
+        bail!("rpm2cpio failed");
+    }
+    if !consumer.wait()?.success() {
+        bail!("cpio failed");
     }
     if meta.name.is_empty() {
         bail!("could not read rpm metadata");
@@ -326,4 +350,40 @@ pub fn convert(input: &Path, out: &Path) -> Result<Meta> {
     fs::write(meta_file.path(), serde_json::to_vec_pretty(&meta)?)?;
     pkg::write_package(stage.path(), meta_file.path(), out)?;
     Ok(meta)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn converted_archive_cannot_escape_through_symlink_parent() {
+        let tmp = tempfile::tempdir().unwrap();
+        let archive = tmp.path().join("data.tar");
+        let outside = tmp.path().join("outside");
+        fs::create_dir_all(&outside).unwrap();
+        let f = fs::File::create(&archive).unwrap();
+        let mut tar = tar::Builder::new(f);
+        let mut header = tar::Header::new_gnu();
+        header.set_path("link").unwrap();
+        header.set_entry_type(tar::EntryType::Symlink);
+        header
+            .set_link_name(outside.to_string_lossy().as_ref())
+            .unwrap();
+        header.set_mode(0o777);
+        header.set_size(0);
+        header.set_cksum();
+        tar.append(&header, b"".as_slice()).unwrap();
+        let mut header = tar::Header::new_gnu();
+        header.set_path("link/escape").unwrap();
+        header.set_size(6);
+        header.set_mode(0o644);
+        header.set_cksum();
+        tar.append(&header, b"escape".as_slice()).unwrap();
+        tar.finish().unwrap();
+        let stage = tmp.path().join("stage");
+        fs::create_dir_all(&stage).unwrap();
+        assert!(tar_from(Box::new(fs::File::open(archive).unwrap()), &stage).is_err());
+        assert!(!outside.join("escape").exists());
+    }
 }

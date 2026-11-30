@@ -12,20 +12,36 @@ mount -t tmpfs tmpfs /run
 msg() { echo "[bulba-init] $*"; }
 
 find_medium() {
-	for d in /dev/sr0 /dev/sr1 /dev/sda /dev/sdb /dev/sdc /dev/sdd \
-		/dev/vda /dev/vdb /dev/nvme0n1 /dev/nvme1n1; do
+	for d in /dev/sr* /dev/sd* /dev/vd* /dev/nvme*; do
 		[ -b "$d" ] || continue
 		if blkid "$d" 2>/dev/null | grep -q 'LABEL="BULBAOS"'; then
-			echo "$d"
+			printf '%s|\n' "$d"
 			return 0
 		fi
 	done
-	for d in /dev/sd*[0-9] /dev/vd*[0-9] /dev/nvme*[0-9]*p[0-9]; do
+	# Ventoy BIOS can expose only the USB/FAT device containing the ISO.
+	# Mount it, then loop-mount the image and verify the payload.
+	mkdir -p /bulba/iso
+	for d in /dev/sr* /dev/sd* /dev/vd* /dev/nvme*; do
 		[ -b "$d" ] || continue
-		if blkid "$d" 2>/dev/null | grep -q 'LABEL="BULBAOS"'; then
-			echo "$d"
+		mount -o ro "$d" /media 2>/dev/null || continue
+		if [ -f /media/bulba/rootfs.squashfs ]; then
+			umount /media 2>/dev/null || true
+			printf '%s|\n' "$d"
 			return 0
 		fi
+		for iso in /media/*.iso /media/*/*.iso; do
+			[ -f "$iso" ] || continue
+			if mount -o ro,loop "$iso" /bulba/iso 2>/dev/null; then
+				if [ -f /bulba/iso/bulba/rootfs.squashfs ]; then
+					umount /media 2>/dev/null || true
+					printf '%s|%s\n' "$d" "$iso"
+					return 0
+				fi
+				umount /bulba/iso 2>/dev/null || true
+			fi
+		done
+		umount /media 2>/dev/null || true
 	done
 	return 1
 }
@@ -42,16 +58,24 @@ if [ -z "$MEDIUM" ]; then
 	msg "boot medium with label BULBAOS not found; dropping to shell"
 	exec /bin/sh
 fi
-msg "boot medium: $MEDIUM"
-
-mount -o ro "$MEDIUM" /media
-if [ ! -f /media/bulba/rootfs.squashfs ]; then
+BOOT_DEV=${MEDIUM%%|*}
+BOOT_ISO=${MEDIUM#*|}
+[ -b "$BOOT_DEV" ] || { msg "invalid boot device: $BOOT_DEV"; exec /bin/sh; }
+if [ -n "$BOOT_ISO" ]; then
+	BOOTMNT=/bulba/iso
+	msg "boot medium: $BOOT_DEV ($BOOT_ISO)"
+else
+	BOOTMNT=/media
+	mount -o ro "$BOOT_DEV" /media
+	msg "boot medium: $BOOT_DEV"
+fi
+if [ ! -f "$BOOTMNT/bulba/rootfs.squashfs" ]; then
 	msg "/bulba/rootfs.squashfs missing; dropping to shell"
 	exec /bin/sh
 fi
 
 mkdir -p /run/bulba/rootfs /run/bulba/overlay/upper /run/bulba/overlay/work
-mount -t squashfs -o ro,loop /media/bulba/rootfs.squashfs /run/bulba/rootfs
+mount -t squashfs -o ro,loop "$BOOTMNT/bulba/rootfs.squashfs" /run/bulba/rootfs
 mount -t overlay overlay \
 	-o lowerdir=/run/bulba/rootfs,upperdir=/run/bulba/overlay/upper,workdir=/run/bulba/overlay/work \
 	/sysroot
@@ -59,9 +83,10 @@ mount -t overlay overlay \
 # Keep the read-only squashfs and the boot medium reachable in the new root
 # for the installer, independent of systemd mounting a fresh /run.
 mkdir -p /sysroot/bulba/rootfs /sysroot/bulba/bootmnt /sysroot/run /sysroot/proc /sysroot/sys /sysroot/dev
-echo "$MEDIUM" > /sysroot/bulba/medium
+echo "$BOOT_DEV" > /sysroot/bulba/medium
+echo "$BOOT_ISO" > /sysroot/bulba/medium-iso
 mount -o bind /run/bulba/rootfs /sysroot/bulba/rootfs
-mount -o bind /media /sysroot/bulba/bootmnt
+mount -o bind "$BOOTMNT" /sysroot/bulba/bootmnt
 mount -o bind /run /sysroot/run
 mount -o bind /proc /sysroot/proc
 mount -o bind /sys /sysroot/sys

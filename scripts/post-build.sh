@@ -2,15 +2,17 @@
 # Buildroot post-build hook: final BulbaOS branding and live tweaks.
 set -eu
 TARGET="$1"
+ROOT=$(cd "$(dirname "$0")/.." && pwd)
+DE_BIN=${OUT:-$ROOT/de/target}/usr/bin
 
 mkdir -p "$TARGET/usr/lib"
 cat > "$TARGET/usr/lib/os-release" <<'EOF'
 NAME="BulbaOS"
-PRETTY_NAME="BulbaOS 0.1"
+PRETTY_NAME="BulbaOS 0.2.0"
 ID=bulbaos
 ID_LIKE=linux
-VERSION_ID="0.1"
-VERSION="0.1"
+VERSION_ID="0.2.0"
+VERSION="0.2.0"
 HOME_URL="https://bulbaos.org"
 EOF
 ln -sf ../usr/lib/os-release "$TARGET/etc/os-release"
@@ -21,18 +23,22 @@ mkdir -p "$TARGET/etc/bulb"
 # Full linux-firmware for every supported device. The live image carries all
 # blobs (zstd-compressed; the kernel supports FW_LOADER_COMPRESS_ZSTD), and the
 # installer prunes what the detected machine cannot use.
-OUT=$(dirname "$TARGET")
+BR_OUT=$(dirname "$TARGET")
 export ZSTD_CLEVEL=22
-FW_SRC=$(find "$OUT/build" -maxdepth 1 -type d -name 'linux-firmware-*' 2>/dev/null | head -1 || true)
+FW_SRC=$(find "$BR_OUT/build" -maxdepth 1 -type d -name 'linux-firmware-*' 2>/dev/null | head -1 || true)
 if [ -n "$FW_SRC" ] && [ -x "$FW_SRC/copy-firmware.sh" ]; then
 	rm -rf "$TARGET/lib/firmware"
 	mkdir -p "$TARGET/lib/firmware"
+	FW_JOBS=$(nproc 2>/dev/null || echo 1)
+	if [ "$FW_JOBS" -gt 8 ]; then FW_JOBS=8; fi
 	if command -v zstd >/dev/null 2>&1; then
-		(cd "$FW_SRC" && ./copy-firmware.sh --zstd "$TARGET/lib/firmware") >/dev/null 2>&1 || \
-			(cd "$FW_SRC" && ./copy-firmware.sh "$TARGET/lib/firmware") >/dev/null 2>&1 || true
+		(cd "$FW_SRC" && ./copy-firmware.sh -j"$FW_JOBS" --zstd "$TARGET/lib/firmware") || \
+			(cd "$FW_SRC" && ./copy-firmware.sh -j"$FW_JOBS" "$TARGET/lib/firmware")
 	else
-		(cd "$FW_SRC" && ./copy-firmware.sh "$TARGET/lib/firmware") >/dev/null 2>&1 || true
+		(cd "$FW_SRC" && ./copy-firmware.sh -j"$FW_JOBS" "$TARGET/lib/firmware")
 	fi
+	FW_COUNT=$(find "$TARGET/lib/firmware" -type f | wc -l)
+	[ "$FW_COUNT" -gt 100 ] || { echo "firmware copy failed: only $FW_COUNT files" >&2; exit 1; }
 fi
 
 # Deterministic first boot: no interactive systemd-firstboot.
@@ -48,12 +54,8 @@ ln -sf /dev/null "$TARGET/etc/systemd/system/systemd-firstboot.service"
 # Login shells must source /etc/profile.d, and root gets bash.
 sed -i '/^root:/s|:/bin/sh$|:/bin/bash|' "$TARGET/etc/passwd"
 
-if [ -x /home/sehaxe/bulbaos/build/bulb ]; then
-	install -Dm755 /home/sehaxe/bulbaos/build/bulb "$TARGET/usr/bin/bulb"
-fi
-# The GTK installer from de/target is preferred; the old GPUI binary is not.
-if [ ! -x /home/sehaxe/bulbaos/de/target/usr/bin/bulba-installer ] && [ -x /home/sehaxe/bulbaos/build/bulba-installer ]; then
-	install -Dm755 /home/sehaxe/bulbaos/build/bulba-installer "$TARGET/usr/bin/bulba-installer"
+if [ -x "$ROOT/build/bulb" ]; then
+	install -Dm755 "$ROOT/build/bulb" "$TARGET/usr/bin/bulb"
 fi
 # Mesa installs a monolithic gallium library; the DRI loader still expects
 # per-driver names.
@@ -74,14 +76,12 @@ if [ -d "$TARGET/usr/lib" ]; then
 	fi
 fi
 
-DE_BIN=/home/sehaxe/bulbaos/de/target/usr/bin
-if [ -d "$DE_BIN" ]; then
-	for bin in bulba-shell bulba-settings bulba-palette bulba-comp bulba-installer bulba-oobe bulba-oobe-apply; do
-		[ -x "$DE_BIN/$bin" ] && install -Dm755 "$DE_BIN/$bin" "$TARGET/usr/bin/$bin"
-	done
-fi
-install -Dm755 /home/sehaxe/bulbaos/installer/bulba-install.sh "$TARGET/usr/bin/bulba-install"
-install -Dm755 /home/sehaxe/bulbaos/scripts/measure-boot.sh "$TARGET/usr/bin/measure-boot"
+for bin in bulba-shell bulba-settings bulba-palette bulba-comp bulba-installer bulba-oobe bulba-oobe-apply; do
+	[ -x "$DE_BIN/$bin" ] || { echo "Missing DE binary: $DE_BIN/$bin (run make de)" >&2; exit 1; }
+	install -Dm755 "$DE_BIN/$bin" "$TARGET/usr/bin/$bin"
+done
+install -Dm755 "$ROOT/installer/bulba-install.sh" "$TARGET/usr/bin/bulba-install"
+install -Dm755 "$ROOT/scripts/measure-boot.sh" "$TARGET/usr/bin/measure-boot"
 mkdir -p "$TARGET/etc/bulb" "$TARGET/var/lib/bulb" "$TARGET/var/cache/bulb"
 
 # systemd-boot: keep the EFI binary and loader config in the image.
@@ -97,12 +97,12 @@ timeout 1
 EOF
 
 # Zen Browser (official build for 0.1; source build is a later track).
-if [ -d /home/sehaxe/bulbaos/build/zen/zen ]; then
+if [ -d "$ROOT/build/zen/zen" ]; then
 	mkdir -p "$TARGET/opt"
-	rsync -a --delete /home/sehaxe/bulbaos/build/zen/zen/ "$TARGET/opt/zen/"
+	rsync -a --delete "$ROOT/build/zen/zen/" "$TARGET/opt/zen/"
 	ln -sfn /opt/zen/zen "$TARGET/usr/bin/zen"
 	mkdir -p "$TARGET/usr/share/applications" "$TARGET/usr/share/icons/hicolor/128x128/apps"
-	cp /home/sehaxe/bulbaos/build/zen/zen/browser/chrome/icons/default/default128.png "$TARGET/usr/share/icons/hicolor/128x128/apps/zen.png" 2>/dev/null || true
+	cp "$ROOT/build/zen/zen/browser/chrome/icons/default/default128.png" "$TARGET/usr/share/icons/hicolor/128x128/apps/zen.png" 2>/dev/null || true
 	cat > "$TARGET/usr/share/applications/zen.desktop" <<'DESKTOP'
 [Desktop Entry]
 Name=Zen Browser

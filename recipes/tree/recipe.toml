@@ -1,0 +1,25 @@
+[package]
+name = "tree"
+version = "2.2.1"
+release = 1
+arch = "x86_64"
+desc = "Recursive directory listing utility"
+license = "GPL-2.0-or-later"
+deps = ["glibc"]
+provides = ["tree"]
+conflicts = []
+
+[[source]]
+url = "https://oldmanprogrammer.net/tar/tree/tree-2.2.1.tgz"
+blake3 = "139ce297cfea776f908e2db54a17060bdf935c1843f38f06a297b60e17d738cb"
+extract = true
+strip = 1
+
+[build]
+env = { CFLAGS = "-O2 -pipe" }
+build = ["make"]
+check = ["./tree --version"]
+install = [
+  "make DESTDIR=\"$DESTDIR$PREFIX/bin\" MANDIR=\"$DESTDIR$PREFIX/share/man/man1\" install",
+  "install -Dm644 LICENSE \"$DESTDIR/usr/share/doc/tree/LICENSE\"",
+]

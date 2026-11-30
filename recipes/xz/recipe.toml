@@ -1,0 +1,28 @@
+[package]
+name = "xz"
+version = "5.8.1"
+release = 1
+arch = "x86_64"
+desc = "LZMA compression tools and liblzma"
+license = "0BSD AND GPL-2.0-or-later AND LGPL-2.1-or-later"
+deps = ["glibc"]
+provides = ["xz", "liblzma"]
+conflicts = []
+
+[[source]]
+url = "https://github.com/tukaani-project/xz/releases/download/v5.8.1/xz-5.8.1.tar.xz"
+blake3 = "26e338380ead1af1ec678eca2617a6411a91209f6e984905ea7b97bf87b25fa4"
+extract = true
+strip = 1
+
+[build]
+env = { CFLAGS = "-O2 -pipe" }
+build = ["./configure --prefix=\"$PREFIX\" --disable-nls", "make"]
+check = ["make check"]
+install = [
+  "make DESTDIR=\"$DESTDIR\" install",
+  "install -Dm644 COPYING \"$DESTDIR/usr/share/doc/xz/COPYING\"",
+  "install -Dm644 COPYING.0BSD \"$DESTDIR/usr/share/doc/xz/COPYING.0BSD\"",
+  "install -Dm644 COPYING.GPLv2 \"$DESTDIR/usr/share/doc/xz/COPYING.GPLv2\"",
+  "install -Dm644 COPYING.LGPLv2.1 \"$DESTDIR/usr/share/doc/xz/COPYING.LGPLv2.1\"",
+]

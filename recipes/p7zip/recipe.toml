@@ -1,0 +1,26 @@
+[package]
+name = "p7zip"
+version = "17.06"
+release = 1
+arch = "x86_64"
+desc = "7-Zip file archiver with high compression ratio"
+license = "LGPL-2.1-or-later"
+deps = ["glibc"]
+provides = ["p7zip", "7za"]
+conflicts = []
+
+[[source]]
+url = "https://github.com/p7zip-project/p7zip/archive/refs/tags/v17.06.tar.gz"
+blake3 = "650225789fbf2c33981dcbfa11fd6e880b714eca9b4934e24fcf6dd49a3df3b8"
+extract = true
+strip = 1
+
+[build]
+build = ["make 7za OPTFLAGS=\"-O2 -pipe\" CXX=\"g++ -static-libstdc++ -static-libgcc\""]
+check = ["bin/7za i >/dev/null", "printf 'smoke\\n' > smoke.txt && bin/7za a -bd -y smoke.7z smoke.txt >/dev/null && bin/7za t -bd smoke.7z >/dev/null && rm -f smoke.7z smoke.txt"]
+install = [
+  "install -Dm755 bin/7za \"$DESTDIR/usr/bin/7za\"",
+  "install -Dm644 man1/7za.1 \"$DESTDIR/usr/share/man/man1/7za.1\"",
+  "install -Dm644 DOC/License.txt \"$DESTDIR/usr/share/doc/p7zip/LICENSE.txt\"",
+  "install -Dm644 README \"$DESTDIR/usr/share/doc/p7zip/README\"",
+]

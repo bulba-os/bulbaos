@@ -35,6 +35,7 @@ use smithay::{
     wayland::{
         input_method::InputMethodSeat,
         keyboard_shortcuts_inhibit::KeyboardShortcutsInhibitorSeat,
+        seat::WaylandFocus,
         shell::wlr_layer::{KeyboardInteractivity, Layer as WlrLayer},
         virtual_keyboard::{
             VirtualKeyboardBackend, VirtualKeyboardHandler, VirtualKeyboardSpecialEvent,
@@ -60,10 +61,7 @@ use smithay::{
     },
     input::pointer::RelativeMotionEvent,
     reexports::wayland_server::DisplayHandle,
-    wayland::{
-        pointer_constraints::{PointerConstraint, with_pointer_constraint},
-        seat::WaylandFocus,
-    },
+    wayland::pointer_constraints::{PointerConstraint, with_pointer_constraint},
 };
 
 impl<BackendData: Backend> AnvilState<BackendData> {
@@ -103,6 +101,12 @@ impl<BackendData: Backend> AnvilState<BackendData> {
             KeyAction::TogglePreview => {
                 self.show_window_preview = !self.show_window_preview;
             }
+
+            KeyAction::Workspace(index) => {
+                self.switch_workspace(index);
+            }
+
+            KeyAction::CloseFocused => self.close_focused_window(),
 
             KeyAction::ToggleDecorations => {
                 for element in self.space.elements() {
@@ -167,13 +171,10 @@ impl<BackendData: Backend> AnvilState<BackendData> {
             }
         }
 
-        let inhibited = self
-            .space
-            .element_under(self.pointer.current_location())
-            .and_then(|(window, _)| {
-                let surface = window.wl_surface()?;
-                self.seat.keyboard_shortcuts_inhibitor_for_surface(&surface)
-            })
+        let inhibited = keyboard
+            .current_focus()
+            .and_then(|target| target.wl_surface().map(|surface| surface.into_owned()))
+            .and_then(|surface| self.seat.keyboard_shortcuts_inhibitor_for_surface(&surface))
             .map(|inhibitor| inhibitor.is_active())
             .unwrap_or(false);
 
@@ -442,6 +443,7 @@ impl<BackendData: Backend> AnvilState<BackendData> {
                 }
             };
         }
+        keyboard.set_focus(self, None, serial);
     }
 
     pub fn surface_under(
@@ -755,7 +757,9 @@ impl<BackendData: Backend> AnvilState<BackendData> {
                     | KeyAction::Quit
                     | KeyAction::Run(_)
                     | KeyAction::TogglePreview
-                    | KeyAction::ToggleDecorations => self.process_common_key_action(action),
+                    | KeyAction::ToggleDecorations
+                    | KeyAction::Workspace(_)
+                    | KeyAction::CloseFocused => self.process_common_key_action(action),
 
                     _ => tracing::warn!(
                         ?action,
@@ -1010,7 +1014,9 @@ impl AnvilState<UdevData> {
                     | KeyAction::Quit
                     | KeyAction::Run(_)
                     | KeyAction::TogglePreview
-                    | KeyAction::ToggleDecorations => self.process_common_key_action(action),
+                    | KeyAction::ToggleDecorations
+                    | KeyAction::Workspace(_)
+                    | KeyAction::CloseFocused => self.process_common_key_action(action),
 
                     _ => unreachable!(),
                 },
@@ -1188,11 +1194,13 @@ impl AnvilState<UdevData> {
             acc + self.space.output_geometry(o).unwrap().size.w
         });
 
-        let max_h_output = self
+        let Some(max_h_output) = self
             .space
             .outputs()
             .max_by_key(|o| self.space.output_geometry(o).unwrap().size.h)
-            .unwrap();
+        else {
+            return;
+        };
 
         let max_y = self.space.output_geometry(max_h_output).unwrap().size.h;
 
@@ -1400,7 +1408,7 @@ impl AnvilState<UdevData> {
         let max_x = self.space.outputs().fold(0, |acc, o| {
             acc + self.space.output_geometry(o).unwrap().size.w
         });
-        let clamped_x = pos_x.clamp(0.0, max_x as f64);
+        let clamped_x = pos_x.clamp(0.0, max_x.saturating_sub(1) as f64);
         let max_y = self
             .space
             .outputs()
@@ -1411,7 +1419,7 @@ impl AnvilState<UdevData> {
             .map(|o| self.space.output_geometry(o).unwrap().size.h);
 
         if let Some(max_y) = max_y {
-            let clamped_y = pos_y.clamp(0.0, max_y as f64);
+            let clamped_y = pos_y.clamp(0.0, max_y.saturating_sub(1) as f64);
             (clamped_x, clamped_y).into()
         } else {
             (clamped_x, pos_y).into()
@@ -1431,6 +1439,10 @@ enum KeyAction {
     Run(String),
     /// Switch the current screen
     Screen(usize),
+    /// Switch to a zero-based workspace
+    Workspace(usize),
+    /// Close the focused toplevel
+    CloseFocused,
     ScaleUp,
     ScaleDown,
     TogglePreview,
@@ -1442,12 +1454,10 @@ enum KeyAction {
 }
 
 fn process_keyboard_shortcut(modifiers: ModifiersState, keysym: Keysym) -> Option<KeyAction> {
-    if modifiers.ctrl && modifiers.alt && keysym == Keysym::BackSpace
-        || modifiers.logo && keysym == Keysym::q
-    {
-        // ctrl+alt+backspace = quit
-        // logo + q = quit
+    if modifiers.ctrl && modifiers.alt && keysym == Keysym::BackSpace {
         Some(KeyAction::Quit)
+    } else if modifiers.logo && keysym == Keysym::q {
+        Some(KeyAction::CloseFocused)
     } else if (xkb::KEY_XF86Switch_VT_1..=xkb::KEY_XF86Switch_VT_12).contains(&keysym.raw()) {
         // VTSwitch
         Some(KeyAction::VtSwitch(
@@ -1455,8 +1465,14 @@ fn process_keyboard_shortcut(modifiers: ModifiersState, keysym: Keysym) -> Optio
         ))
     } else if modifiers.logo && keysym == Keysym::Return {
         // run terminal
-        Some(KeyAction::Run("weston-terminal".into()))
-    } else if modifiers.logo && (xkb::KEY_1..=xkb::KEY_9).contains(&keysym.raw()) {
+        Some(KeyAction::Run("foot".into()))
+    } else if modifiers.logo
+        && !modifiers.shift
+        && (xkb::KEY_1..=xkb::KEY_4).contains(&keysym.raw())
+    {
+        Some(KeyAction::Workspace((keysym.raw() - xkb::KEY_1) as usize))
+    } else if modifiers.logo && modifiers.shift && (xkb::KEY_1..=xkb::KEY_9).contains(&keysym.raw())
+    {
         Some(KeyAction::Screen((keysym.raw() - xkb::KEY_1) as usize))
     } else if modifiers.logo && modifiers.shift && keysym == Keysym::M {
         Some(KeyAction::ScaleDown)
@@ -1494,15 +1510,14 @@ impl<BackendData: Backend> VirtualKeyboardHandler for AnvilState<BackendData> {
                 }
             }
             InputEvent::Keyboard { event } => {
-                match self.keyboard_key_to_action::<VirtualKeyboardBackend>(event) {
-                    action @ (KeyAction::None
-                    | KeyAction::Quit
-                    | KeyAction::Run(_)
-                    | KeyAction::TogglePreview
-                    | KeyAction::ToggleDecorations) => self.process_common_key_action(action),
-                    // VT switching and output changes are out-of-scope for virtual keyboards.
-                    action => debug!(?action, "ignoring key action from a virtual keyboard"),
-                }
+                keyboard.input(
+                    self,
+                    event.key_code(),
+                    event.state(),
+                    SCOUNTER.next_serial(),
+                    event.time(),
+                    |_, _, _| FilterResult::Forward::<bool>,
+                );
             }
             InputEvent::Special(VirtualKeyboardSpecialEvent::Modifiers {
                 mods_depressed,
@@ -1517,5 +1532,49 @@ impl<BackendData: Backend> VirtualKeyboardHandler for AnvilState<BackendData> {
             }
             _ => (),
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn logo() -> ModifiersState {
+        ModifiersState {
+            logo: true,
+            ..ModifiersState::default()
+        }
+    }
+
+    #[test]
+    fn super_q_closes_instead_of_quitting_the_session() {
+        assert!(matches!(
+            process_keyboard_shortcut(logo(), Keysym::q),
+            Some(KeyAction::CloseFocused)
+        ));
+    }
+
+    #[test]
+    fn super_numbers_switch_workspaces_and_shift_numbers_switch_outputs() {
+        assert!(matches!(
+            process_keyboard_shortcut(logo(), xkb::KEY_1.into()),
+            Some(KeyAction::Workspace(0))
+        ));
+        let shift_logo = ModifiersState {
+            shift: true,
+            ..logo()
+        };
+        assert!(matches!(
+            process_keyboard_shortcut(shift_logo, xkb::KEY_1.into()),
+            Some(KeyAction::Screen(0))
+        ));
+    }
+
+    #[test]
+    fn super_return_uses_the_shipped_terminal() {
+        assert!(matches!(
+            process_keyboard_shortcut(logo(), Keysym::Return),
+            Some(KeyAction::Run(command)) if command == "foot"
+        ));
     }
 }

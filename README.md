@@ -9,15 +9,15 @@
 ## Что уже работает
 
 - **Live ISO**: загрузка BIOS и UEFI, GTK4-установщик, NetworkManager, DHCP, ping.
-- **Установка**: GPT, 512 MiB ESP, swap, btrfs `compress=zstd:15`, systemd-boot, EFI-stub kernel.
+- **Установка**: GPT, 512 MiB ESP, swap, btrfs `compress=zstd:15`, systemd-boot или rEFInd, EFI-stub kernel.
 - **Установленная система**: systemd, логин, сеть, seatd, Wayland-сессия.
 - **Свой DE**: `bulba-comp` на Rust + Smithay, `bulba-shell`, `bulba-settings`, `bulba-palette`.
 - **OOBE**: язык, раскладка, время, сеть, аккаунт и пароль после установки.
 - **Brauzer**: Zen Browser, GTK3 и необходимые runtime-библиотеки.
-- **GPU**: Mesa RADV/ANV/Lavapipe, **NVK**, Zink; отдельно собирается proprietary NVIDIA 620.73.04.
+- **GPU**: Mesa RADV/ANV/Lavapipe, **NVK**, Zink и proprietary userspace NVIDIA 620.73.04. По умолчанию собирается открытый `kernel-open` модуль; NVK и NVIDIA stack не работают одновременно.
 - **Audio**: PipeWire, WirePlumber, ALSA, PulseAudio- и JACK-совместимость.
-- **Package manager**: `bulb` + `bulb-dev`, собственный формат `.bulb`, подписанные репозитории, sandbox-сборка рецептов.
-- **Secure Boot**: собственные PK/KEK/db-ключи, подпись systemd-boot, ядра и NVIDIA-модулей.
+- **Package manager**: `bulb` + `bulb-dev`, собственный формат `.bulb`, ed25519-подписи репозиториев при настроенных ключах, sandbox-сборка и best-effort откат текущей транзакции.
+- **Secure Boot**: собственные PK/KEK/db-ключи; скрипты подписывают systemd-boot, rEFInd, EFI-stub kernel, UKI, live GRUB и NVIDIA modules, затем проверяют каждую подпись db-сертификатом.
 
 ## Архитектура
 
@@ -28,14 +28,14 @@
 | Base system | Buildroot, конфиг `config/bulba_defconfig` |
 | Kernel | Linux 7.3.6, конфиг `kernel/config`; исходники не хранятся в git |
 | Filesystem | btrfs, `noatime`, `compress=zstd:15`, `discard=async` |
-| Boot | UEFI-only, systemd-boot + EFI-stub; UKI поддерживается |
-| Installed initramfs | Booster 0.13, zstd |
+| Boot | UEFI install: systemd-boot или rEFInd + EFI-stub; BIOS live fallback; UKI поддерживается |
+| Installed initramfs | Booster 0.13, zstd; NVIDIA-модули только при явном указании в `booster.yaml` |
 | Compositor | Rust + Smithay, `de/bulba-comp` |
 | Shell / settings / installer / OOBE | GTK4 + libadwaita |
 | Session / DRM | seatd |
 | Network | NetworkManager + wpa_supplicant |
 | Audio | PipeWire + WirePlumber |
-| GPU | Mesa, NVK, Zink; proprietary NVIDIA opt-in |
+| GPU | Mesa, NVK, Zink; proprietary userspace NVIDIA 620.73.04, open kernel module по умолчанию |
 | Packages | `bulb`, `.bulb`, ed25519 repository index |
 | Recipes | TOML, BLAKE3 source pins, bwrap sandbox |
 
@@ -92,7 +92,7 @@ payload/        содержимое файлов
 - ed25519-подпись индекса репозитория;
 - preflight всех пакетов и манифестов до записи;
 - temp + rename вместо записи поверх рабочего файла;
-- журнал созданных файлов и откат неудачной транзакции;
+- in-memory список созданных путей и backup-файлы для best-effort отката неудачной install/remove-транзакции;
 - защита reverse dependencies;
 - проверка symlink/hardlink и прав;
 - отдельные runtime (`bulb`) и developer (`bulb-dev`) пакеты.
@@ -110,7 +110,7 @@ bulb-dev build-all recipes --out repo/x86_64 --cache .cache --toolchain buildroo
 bulb-dev repo-add --key keys/repo.key repo/x86_64 repo/x86_64/*.bulb
 ```
 
-В `recipes/` сейчас **29 рецептов**: 9 official и 20 community. Каталог — `recipes/INDEX.toml`, формат и политика — `recipes/README.md`.
+В `recipes/` сейчас **43 рецепта: 9 official и 34 community**. Каталог — `recipes/INDEX.toml`, формат и политика — `recipes/README.md`. Все рецепты имеют upstream source pin и SPDX license. Фаза `check` необязательна: в текущем дереве её определяют 36 из 43 рецептов.
 
 Рецепт описывает:
 
@@ -122,7 +122,9 @@ bulb-dev repo-add --key keys/repo.key repo/x86_64 repo/x86_64/*.bulb
 - `[[subpackage]]` для разделения пакета;
 - CPU-варианты v1/v2/v3/v4 через отдельные репозитории.
 
-Сборка идёт в одноразовом каталоге и через `DESTDIR`. По умолчанию используется `bwrap`: read-only host root, без сети, скрытые `/home`/`/root`, приватные PID/IPC/UTS namespaces. Это **не полный syscall sandbox**: untrusted recipe пока нельзя считать безопасным на уровне Flatpak/виртуальной машины.
+Package и recipe repositories настраиваются в `/etc/bulb/repos.json`. Remote recipe repo использует `kind = "recipe"` и ed25519-подпись `recipes.json` (`recipes.json.sig`). При настроенном ключе `bulb` проверяет подпись каталога, затем размер и BLAKE3 каждого скачанного `recipe.toml`; без ключа remote recipe repo отклоняется, если не указан `--insecure`. Community-сборка требует `--allow-community` или интерактивного подтверждения, локальная сборка через `bulb build` — `--allow-local`.
+
+Сборка идёт в одноразовом каталоге и через `DESTDIR`. `bulb build` всегда использует `bwrap` и отклоняет `sandbox = false`; `bulb-dev build` имеет явный `--no-sandbox` для доверенной bootstrap-сборки. В `bwrap` доступны read-only bind для `/usr`, `/bin`, `/sbin`, `/lib`, `/lib64` и loader config, сеть отсутствует, `/home` и `/root` не пробрасываются, PID/IPC/UTS namespaces приватные. Это **не полный syscall sandbox**: untrusted recipe пока нельзя считать безопасным на уровне Flatpak/виртуальной машины.
 
 ## Desktop
 
@@ -145,7 +147,7 @@ bulb-dev repo-add --key keys/repo.key repo/x86_64 repo/x86_64/*.bulb
 UEFI → systemd-boot → EFI-stub kernel → Booster initramfs → systemd
 ```
 
-GRUB в основном пути не используется. BIOS поддерживается только live-образом; установленная система рассчитана на UEFI.
+GRUB используется для live ISO в BIOS и UEFI, а также внутри Ventoy. Установленная система UEFI-only: `systemd-boot` по умолчанию или `rEFInd` через скрытый Advanced-блок установщика. Оба варианта используют EFI-stub kernel и подключают Booster initramfs, если он собран.
 
 Secure Boot использует собственные ключи BulbaOS:
 
@@ -154,13 +156,22 @@ Secure Boot использует собственные ключи BulbaOS:
 make iso
 ```
 
-- PK/KEK/db: RSA-4096;
-- systemd-boot и ядро подписываются db-ключом;
-- NVIDIA-модули подписываются тем же ключом;
-- приватные ключи лежат в `keys/` и не попадают в git;
-- сертификаты копируются на ESP для однократной enrollment.
+- PK/KEK/db: RSA-4096. `db.pem` содержит приватный db-ключ и тот же сертификат, что `db.crt`;
+- Buildroot копирует `db.pem` и `db.crt` в `certs/` исходников kernel перед сборкой. Изменение ключей повторно запускает сборку kernel;
+- `kernel/config` задаёт `CONFIG_MODULE_SIG_KEY="certs/db.pem"`, `CONFIG_SYSTEM_TRUSTED_KEYS="certs/db.crt"`, `CONFIG_MODULE_SIG_FORCE=y` и `CONFIG_MODULE_SIG_ALL=y`. Kernel modpost подписывает встроенные и NVIDIA open modules db-ключом, а сертификат из `db.pem` встраивается в доверенное кольцо kernel;
+- release-скрипт удаляет старые подписи NVIDIA `.ko.zst`, распаковывает модули, подписывает их `scripts/sign-file sha512`, снова сжимает zstd и проверяет CMS-подпись и отпечаток сертификата подписанта;
+- PE-файлы подписываются через временный файл после удаления старых подписей. Каждый результат проверяется `sbverify --cert keys/db.crt`. Live ISO дополнительно проверяет GRUB в `efi.img` и `/efi/boot`, а также live kernel после повторного извлечения;
+- отсутствие ключей, инструментов, обязательных файлов, trust-настроек kernel или корректной подписи прерывает release-сборку;
+- приватные ключи лежат в `keys/` и не попадают в git. Сертификаты копируются на ESP для однократной enrollment.
 
-Это **не shim**. На машине с включёнными Microsoft keys потребуется один раз enroll сертификаты BulbaOS. Потеря приватных ключей означает невозможность подписывать будущие обновления.
+Проверка release inputs без подписи:
+
+```sh
+./scripts/sign-secureboot.sh --check-release buildroot/output/target buildroot/output/images
+./scripts/sign-secureboot.sh --check-kernel buildroot/output/images
+```
+
+Это **не shim**. На машине с включёнными Microsoft keys потребуется один раз enroll сертификаты BulbaOS. Потеря приватных ключей означает невозможность подписывать будущие обновления. Проверка прошивки и загрузки с включённым Secure Boot на реальном оборудовании остаётся отдельным этапом.
 
 ## Сборка
 
@@ -184,14 +195,14 @@ make test-uefi   # установка и загрузка установленн
 ./scripts/gen-secureboot-keys.sh
 ```
 
-Для proprietary NVIDIA нужен официальный установщик в `nvidia/`; он не хранится в git.
+Для NVIDIA userspace нужен официальный установщик в `nvidia/`; он не хранится в git. По умолчанию собирается открытый `kernel-open` модуль; закрытый модуль остаётся явным fallback для GPU до Turing.
 
 ## Проверки
 
 ```sh
 make test
 cd de && cargo test --release -p bulba-oobe -p bulba-oobe-apply -p bulba-installer
-python3 -m py_compile test/uefi-install.py
+python3 -m py_compile test/uefi-install.py test/ventoy-boot.py
 sh -n installer/bulba-install.sh scripts/mkiso.sh scripts/post-build.sh
 ```
 
@@ -200,7 +211,7 @@ sh -n installer/bulba-install.sh scripts/mkiso.sh scripts/post-build.sh
 - установку из live ISO;
 - создание UEFI boot entry;
 - сохранение OVMF NVRAM между live и installed boot;
-- загрузку через systemd-boot;
+- загрузку через выбранный systemd-boot или rEFInd;
 - `root=PARTUUID`;
 - seatd, NetworkManager и graphical session;
 - Wayland socket и процессы comp/shell;
@@ -234,13 +245,14 @@ assets/                  логотип и boot splash
 ## Известные ограничения
 
 - Полный тест на реальном GPU, ноутбуке, Wi-Fi, Bluetooth, suspend и peripheral-устройствах ещё не выполнен.
-- NVK и proprietary NVIDIA собраны, но на реальной NVIDIA пока не проверены.
+- NVK и NVIDIA собраны, но на реальной NVIDIA пока не проверены. Открытый kernel module не заменяет proprietary userspace и не включает NVK: пакет NVIDIA blacklist-ит `nouveau`, поэтому для NVK нужно отключить NVIDIA stack и разрешить `nouveau`.
 - Steam/Proton, 32-bit и gamescope отложены по решению пользователя.
 - Принтеры, сканеры, камеры и отпечатки пока не включены.
 - UKI A/B, recovery-раздел, offline USB update и migration assistant не завершены.
+- Откат `bulb` хранит изменения и backup только в памяти текущего процесса. Он восстанавливает пути при ошибке install/remove, но не защищает от crash и не работает после успешного commit; `bulb update` пока не подключён к транзакциям.
 - Recipe sandbox пока bwrap, не syscall-level.
 - Live ISO пока велик из-за полного firmware, Zen и desktop-стека.
-- Собственный boot manager в `boot/` — prototype, не основной загрузчик.
+- Собственный `bulba-boot` прошёл unit-тесты и UEFI-target сборку, но ещё не интегрирован как основной загрузчик.
 
 ## Организация
 

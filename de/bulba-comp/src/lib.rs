@@ -12,6 +12,7 @@ pub mod cursor;
 pub mod drawing;
 pub mod focus;
 pub mod input_handler;
+mod ipc;
 #[cfg(feature = "libei")]
 pub mod libei;
 pub mod render;
@@ -21,6 +22,7 @@ pub mod state;
 pub mod udev;
 #[cfg(feature = "winit")]
 pub mod winit;
+mod workspace;
 #[cfg(feature = "x11")]
 pub mod x11;
 

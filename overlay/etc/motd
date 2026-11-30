@@ -6,6 +6,6 @@
   ██████╔╝╚██████╔╝███████╗██████╔╝██║  ██║╚██████╔╝███████║
   ╚═════╝  ╚═════╝ ╚══════╝╚═════╝ ╚═╝  ╚═╝ ╚═════╝ ╚══════╝
 
-  BulbaOS 0.1 - built from source, managed by bulb.
+  BulbaOS 0.2.0 - built from source, managed by bulb.
   bulb install <pkg>   install packages
   bulb search <regex>  search repositories

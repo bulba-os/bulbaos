@@ -1,0 +1,22 @@
+[package]
+name = "curl"
+version = "8.23.0"
+release = 1
+arch = "x86_64"
+desc = "Command-line HTTP and HTTPS client with libcurl"
+license = "curl"
+deps = ["glibc", "openssl"]
+provides = ["curl", "libcurl"]
+conflicts = []
+
+[[source]]
+url = "https://curl.se/download/curl-8.23.0.tar.xz"
+blake3 = "c048df2e61382c619b609f94156ea73d29c96f536ff2de5abb8e9a1a871c63ac"
+extract = true
+strip = 1
+
+[build]
+env = { CFLAGS = "-O2 -pipe" }
+build = ["./configure --prefix=\"$PREFIX\" --with-openssl --without-libpsl --without-librtmp --without-nghttp2 --without-nghttp3 --without-ngtcp2 --without-brotli --without-zstd --without-libidn2 --without-libssh2 --without-libssh --without-zlib --disable-ldap --disable-ldaps --disable-manual", "make"]
+check = ["./src/curl --version", "./src/curl --version | grep -q 'OpenSSL'"]
+install = ["make DESTDIR=\"$DESTDIR\" install", "install -Dm644 COPYING \"$DESTDIR/usr/share/doc/curl/COPYING\""]

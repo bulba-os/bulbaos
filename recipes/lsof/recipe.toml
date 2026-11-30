@@ -1,0 +1,22 @@
+[package]
+name = "lsof"
+version = "4.99.5"
+release = 1
+arch = "x86_64"
+desc = "List information about open files"
+license = "BSD-4-Clause"
+deps = ["glibc"]
+provides = ["lsof"]
+conflicts = []
+
+[[source]]
+url = "https://github.com/lsof-org/lsof/releases/download/4.99.5/lsof-4.99.5.tar.gz"
+blake3 = "d3a052cfbbea5d9be5e453fd1bdc61f8adc9bb38344a5b5e1707667bca7ea02a"
+extract = true
+strip = 1
+
+[build]
+env = { CFLAGS = "-O2 -pipe" }
+build = ["./configure --prefix=\"$PREFIX\"", "make"]
+check = ["./lsof -v"]
+install = ["make DESTDIR=\"$DESTDIR\" install", "install -Dm644 COPYING \"$DESTDIR/usr/share/doc/lsof/COPYING\""]

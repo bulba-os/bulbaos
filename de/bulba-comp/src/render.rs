@@ -157,18 +157,36 @@ where
         .and_then(|f| f.get())
     {
         let scale = output.current_scale().fractional_scale().into();
-        let window_render_elements: Vec<WindowRenderElement<R>> =
-            AsRenderElements::<R>::render_elements(&window, renderer, (0, 0).into(), scale, 1.0);
-
-        let elements = custom_elements
+        let location = space
+            .output_geometry(output)
+            .map(|geometry| geometry.loc.to_physical_precise_round(scale))
+            .unwrap_or_default();
+        let mut elements: Vec<OutputRenderElements<R, WindowRenderElement<R>>> = custom_elements
             .into_iter()
             .map(OutputRenderElements::from)
-            .chain(
-                window_render_elements
-                    .into_iter()
-                    .map(|e| OutputRenderElements::Window(Wrap::from(e))),
-            )
-            .collect::<Vec<_>>();
+            .collect();
+
+        // Transparent fullscreen shell surfaces need the workspace behind them.
+        if space.element_location(&window).is_none() {
+            elements.extend(
+                smithay::desktop::space::space_render_elements::<_, WindowElement, _>(
+                    renderer,
+                    [space],
+                    output,
+                    1.0,
+                )
+                .expect("output without mode?")
+                .into_iter()
+                .map(OutputRenderElements::Space),
+            );
+        }
+        let window_render_elements: Vec<WindowRenderElement<R>> =
+            AsRenderElements::<R>::render_elements(&window, renderer, location, scale, 1.0);
+        elements.extend(
+            window_render_elements
+                .into_iter()
+                .map(|element| OutputRenderElements::Window(Wrap::from(element))),
+        );
         (elements, CLEAR_COLOR_FULLSCREEN)
     } else {
         let mut output_render_elements = custom_elements

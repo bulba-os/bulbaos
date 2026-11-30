@@ -1,6 +1,64 @@
+diff --git a/package/nvidia-driver/0001-use-LDFLAGS.patch b/package/nvidia-driver/0001-use-LDFLAGS.patch
+deleted file mode 100644
+index fe87cb0..0000000
+--- a/package/nvidia-driver/0001-use-LDFLAGS.patch
++++ /dev/null
+@@ -1,50 +0,0 @@
+-kernel: use LDFLAGS when linking modules
+-
+-Currently, linking module objects is simply using $(LD), assuming that
+-the default emulation is correct for the current architecture.
+-
+-However, that might not be the case when the toolchain default is not
+-the same as the current arch. For example, if the toolchain defaults to
+-i386 and is capable of x86_64, and we're targeting x86_64 (or the
+-opposite), the link would fail because the ld emulation is incorrect:
+-
+-    .../i686-pc-linux-gnu-ld: Relocatable linking with relocations from
+-    format elf64-x86-64 (.../nvidia-driver-370.23/kernel/nvidia/nv-frontend.o)
+-    to format elf32-i386 (.../nvidia-driver-370.23/kernel/nvidia/nv-interface.o)
+-    is not supported
+-
+-Add use of $(LDFLAGS) when doing the link, as the kernel provides the
+-proper emulation in those.
+-
+-Signed-off-by: "Yann E. MORIN" <yann.morin.1998@free.fr>
+-[Dario: make the patch to be applied with fuzz factor 0]
+-Signed-off-by: Dario Binacchi <dario.binacchi@amarulasolutions.com>
+-
+----
+-Issue reported upstream:
+-    https://devtalk.nvidia.com/default/topic/958653/
+-
+-diff -durN nvidia-driver-370.23.orig/kernel/nvidia/nvidia.Kbuild nvidia-driver-370.23/kernel/nvidia/nvidia.Kbuild
+---- nvidia-driver-370.23.orig/kernel/nvidia/nvidia.Kbuild	2016-08-09 01:57:50.000000000 +0200
+-+++ nvidia-driver-370.23/kernel/nvidia/nvidia.Kbuild	2016-08-20 12:25:02.780233423 +0200
+-@@ -93,7 +93,7 @@
+- always-y += $(NVIDIA_INTERFACE)
+- 
+- $(obj)/$(NVIDIA_INTERFACE): $(addprefix $(obj)/,$(NVIDIA_OBJECTS))
+--	$(LD) -r -o $@ $^
+-+	$(LD) $(LDFLAGS) -r -o $@ $^
+- 
+- 
+- #
+-diff -durN nvidia-driver-370.23.orig/kernel/nvidia-modeset/nvidia-modeset.Kbuild nvidia-driver-370.23/kernel/nvidia-modeset/nvidia-modeset.Kbuild
+---- nvidia-driver-370.23.orig/kernel/nvidia-modeset/nvidia-modeset.Kbuild	2016-08-09 01:43:19.000000000 +0200
+-+++ nvidia-driver-370.23/kernel/nvidia-modeset/nvidia-modeset.Kbuild	2016-08-20 12:25:39.596772662 +0200
+-@@ -75,7 +75,7 @@
+- always-y += $(NVIDIA_MODESET_INTERFACE)
+- 
+- $(obj)/$(NVIDIA_MODESET_INTERFACE): $(addprefix $(obj)/,$(NVIDIA_MODESET_OBJECTS))
+--	$(LD) -r -o $@ $^
+-+	$(LD) $(LDFLAGS) -r -o $@ $^
+- 
+- #
+- # Register the conftests needed by nvidia-modeset.ko
+diff --git a/package/nvidia-driver/Config.in b/package/nvidia-driver/Config.in
+index e4a9dde..61d8edb 100644
 --- a/package/nvidia-driver/Config.in
 +++ b/package/nvidia-driver/Config.in
-@@ -1,76 +1,36 @@
+@@ -1,66 +1,32 @@
 -comment "nvidia-driver needs a glibc toolchain"
 -	depends on BR2_i386 || BR2_x86_64
 -	depends on !BR2_TOOLCHAIN_USES_GLIBC
@@ -13,6 +71,7 @@
 +	depends on BR2_x86_64
  	depends on BR2_TOOLCHAIN_USES_GLIBC
 +	select BR2_PACKAGE_LIBGLVND
++	select BR2_PACKAGE_OPENSSL
  	help
 -	  The binary-only driver blob for NVidia cards.
 -	  This is the userland part only.
@@ -73,12 +132,12 @@
  	bool "OpenCL support"
 -	select BR2_PACKAGE_MESA3D_HEADERS
  	select BR2_PACKAGE_HAS_LIBOPENCL
--
--config BR2_PACKAGE_PROVIDES_LIBOPENCL
--	default "nvidia-driver" if BR2_PACKAGE_NVIDIA_DRIVER_OPENCL
 +	help
 +	  Install the NVIDIA OpenCL ICD and loader.
  
+ config BR2_PACKAGE_PROVIDES_LIBOPENCL
+ 	default "nvidia-driver" if BR2_PACKAGE_NVIDIA_DRIVER_OPENCL
+@@ -68,9 +34,7 @@ config BR2_PACKAGE_PROVIDES_LIBOPENCL
  config BR2_PACKAGE_NVIDIA_DRIVER_CUDA_PROGS
  	bool "CUDA MPS server and control"
  	help
@@ -89,7 +148,7 @@
  
  endif # BR2_PACKAGE_NVIDIA_DRIVER_CUDA
  
-@@ -80,13 +40,10 @@
+@@ -80,13 +44,19 @@ comment "nvidia kernel module needs a Linux kernel to be built"
  config BR2_PACKAGE_NVIDIA_DRIVER_MODULE
  	bool "nvidia kernel module"
  	depends on BR2_LINUX_KERNEL
@@ -97,19 +156,39 @@
 +	select BR2_LINUX_NEEDS_MODULES
  	help
 -	  Build the nvidia.ko kernel module.
--
--	  If CUDA support (above) is set, and the target is x86_64, then
--	  this will also build the nvidia-uvm.ko kernel module, which
--	  provides Unified Memory access to the GPU and CPU memories for
--	  CUDA programs.
 +	  Build and install nvidia, nvidia-modeset, nvidia-drm and
 +	  nvidia-uvm against the target kernel. Modules are signed by the
 +	  kernel build and compressed according to the kernel configuration.
  
+-	  If CUDA support (above) is set, and the target is x86_64, then
+-	  this will also build the nvidia-uvm.ko kernel module, which
+-	  provides Unified Memory access to the GPU and CPU memories for
+-	  CUDA programs.
++config BR2_PACKAGE_NVIDIA_DRIVER_OPEN_MODULE
++	bool "open kernel modules (Turing and newer)"
++	depends on BR2_PACKAGE_NVIDIA_DRIVER_MODULE
++	default y
++	help
++	  Use NVIDIA's open kernel modules from the official driver package.
++	  Disable only for GPUs older than Turing, which require the legacy
++	  proprietary kernel modules.
+ 
  endif # BR2_PACKAGE_NVIDIA_DRIVER
+diff --git a/package/nvidia-driver/nvidia-driver.hash b/package/nvidia-driver/nvidia-driver.hash
+index 620112e..70f76fd 100644
+--- a/package/nvidia-driver/nvidia-driver.hash
++++ b/package/nvidia-driver/nvidia-driver.hash
+@@ -1,4 +1,2 @@
+ # Locally computed
+-sha256  94e399b459659c12b1344e8c8f4f5eee1ed5915ff459fc8bb831c9e1d44677db  NVIDIA-Linux-x86-390.151.run
+-sha256  6e4fd2258465f5d5527fe80abd46de925a30348b4a84658498a6d75caf42c47c  NVIDIA-Linux-x86_64-390.151-no-compat32.run
+-sha256  bd28b0c5aeeb00eb11d3ec6f6f3449d4b3a40100914258332734a53527997526  LICENSE
++sha256  b5f2e2d5da8435b32539304015b89bf7eb22fe0aec8cd6905b7a6e8a9f9b8f1b  NVIDIA-Linux-x86_64-620.73.04.run
+diff --git a/package/nvidia-driver/nvidia-driver.mk b/package/nvidia-driver/nvidia-driver.mk
+index f1217b0..a2f3e4b 100644
 --- a/package/nvidia-driver/nvidia-driver.mk
 +++ b/package/nvidia-driver/nvidia-driver.mk
-@@ -4,209 +4,90 @@
+@@ -4,209 +4,95 @@
  #
  ################################################################################
  
@@ -135,7 +214,8 @@
 -# way to do so is to make nvidia-driver depend on them.
 -NVIDIA_DRIVER_DEPENDENCIES += mesa3d-headers xlib_libX11 xlib_libXext
 -NVIDIA_DRIVER_PROVIDES += libgl libegl libgles
--
++NVIDIA_DRIVER_PROGS = nvidia-smi nvidia-debugdump nvidia-modprobe nvidia-persistenced nvidia-powerd
+ 
 -# libGL.so.$(NVIDIA_DRIVER_VERSION) is the legacy libGL.so library; it
 -# has been replaced with libGL.so.1.0.0. Installing both is technically
 -# possible, but great care must be taken to ensure they do not conflict,
@@ -216,8 +296,7 @@
 -endef
 -
 -endif # X drivers
-+NVIDIA_DRIVER_PROGS = nvidia-smi nvidia-debugdump nvidia-modprobe nvidia-persistenced nvidia-powerd
- 
+-
 -ifeq ($(BR2_PACKAGE_NVIDIA_DRIVER_CUDA),y)
 -NVIDIA_DRIVER_LIBS += \
 -	libcuda.so.$(NVIDIA_DRIVER_VERSION) \
@@ -257,8 +336,12 @@
  	NV_KERNEL_OUTPUT="$(LINUX_DIR)" \
  	NV_KERNEL_MODULES="$(NVIDIA_DRIVER_MODULES)"
 -
++ifeq ($(BR2_PACKAGE_NVIDIA_DRIVER_OPEN_MODULE),y)
++NVIDIA_DRIVER_MODULE_SUBDIRS = kernel-open
++else
  NVIDIA_DRIVER_MODULE_SUBDIRS = kernel
 -
++endif
  $(eval $(kernel-module))
 +endif
  
@@ -354,6 +437,7 @@
 +	$(INSTALL) -D -m 0644 $(@D)/20_nvidia_xcb.json $(TARGET_DIR)/usr/share/glvnd/egl_vendor.d/20_nvidia_xcb.json
 +	$(INSTALL) -D -m 0644 $(@D)/20_nvidia_xlib.json $(TARGET_DIR)/usr/share/glvnd/egl_vendor.d/20_nvidia_xlib.json
 +	$(INSTALL) -D -m 0755 $(@D)/systemd/nvidia-sleep.sh $(TARGET_DIR)/usr/bin/nvidia-sleep.sh
++	printf '%s\n' 'blacklist nouveau' 'options nouveau modeset=0' 'blacklist nvidiafb' 'options nvidia-drm modeset=1' > $(TARGET_DIR)/etc/modprobe.d/bulba-nvidia.conf
 +	$(INSTALL) -D -m 0644 $(@D)/systemd/system/nvidia-powerd.service $(TARGET_DIR)/usr/lib/systemd/system/nvidia-powerd.service
 +	$(INSTALL) -D -m 0644 $(@D)/systemd/system/nvidia-suspend.service $(TARGET_DIR)/usr/lib/systemd/system/nvidia-suspend.service
 +	$(INSTALL) -D -m 0644 $(@D)/systemd/system/nvidia-resume.service $(TARGET_DIR)/usr/lib/systemd/system/nvidia-resume.service
@@ -364,7 +448,7 @@
 +	$(INSTALL) -D -m 0644 $(@D)/nvidia-persistenced-init/systemd/nvidia-persistenced.service.template $(TARGET_DIR)/usr/lib/systemd/system/nvidia-persistenced.service
 +	$(INSTALL) -D -m 0644 $(@D)/nvidia-persistenced-init/systemd/sysusers.d/nvidia-persistenced.conf.template $(TARGET_DIR)/usr/lib/sysusers.d/nvidia-persistenced.conf
 +	$(SED) 's/__USER__/nvidia-persistenced/g' $(TARGET_DIR)/usr/lib/systemd/system/nvidia-persistenced.service
-+	$(SED) -e 's/__USER__/nvidia-persistenced/g' -e 's/__GROUP_FIELD__/-/g' $(TARGET_DIR)/usr/lib/sysusers.d/nvidia-persistenced.conf
++	$(SED) 's/__USER__/nvidia-persistenced/g' -e 's/__GROUP_FIELD__/-/g' $(TARGET_DIR)/usr/lib/sysusers.d/nvidia-persistenced.conf
 +	$(foreach unit,nvidia-persistenced nvidia-powerd nvidia-suspend nvidia-resume nvidia-hibernate nvidia-suspend-then-hibernate,$(SED) '/^\[Unit\]/a ConditionPathExists=/dev/nvidiactl' $(TARGET_DIR)/usr/lib/systemd/system/$(unit).service$(sep))
  endef
  
@@ -373,64 +457,56 @@
 -NVIDIA_DRIVER_TARGET_FINALIZE_HOOKS += NVIDIA_DRIVER_SYMLINK_LIBGLX
 -
  $(eval $(generic-package))
---- a/package/nvidia-driver/nvidia-driver.hash
-+++ b/package/nvidia-driver/nvidia-driver.hash
-@@ -1,4 +1,2 @@
- # Locally computed
--sha256  94e399b459659c12b1344e8c8f4f5eee1ed5915ff459fc8bb831c9e1d44677db  NVIDIA-Linux-x86-390.151.run
--sha256  6e4fd2258465f5d5527fe80abd46de925a30348b4a84658498a6d75caf42c47c  NVIDIA-Linux-x86_64-390.151-no-compat32.run
--sha256  bd28b0c5aeeb00eb11d3ec6f6f3449d4b3a40100914258332734a53527997526  LICENSE
-+sha256  b5f2e2d5da8435b32539304015b89bf7eb22fe0aec8cd6905b7a6e8a9f9b8f1b  NVIDIA-Linux-x86_64-620.73.04.run
---- a/package/nvidia-driver/0001-use-LDFLAGS.patch
-+++ /dev/null
-@@ -1,50 +0,0 @@
--kernel: use LDFLAGS when linking modules
--
--Currently, linking module objects is simply using $(LD), assuming that
--the default emulation is correct for the current architecture.
--
--However, that might not be the case when the toolchain default is not
--the same as the current arch. For example, if the toolchain defaults to
--i386 and is capable of x86_64, and we're targeting x86_64 (or the
--opposite), the link would fail because the ld emulation is incorrect:
--
--    .../i686-pc-linux-gnu-ld: Relocatable linking with relocations from
--    format elf64-x86-64 (.../nvidia-driver-370.23/kernel/nvidia/nv-frontend.o)
--    to format elf32-i386 (.../nvidia-driver-370.23/kernel/nvidia/nv-interface.o)
--    is not supported
--
--Add use of $(LDFLAGS) when doing the link, as the kernel provides the
--proper emulation in those.
--
--Signed-off-by: "Yann E. MORIN" <yann.morin.1998@free.fr>
--[Dario: make the patch to be applied with fuzz factor 0]
--Signed-off-by: Dario Binacchi <dario.binacchi@amarulasolutions.com>
--
-----
--Issue reported upstream:
--    https://devtalk.nvidia.com/default/topic/958653/
--
--diff -durN nvidia-driver-370.23.orig/kernel/nvidia/nvidia.Kbuild nvidia-driver-370.23/kernel/nvidia/nvidia.Kbuild
----- nvidia-driver-370.23.orig/kernel/nvidia/nvidia.Kbuild	2016-08-09 01:57:50.000000000 +0200
--+++ nvidia-driver-370.23/kernel/nvidia/nvidia.Kbuild	2016-08-20 12:25:02.780233423 +0200
--@@ -93,7 +93,7 @@
-- always-y += $(NVIDIA_INTERFACE)
-- 
-- $(obj)/$(NVIDIA_INTERFACE): $(addprefix $(obj)/,$(NVIDIA_OBJECTS))
---	$(LD) -r -o $@ $^
--+	$(LD) $(LDFLAGS) -r -o $@ $^
-- 
-- 
-- #
--diff -durN nvidia-driver-370.23.orig/kernel/nvidia-modeset/nvidia-modeset.Kbuild nvidia-driver-370.23/kernel/nvidia-modeset/nvidia-modeset.Kbuild
----- nvidia-driver-370.23.orig/kernel/nvidia-modeset/nvidia-modeset.Kbuild	2016-08-09 01:43:19.000000000 +0200
--+++ nvidia-driver-370.23/kernel/nvidia-modeset/nvidia-modeset.Kbuild	2016-08-20 12:25:39.596772662 +0200
--@@ -75,7 +75,7 @@
-- always-y += $(NVIDIA_MODESET_INTERFACE)
-- 
-- $(obj)/$(NVIDIA_MODESET_INTERFACE): $(addprefix $(obj)/,$(NVIDIA_MODESET_OBJECTS))
---	$(LD) -r -o $@ $^
--+	$(LD) $(LDFLAGS) -r -o $@ $^
-- 
-- #
-- # Register the conftests needed by nvidia-modeset.ko
+diff --git a/linux/Config.in b/linux/Config.in
+--- a/linux/Config.in
++++ b/linux/Config.in
+@@ -235,6 +235,15 @@
+ 	  converted to the linux kernel format (224 colors only)
+ 	  and copied over the original logo file.
+ 
++config BR2_LINUX_KERNEL_SECUREBOOT_KEYS_DIR
++	string "Secure Boot module signing keys directory"
++	depends on BR2_LINUX_KERNEL_USE_CUSTOM_CONFIG
++	depends on BR2_x86_64
++	help
++	  Directory containing db.pem (private key) and db.crt
++	  (certificate). They are copied into the kernel certs/ directory before
++	  the kernel and out-of-tree modules are built.
++
+ #
+ # Binary format
+ #
+diff --git a/linux/linux.mk b/linux/linux.mk
+--- a/linux/linux.mk
++++ b/linux/linux.mk
+@@ -358,6 +358,19 @@
+ LINUX_PRE_BUILD_HOOKS += LINUX_KERNEL_CUSTOM_LOGO_CONVERT
+ endif
+ 
++LINUX_SECUREBOOT_KEYS_DIR = $(call qstrip,$(BR2_LINUX_KERNEL_SECUREBOOT_KEYS_DIR))
++ifneq ($(LINUX_SECUREBOOT_KEYS_DIR),)
++define LINUX_COPY_SECUREBOOT_KEYS
++	@BULBA_KEYS="$(LINUX_SECUREBOOT_KEYS_DIR)" "$(TOPDIR)/../scripts/sign-secureboot.sh" check
++	$(Q)mkdir -p $(LINUX_DIR)/certs
++	$(Q)$(INSTALL) -m 0600 $(LINUX_SECUREBOOT_KEYS_DIR)/db.pem $(LINUX_DIR)/certs/db.pem
++	$(Q)$(INSTALL) -m 0644 $(LINUX_SECUREBOOT_KEYS_DIR)/db.crt $(LINUX_DIR)/certs/db.crt
++	$(Q)cmp $(LINUX_SECUREBOOT_KEYS_DIR)/db.pem $(LINUX_DIR)/certs/db.pem
++	$(Q)cmp $(LINUX_SECUREBOOT_KEYS_DIR)/db.crt $(LINUX_DIR)/certs/db.crt
++endef
++LINUX_PRE_BUILD_HOOKS += LINUX_COPY_SECUREBOOT_KEYS
++endif
++
+ ifeq ($(BR2_LINUX_KERNEL_USE_DEFCONFIG),y)
+ LINUX_KCONFIG_DEFCONFIG = $(call qstrip,$(BR2_LINUX_KERNEL_DEFCONFIG))_defconfig
+ else ifeq ($(BR2_LINUX_KERNEL_USE_ARCH_DEFAULT_CONFIG),y)
+@@ -701,6 +701,10 @@
+ endif # BR_BUILDING
+ 
+ $(eval $(kconfig-package))
+ 
++ifneq ($(LINUX_SECUREBOOT_KEYS_DIR),)
++$(LINUX_DIR)/.stamp_built: $(LINUX_SECUREBOOT_KEYS_DIR)/db.pem $(LINUX_SECUREBOOT_KEYS_DIR)/db.crt
++endif
++
+ # Support for rebuilding the kernel after the cpio archive has
+ # been generated.

@@ -51,8 +51,17 @@ pub fn run(root: &Path, insecure: bool) -> Result<()> {
                 ])
                 .split(f.area());
                 let title = Paragraph::new(Line::from(vec![
-                    Span::styled(" bulb ", Style::default().fg(Color::Black).bg(Color::Rgb(180, 240, 60))),
-                    Span::raw(if query.is_empty() { " search packages".to_string() } else { format!(" /{query}") }),
+                    Span::styled(
+                        " bulb ",
+                        Style::default()
+                            .fg(Color::Black)
+                            .bg(Color::Rgb(180, 240, 60)),
+                    ),
+                    Span::raw(if query.is_empty() {
+                        " search packages".to_string()
+                    } else {
+                        format!(" /{query}")
+                    }),
                 ]))
                 .block(Block::default().borders(Borders::ALL));
                 f.render_widget(title, chunks[0]);
@@ -63,13 +72,24 @@ pub fn run(root: &Path, insecure: bool) -> Result<()> {
                         ListItem::new(Line::from(vec![
                             Span::styled(mark, Style::default().fg(Color::Green)),
                             Span::raw(format!(" {:<28}", r.name)),
-                            Span::styled(format!("{:<14}", r.version), Style::default().fg(Color::DarkGray)),
+                            Span::styled(
+                                format!("{:<14}", r.version),
+                                Style::default().fg(Color::DarkGray),
+                            ),
                             Span::raw(r.desc.clone()),
                         ]))
                     })
                     .collect();
                 let list = List::new(items)
-                    .block(Block::default().borders(Borders::ALL).title(if search_mode { " search " } else { " packages " }))
+                    .block(
+                        Block::default()
+                            .borders(Borders::ALL)
+                            .title(if search_mode {
+                                " search "
+                            } else {
+                                " packages "
+                            }),
+                    )
                     .highlight_style(Style::default().add_modifier(Modifier::REVERSED))
                     .highlight_symbol("› ");
                 let mut ls = ListState::default();
@@ -82,7 +102,9 @@ pub fn run(root: &Path, insecure: bool) -> Result<()> {
                     chunks[2],
                 );
             })?;
-            let Event::Key(k) = event::read()? else { continue };
+            let Event::Key(k) = event::read()? else {
+                continue;
+            };
             if k.kind != KeyEventKind::Press {
                 continue;
             }
@@ -124,7 +146,7 @@ pub fn run(root: &Path, insecure: bool) -> Result<()> {
                             f.render_widget(Paragraph::new(status.clone()), f.area());
                         })?;
                         let mut inst = Installer::new(root, &entries, &repos, insecure)?;
-                        match inst.install(&[h.entry.meta.name.clone()], true) {
+                        match inst.install(std::slice::from_ref(&h.entry.meta.name), true) {
                             Ok(v) => status = format!("installed {} package(s)", v.len()),
                             Err(e) => status = format!("error: {e}"),
                         }
@@ -135,7 +157,7 @@ pub fn run(root: &Path, insecure: bool) -> Result<()> {
                     if let Some(h) = hits.get(selected) {
                         status = format!("removing {}…", h.entry.meta.name);
                         let mut inst = Installer::new(root, &entries, &repos, insecure)?;
-                        match inst.remove(&[h.entry.meta.name.clone()]) {
+                        match inst.remove(std::slice::from_ref(&h.entry.meta.name)) {
                             Ok(v) => status = format!("removed {}", v.join(", ")),
                             Err(e) => status = format!("error: {e}"),
                         }
@@ -152,7 +174,13 @@ pub fn run(root: &Path, insecure: bool) -> Result<()> {
 }
 
 /// Select one of the search hits. Returns None if the user quits.
-pub fn pick(entries: &[RepoEntry], hits: &[Hit], root: &Path, insecure: bool, policy: InstallPolicy) -> Result<Option<RepoEntry>> {
+pub fn pick(
+    entries: &[RepoEntry],
+    hits: &[Hit],
+    root: &Path,
+    insecure: bool,
+    policy: InstallPolicy,
+) -> Result<Option<RepoEntry>> {
     let mut state = crate::db::load(root)?;
     let mut selected = 0usize;
     let (repos, _) = repo::all(root)?;
@@ -161,7 +189,8 @@ pub fn pick(entries: &[RepoEntry], hits: &[Hit], root: &Path, insecure: bool, po
     let result = (|| -> Result<()> {
         loop {
             terminal.draw(|f| {
-                let chunks = Layout::vertical([Constraint::Length(3), Constraint::Min(0)]).split(f.area());
+                let chunks =
+                    Layout::vertical([Constraint::Length(3), Constraint::Min(0)]).split(f.area());
                 f.render_widget(
                     Paragraph::new("choose a package · enter install · q quit"),
                     chunks[0],
@@ -184,7 +213,9 @@ pub fn pick(entries: &[RepoEntry], hits: &[Hit], root: &Path, insecure: bool, po
                     &mut ls,
                 );
             })?;
-            let Event::Key(k) = event::read()? else { continue };
+            let Event::Key(k) = event::read()? else {
+                continue;
+            };
             if k.kind != KeyEventKind::Press {
                 continue;
             }
@@ -207,7 +238,7 @@ pub fn pick(entries: &[RepoEntry], hits: &[Hit], root: &Path, insecure: bool, po
         }
         if let Some(c) = &chosen {
             let mut inst = Installer::new_with_policy(root, entries, &repos, insecure, policy)?;
-            inst.install(&[c.meta.name.clone()], true)?;
+            inst.install(std::slice::from_ref(&c.meta.name), true)?;
             state = crate::db::load(root)?;
             let _ = state;
         }

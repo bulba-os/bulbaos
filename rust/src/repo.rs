@@ -1,6 +1,6 @@
-use crate::model::{Meta, RepoEntry, RepoIndex, RepoTrust};
+use crate::model::{Meta, RecipeCatalog, RecipeEntry, RepoEntry, RepoIndex, RepoKind, RepoTrust};
 use crate::pkg;
-use crate::util::{atomic_write, sha256_file};
+use crate::util::{atomic_write, safe_file_name, sha256_file};
 use anyhow::{Context, Result};
 use ed25519_dalek::{Signature, Signer, SigningKey, Verifier, VerifyingKey};
 use rand::rngs::OsRng;
@@ -16,6 +16,7 @@ pub struct Repo {
     pub arch: String,
     pub pubkey: Option<VerifyingKey>,
     pub trust: RepoTrust,
+    pub kind: RepoKind,
     pub enabled: bool,
     pub key_fingerprint: Option<String>,
 }
@@ -25,9 +26,11 @@ pub struct RepoConfig {
     pub name: String,
     pub url: String,
     pub trust: RepoTrust,
+    #[serde(default)]
+    pub kind: RepoKind,
     #[serde(default = "enabled")]
     pub enabled: bool,
-    #[serde(default)]
+    #[serde(default = "default_arch")]
     pub arch: String,
     #[serde(default)]
     pub key: Option<String>,
@@ -37,6 +40,40 @@ pub struct RepoConfig {
 
 fn enabled() -> bool {
     true
+}
+
+fn default_arch() -> String {
+    "x86_64".into()
+}
+
+fn canonical_arch(arch: &str) -> &str {
+    match arch {
+        "amd64" => "x86_64",
+        "arm64" => "aarch64",
+        "i386" | "i686" => "i686",
+        _ => arch,
+    }
+}
+
+pub fn arch_compatible(package: &str, repo: &str) -> bool {
+    matches!(package, "any" | "all" | "noarch") || canonical_arch(package) == canonical_arch(repo)
+}
+
+pub fn target_arch(repos: &[Repo]) -> Result<String> {
+    let Some(first) = repos.first() else {
+        return Ok(std::env::consts::ARCH.into());
+    };
+    let arch = canonical_arch(&first.arch).to_string();
+    for repo in &repos[1..] {
+        if canonical_arch(&repo.arch) != arch {
+            anyhow::bail!(
+                "repository {} architecture {} does not match {arch}",
+                repo.name,
+                repo.arch
+            );
+        }
+    }
+    Ok(arch)
 }
 
 pub fn config_path(root: &Path) -> PathBuf {
@@ -83,6 +120,7 @@ fn legacy_configs(root: &Path) -> Result<Vec<RepoConfig>> {
             name: f[0].to_string(),
             url: f[1].to_string(),
             trust: RepoTrust::Official,
+            kind: RepoKind::Package,
             enabled: true,
             arch: f[2].to_string(),
             key,
@@ -102,14 +140,22 @@ pub fn configs(root: &Path) -> Result<Vec<RepoConfig>> {
 }
 
 fn repo_from_config(c: RepoConfig) -> Result<Repo> {
-    if c.name.is_empty() || c.name.chars().any(char::is_whitespace) {
-        anyhow::bail!("repository name must be non-empty and contain no whitespace");
+    safe_file_name(&c.name)?;
+    if c.name.chars().any(char::is_whitespace) {
+        anyhow::bail!("repository name must contain no whitespace");
     }
     if c.url.is_empty() {
         anyhow::bail!("repository {} has no URL", c.name);
     }
+    if c.arch.is_empty() {
+        anyhow::bail!("repository {} has no architecture", c.name);
+    }
+    safe_file_name(&c.arch)?;
     let pubkey = c.key.as_deref().map(parse_key).transpose()?;
     let actual_fingerprint = pubkey.as_ref().map(key_fingerprint);
+    if c.key_fingerprint.is_some() && pubkey.is_none() {
+        anyhow::bail!("repository {} has a fingerprint but no key", c.name);
+    }
     if let (Some(stored), Some(actual)) = (&c.key_fingerprint, &actual_fingerprint) {
         if stored != actual {
             anyhow::bail!("repository {} key fingerprint mismatch", c.name);
@@ -121,6 +167,7 @@ fn repo_from_config(c: RepoConfig) -> Result<Repo> {
         arch: c.arch,
         pubkey,
         trust: c.trust,
+        kind: c.kind,
         enabled: c.enabled,
         key_fingerprint: actual_fingerprint.or(c.key_fingerprint),
     })
@@ -169,39 +216,98 @@ pub fn remove(root: &Path, name: &str) -> Result<bool> {
     Ok(true)
 }
 
-fn read_url(base: &str, file: &str) -> Result<Vec<u8>> {
+fn read_url_limited(base: &str, file: &str, max: u64) -> Result<Vec<u8>> {
+    safe_file_name(file)?;
     let base = base.trim_end_matches('/');
     let url = format!("{base}/{file}");
-    if let Some(p) = url.strip_prefix("file://") {
-        return Ok(fs::read(p).with_context(|| format!("read {p}"))?);
-    }
-    if url.starts_with("http://") || url.starts_with("https://") {
-        let resp = ureq::get(&url)
+    let mut reader: Box<dyn std::io::Read> = if let Some(path) = url.strip_prefix("file://") {
+        Box::new(fs::File::open(path).with_context(|| format!("read {path}"))?)
+    } else if url.starts_with("http://") || url.starts_with("https://") {
+        let response = ureq::get(&url)
             .call()
             .with_context(|| format!("GET {url}"))?;
-        let mut v = Vec::new();
-        std::io::copy(&mut resp.into_reader(), &mut v)?;
-        return Ok(v);
+        Box::new(response.into_reader())
+    } else {
+        Box::new(fs::File::open(&url).with_context(|| format!("read {url}"))?)
+    };
+    let mut bytes = Vec::new();
+    let mut limited = std::io::Read::take(&mut reader, max.saturating_add(1));
+    std::io::copy(&mut limited, &mut bytes)?;
+    if bytes.len() as u64 > max {
+        anyhow::bail!("{file} exceeds the {max}-byte size limit");
     }
-    Ok(fs::read(&url).with_context(|| format!("read {url}"))?)
+    Ok(bytes)
+}
+
+fn verify_signature(repo: &Repo, file: &str, bytes: &[u8]) -> Result<()> {
+    let Some(pk) = &repo.pubkey else {
+        return Ok(());
+    };
+    let sig_hex = String::from_utf8(read_url_limited(&repo.url, &format!("{file}.sig"), 4096)?)
+        .context("repository signature is not text")?;
+    verify_bytes(pk, bytes, &hex::decode(sig_hex.trim())?)
+        .with_context(|| format!("{} signature mismatch", repo.name))
+}
+
+fn validate_package_entry(entry: &RepoEntry) -> Result<()> {
+    safe_file_name(&entry.file)?;
+    pkg::validate_meta(&entry.meta)?;
+    if entry.meta.arch.is_empty() {
+        anyhow::bail!("{} has no architecture", entry.file);
+    }
+    if !pkg::valid_blake3(&entry.blake3) {
+        anyhow::bail!("{} has an invalid BLAKE3 hash", entry.file);
+    }
+    Ok(())
+}
+
+fn validate_recipe_entry(entry: &RecipeEntry) -> Result<()> {
+    safe_file_name(&entry.file)?;
+    safe_file_name(&entry.name)?;
+    safe_file_name(&entry.version)?;
+    if !pkg::valid_blake3(&entry.blake3) {
+        anyhow::bail!("{} has an invalid BLAKE3 hash", entry.file);
+    }
+    Ok(())
 }
 
 pub fn load_index(repo: &Repo) -> Result<RepoIndex> {
-    let bytes = read_url(&repo.url, "index.json")?;
-    if let Some(pk) = &repo.pubkey {
-        let sig_hex = String::from_utf8(read_url(&repo.url, "index.json.sig")?)
-            .context("index signature is not text")?;
-        let sig_raw = hex::decode(sig_hex.trim())?;
-        let sig = Signature::from_slice(&sig_raw)?;
-        pk.verify(&bytes, &sig)
-            .context("repository index signature mismatch")?;
+    let bytes = read_url_limited(&repo.url, "index.json", 16 * 1024 * 1024)?;
+    verify_signature(repo, "index.json", &bytes)?;
+    let mut idx: RepoIndex = serde_json::from_slice(&bytes).context("parse index.json")?;
+    if idx.version != 2 {
+        anyhow::bail!("unsupported package index version: {}", idx.version);
     }
-    let idx: RepoIndex = serde_json::from_slice(&bytes).context("parse index.json")?;
+    for entry in &idx.packages {
+        validate_package_entry(entry)?;
+    }
+    idx.packages
+        .retain(|entry| arch_compatible(&entry.meta.arch, &repo.arch));
     Ok(idx)
 }
 
+pub fn load_recipe_catalog(repo: &Repo, insecure: bool) -> Result<RecipeCatalog> {
+    if !insecure && repo.pubkey.is_none() {
+        anyhow::bail!("repo {} has no trusted key (use --insecure)", repo.name);
+    }
+    let bytes = read_url_limited(&repo.url, "recipes.json", 16 * 1024 * 1024)?;
+    verify_signature(repo, "recipes.json", &bytes)?;
+    let catalog: RecipeCatalog = serde_json::from_slice(&bytes).context("parse recipes.json")?;
+    if catalog.version != 1 {
+        anyhow::bail!("unsupported recipe catalog version: {}", catalog.version);
+    }
+    for entry in &catalog.recipes {
+        validate_recipe_entry(entry)?;
+    }
+    Ok(catalog)
+}
+
 pub fn all(root: &Path) -> Result<(Vec<Repo>, Vec<RepoEntry>)> {
-    let repos: Vec<Repo> = repos(root)?.into_iter().filter(|r| r.enabled).collect();
+    let repos: Vec<Repo> = repos(root)?
+        .into_iter()
+        .filter(|r| r.enabled && r.kind == RepoKind::Package)
+        .collect();
+    target_arch(&repos)?;
     let mut entries = Vec::new();
     for r in &repos {
         let mut idx = load_index(r)?;
@@ -214,62 +320,117 @@ pub fn all(root: &Path) -> Result<(Vec<Repo>, Vec<RepoEntry>)> {
     Ok((repos, entries))
 }
 
-pub fn download(root: &Path, repos: &[Repo], entry: &RepoEntry, insecure: bool) -> Result<PathBuf> {
-    let cache = root.join("var/cache/bulb");
-    fs::create_dir_all(&cache)?;
-    let dst = cache.join(&entry.file);
+pub fn recipes(root: &Path, insecure: bool) -> Result<(Vec<Repo>, Vec<RecipeEntry>)> {
+    let repos: Vec<Repo> = repos(root)?
+        .into_iter()
+        .filter(|r| r.enabled && r.kind == RepoKind::Recipe)
+        .collect();
+    let mut entries = Vec::new();
+    for r in &repos {
+        let mut catalog = load_recipe_catalog(r, insecure)?;
+        for entry in &mut catalog.recipes {
+            entry.repo = r.name.clone();
+            entry.trust = Some(r.trust);
+        }
+        entries.extend(catalog.recipes);
+    }
+    Ok((repos, entries))
+}
+
+fn cached_or_download(
+    dst: &Path,
+    repo: &Repo,
+    file: &str,
+    size: u64,
+    hash: &str,
+    insecure: bool,
+) -> Result<PathBuf> {
+    if !insecure && repo.pubkey.is_none() {
+        anyhow::bail!("repo {} has no trusted key (use --insecure)", repo.name);
+    }
     if dst.exists() {
-        let (h, n) = sha256_file(&dst)?;
-        if h == entry.blake3 && n == entry.size {
-            return Ok(dst);
-        }
-        let _ = fs::remove_file(&dst);
-    }
-    let mut last_err = None;
-    for r in repos {
-        match read_url(&r.url, &entry.file) {
-            Ok(bytes) => {
-                let hash = blake3::hash(&bytes).to_hex().to_string();
-                if hash != entry.blake3 {
-                    last_err = Some(anyhow::anyhow!(
-                        "{}: hash mismatch from {}",
-                        entry.file,
-                        r.name
-                    ));
-                    continue;
-                }
-                if !insecure && r.pubkey.is_none() {
-                    anyhow::bail!("repo {} has no trusted key (use --insecure)", r.name);
-                }
-                fs::write(&dst, &bytes)?;
-                return Ok(dst);
-            }
-            Err(e) => last_err = Some(e),
+        let (h, n) = sha256_file(dst)?;
+        if h == hash && n == size {
+            return Ok(dst.to_path_buf());
         }
     }
-    Err(last_err.unwrap_or_else(|| anyhow::anyhow!("package {} not found", entry.file)))
+    let bytes = read_url_limited(&repo.url, file, size)?;
+    let actual = blake3::hash(&bytes).to_hex().to_string();
+    if actual != hash || bytes.len() as u64 != size {
+        anyhow::bail!("{}: hash or size mismatch from {}", file, repo.name);
+    }
+    atomic_write(dst, &bytes)?;
+    Ok(dst.to_path_buf())
+}
+
+pub fn download(root: &Path, repos: &[Repo], entry: &RepoEntry, insecure: bool) -> Result<PathBuf> {
+    validate_package_entry(entry)?;
+    let repo = repos
+        .iter()
+        .find(|r| r.name == entry.repo)
+        .with_context(|| format!("package {} has no source repository", entry.meta.name))?;
+    if !arch_compatible(&entry.meta.arch, &repo.arch) {
+        anyhow::bail!(
+            "package {} architecture {} is incompatible with repository {} ({})",
+            entry.meta.name,
+            entry.meta.arch,
+            repo.name,
+            repo.arch
+        );
+    }
+    let dst = root.join("var/cache/bulb").join(&entry.file);
+    cached_or_download(&dst, repo, &entry.file, entry.size, &entry.blake3, insecure)
+}
+
+pub fn download_recipe(
+    root: &Path,
+    repos: &[Repo],
+    entry: &RecipeEntry,
+    insecure: bool,
+) -> Result<PathBuf> {
+    validate_recipe_entry(entry)?;
+    let repo = repos
+        .iter()
+        .find(|r| r.name == entry.repo)
+        .with_context(|| format!("recipe {} has no source repository", entry.name))?;
+    let dst = root
+        .join("var/cache/bulb/recipes")
+        .join(&repo.name)
+        .join(&entry.file);
+    cached_or_download(&dst, repo, &entry.file, entry.size, &entry.blake3, insecure)
 }
 
 pub fn keygen(path: &Path) -> Result<String> {
     let sk = SigningKey::generate(&mut OsRng);
-    crate::util::atomic_write(path, hex::encode(sk.to_bytes()).as_bytes())?;
+    crate::util::atomic_write_private(path, hex::encode(sk.to_bytes()).as_bytes())?;
     Ok(hex::encode(sk.verifying_key().to_bytes()))
 }
 
-pub fn repo_add(dir: &Path, key_path: &Path, packages: &[PathBuf]) -> Result<usize> {
-    let sk_hex = fs::read_to_string(key_path)?.trim().to_string();
-    let sk_raw = hex::decode(sk_hex)?;
-    let arr: [u8; 32] = sk_raw
+fn read_signing_key(path: &Path) -> Result<SigningKey> {
+    let raw = hex::decode(fs::read_to_string(path)?.trim())?;
+    let arr: [u8; 32] = raw
         .as_slice()
         .try_into()
         .map_err(|_| anyhow::anyhow!("signing key must be 32 bytes"))?;
-    let sk = SigningKey::from_bytes(&arr);
+    Ok(SigningKey::from_bytes(&arr))
+}
 
+fn write_signed(dir: &Path, file: &str, bytes: &[u8], key: &SigningKey) -> Result<()> {
+    fs::create_dir_all(dir)?;
+    atomic_write(
+        &dir.join(format!("{file}.sig")),
+        hex::encode(key.sign(bytes).to_bytes()).as_bytes(),
+    )?;
+    atomic_write(&dir.join(file), bytes)
+}
+
+pub fn repo_add(dir: &Path, key_path: &Path, packages: &[PathBuf]) -> Result<usize> {
+    let sk = read_signing_key(key_path)?;
     let mut entries = Vec::new();
     for p in packages {
         let meta: Meta = pkg::read_meta(p)?;
         let (hash, size) = sha256_file(p)?;
-        entries.push(RepoEntry {
+        let entry = RepoEntry {
             meta,
             file: p
                 .file_name()
@@ -280,7 +441,9 @@ pub fn repo_add(dir: &Path, key_path: &Path, packages: &[PathBuf]) -> Result<usi
             blake3: hash,
             repo: String::new(),
             trust: None,
-        });
+        };
+        validate_package_entry(&entry)?;
+        entries.push(entry);
     }
     entries.sort_by(|a, b| {
         a.meta
@@ -293,11 +456,65 @@ pub fn repo_add(dir: &Path, key_path: &Path, packages: &[PathBuf]) -> Result<usi
         packages: entries,
     };
     let bytes = serde_json::to_vec_pretty(&idx)?;
-    fs::create_dir_all(dir)?;
-    fs::write(dir.join("index.json"), &bytes)?;
-    let sig = sk.sign(&bytes);
-    fs::write(dir.join("index.json.sig"), hex::encode(sig.to_bytes()))?;
+    write_signed(dir, "index.json", &bytes, &sk)?;
     Ok(idx.packages.len())
+}
+
+pub fn recipe_add(dir: &Path, key_path: &Path, recipes: &[PathBuf]) -> Result<usize> {
+    let sk = read_signing_key(key_path)?;
+    let mut entries = Vec::new();
+    let mut sources = Vec::new();
+    let mut files = HashSet::new();
+    for path in recipes {
+        let recipe = crate::recipe::load(path)?;
+        let basename = path
+            .file_name()
+            .ok_or_else(|| anyhow::anyhow!("recipe path has no filename: {}", path.display()))?
+            .to_string_lossy()
+            .to_string();
+        let file = if basename == "recipe.toml" {
+            format!("{}-{}.toml", recipe.package.name, recipe.package.version)
+        } else {
+            basename
+        };
+        if !files.insert(file.clone()) {
+            anyhow::bail!("duplicate recipe filename: {file}");
+        }
+        let mut hasher = blake3::Hasher::new();
+        let size = std::io::copy(&mut fs::File::open(path)?, &mut hasher)?;
+        let entry = RecipeEntry {
+            name: recipe.package.name,
+            version: recipe.package.version,
+            desc: recipe.package.desc,
+            deps: recipe.package.deps,
+            file: file.clone(),
+            size,
+            blake3: hasher.finalize().to_hex().to_string(),
+            repo: String::new(),
+            trust: None,
+        };
+        validate_recipe_entry(&entry)?;
+        entries.push(entry);
+        sources.push((path.clone(), file));
+    }
+    fs::create_dir_all(dir)?;
+    for (path, file) in sources {
+        let target = dir.join(file);
+        if let Ok(target) = target.canonicalize() {
+            if path.canonicalize()? == target {
+                continue;
+            }
+        }
+        fs::copy(path, &target)?;
+    }
+    entries.sort_by(|a, b| a.name.cmp(&b.name).then_with(|| a.version.cmp(&b.version)));
+    let catalog = RecipeCatalog {
+        version: 1,
+        recipes: entries,
+    };
+    let bytes = serde_json::to_vec_pretty(&catalog)?;
+    write_signed(dir, "recipes.json", &bytes, &sk)?;
+    Ok(catalog.recipes.len())
 }
 
 #[allow(dead_code)]
@@ -310,17 +527,28 @@ pub fn verify_bytes(pk: &VerifyingKey, bytes: &[u8], sig: &[u8]) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::os::unix::fs::PermissionsExt;
 
     fn config(name: &str, trust: RepoTrust) -> RepoConfig {
         RepoConfig {
             name: name.into(),
             url: format!("file://{name}"),
             trust,
+            kind: RepoKind::Package,
             enabled: true,
             arch: "x86_64".into(),
             key: None,
             key_fingerprint: None,
         }
+    }
+
+    #[test]
+    fn generated_signing_key_is_private() {
+        let tmp = tempfile::tempdir().unwrap();
+        let path = tmp.path().join("key");
+        keygen(&path).unwrap();
+        let mode = fs::metadata(path).unwrap().permissions().mode() & 0o777;
+        assert_eq!(mode, 0o600);
     }
 
     #[test]
@@ -379,6 +607,49 @@ mod tests {
     }
 
     #[test]
+    fn x86_64_repository_does_not_expose_incompatible_packages() {
+        let tmp = tempfile::tempdir().unwrap();
+        let key = tmp.path().join("key");
+        let public = keygen(&key).unwrap();
+        let dir = tmp.path().join("repo");
+        fs::create_dir_all(&dir).unwrap();
+        let entry = |arch: &str| RepoEntry {
+            meta: Meta {
+                name: "foo".into(),
+                version: "1.0".into(),
+                arch: arch.into(),
+                ..Default::default()
+            },
+            file: format!("foo-{arch}.bulb"),
+            size: 0,
+            blake3: "00".repeat(32),
+            repo: String::new(),
+            trust: None,
+        };
+        let bytes = serde_json::to_vec(&RepoIndex {
+            version: 2,
+            packages: vec![entry("x86_64"), entry("aarch64")],
+        })
+        .unwrap();
+        let secret = hex::decode(fs::read_to_string(&key).unwrap().trim()).unwrap();
+        let signing_key = SigningKey::from_bytes(&secret.try_into().unwrap());
+        fs::write(dir.join("index.json"), &bytes).unwrap();
+        fs::write(
+            dir.join("index.json.sig"),
+            hex::encode(signing_key.sign(&bytes).to_bytes()),
+        )
+        .unwrap();
+        let mut c = config("core", RepoTrust::Official);
+        c.url = format!("file://{}", dir.display());
+        c.key = Some(public);
+        save_configs(tmp.path(), &[c]).unwrap();
+
+        let (_, entries) = all(tmp.path()).unwrap();
+        assert_eq!(entries.len(), 1);
+        assert_eq!(entries[0].meta.arch, "x86_64");
+    }
+
+    #[test]
     fn loaded_entries_get_repository_provenance() {
         let tmp = tempfile::tempdir().unwrap();
         let key_path = tmp.path().join("key");
@@ -389,11 +660,12 @@ mod tests {
             meta: Meta {
                 name: "foo".into(),
                 version: "1.0".into(),
+                arch: "x86_64".into(),
                 ..Default::default()
             },
             file: "foo.bulb".into(),
             size: 0,
-            blake3: String::new(),
+            blake3: "00".repeat(32),
             repo: String::new(),
             trust: None,
         };
@@ -417,6 +689,163 @@ mod tests {
         let (_, entries) = all(tmp.path()).unwrap();
         assert_eq!(entries[0].repo, "bur");
         assert_eq!(entries[0].trust, Some(RepoTrust::Community));
+    }
+
+    #[test]
+    fn repository_kind_defaults_to_package_and_roundtrips() {
+        let tmp = tempfile::tempdir().unwrap();
+        let mut recipe = config("recipes", RepoTrust::Official);
+        recipe.kind = RepoKind::Recipe;
+        save_configs(tmp.path(), &[recipe]).unwrap();
+        let loaded = repos(tmp.path()).unwrap();
+        assert_eq!(loaded[0].kind, RepoKind::Recipe);
+        let value = serde_json::to_value(configs(tmp.path()).unwrap()).unwrap();
+        assert_eq!(value[0]["kind"], "recipe");
+    }
+
+    #[test]
+    fn signed_recipe_catalog_rejects_tampering() {
+        let tmp = tempfile::tempdir().unwrap();
+        let key = tmp.path().join("key");
+        let public = keygen(&key).unwrap();
+        let dir = tmp.path().join("repo");
+        let recipe = tmp.path().join("hello.toml");
+        fs::write(&recipe, "[package]\nname = \"hello\"\nversion = \"1.0\"\n").unwrap();
+        recipe_add(&dir, &key, &[recipe]).unwrap();
+        let mut c = config("recipes", RepoTrust::Official);
+        c.kind = RepoKind::Recipe;
+        c.url = format!("file://{}", dir.display());
+        c.key = Some(public);
+        save_configs(tmp.path(), &[c]).unwrap();
+        let (_, entries) = recipes(tmp.path(), false).unwrap();
+        assert_eq!(entries[0].name, "hello");
+
+        let mut bytes = fs::read(dir.join("recipes.json")).unwrap();
+        bytes.push(b' ');
+        fs::write(dir.join("recipes.json"), bytes).unwrap();
+        let err = recipes(tmp.path(), false).unwrap_err();
+        assert!(err.to_string().contains("signature mismatch"));
+    }
+
+    #[test]
+    fn recipe_catalog_download_verifies_unique_source_files() {
+        let tmp = tempfile::tempdir().unwrap();
+        let key = tmp.path().join("key");
+        let public = keygen(&key).unwrap();
+        let repo_dir = tmp.path().join("repo");
+        let alpha_dir = tmp.path().join("alpha");
+        let beta_dir = tmp.path().join("beta");
+        fs::create_dir_all(&alpha_dir).unwrap();
+        fs::create_dir_all(&beta_dir).unwrap();
+        let alpha = alpha_dir.join("recipe.toml");
+        let beta = beta_dir.join("recipe.toml");
+        fs::write(&alpha, "[package]\nname = \"alpha\"\nversion = \"1.0\"\n").unwrap();
+        fs::write(&beta, "[package]\nname = \"beta\"\nversion = \"1.0\"\n").unwrap();
+
+        recipe_add(&repo_dir, &key, &[alpha.clone(), beta.clone()]).unwrap();
+        let mut c = config("recipes", RepoTrust::Official);
+        c.kind = RepoKind::Recipe;
+        c.url = format!("file://{}", repo_dir.display());
+        c.key = Some(public);
+        save_configs(tmp.path(), &[c]).unwrap();
+        let (repos, entries) = recipes(tmp.path(), false).unwrap();
+        assert_eq!(entries.len(), 2);
+        for (entry, source) in entries.iter().zip([&alpha, &beta]) {
+            assert_eq!(
+                entry.blake3,
+                blake3::hash(&fs::read(source).unwrap())
+                    .to_hex()
+                    .to_string()
+            );
+            let downloaded = download_recipe(tmp.path(), &repos, entry, false).unwrap();
+            assert_eq!(fs::read(downloaded).unwrap(), fs::read(source).unwrap());
+        }
+        assert_eq!(entries[0].file, "alpha-1.0.toml");
+        assert_eq!(entries[1].file, "beta-1.0.toml");
+    }
+
+    #[test]
+    fn recipe_add_rejects_duplicate_generated_filenames() {
+        let tmp = tempfile::tempdir().unwrap();
+        let key = tmp.path().join("key");
+        keygen(&key).unwrap();
+        let first = tmp.path().join("first/recipe.toml");
+        let second = tmp.path().join("second/recipe.toml");
+        fs::create_dir_all(first.parent().unwrap()).unwrap();
+        fs::create_dir_all(second.parent().unwrap()).unwrap();
+        fs::write(&first, "[package]\nname = \"first\"\nversion = \"1.0\"\n").unwrap();
+        fs::write(&second, "[package]\nname = \"first\"\nversion = \"1.0\"\n").unwrap();
+
+        let err = recipe_add(&tmp.path().join("repo"), &key, &[first, second]).unwrap_err();
+        assert!(err.to_string().contains("duplicate recipe filename"));
+        assert!(!tmp.path().join("repo/recipes.json").exists());
+    }
+
+    #[test]
+    fn cache_hit_does_not_bypass_repository_key_policy() {
+        let tmp = tempfile::tempdir().unwrap();
+        let bytes = b"package";
+        let hash = blake3::hash(bytes).to_hex().to_string();
+        let cache = tmp.path().join("var/cache/bulb");
+        fs::create_dir_all(&cache).unwrap();
+        fs::write(cache.join("foo.bulb"), bytes).unwrap();
+        let entry = RepoEntry {
+            meta: Meta {
+                name: "foo".into(),
+                version: "1".into(),
+                arch: "x86_64".into(),
+                ..Default::default()
+            },
+            file: "foo.bulb".into(),
+            size: bytes.len() as u64,
+            blake3: hash,
+            repo: "unsigned".into(),
+            trust: Some(RepoTrust::Official),
+        };
+        let repo = Repo {
+            name: "unsigned".into(),
+            url: "file:///missing".into(),
+            arch: "x86_64".into(),
+            pubkey: None,
+            trust: RepoTrust::Official,
+            kind: RepoKind::Package,
+            enabled: true,
+            key_fingerprint: None,
+        };
+        let err = download(tmp.path(), &[repo], &entry, false).unwrap_err();
+        assert!(err.to_string().contains("no trusted key"));
+    }
+
+    #[test]
+    fn package_download_uses_only_its_provenance_repository() {
+        let tmp = tempfile::tempdir().unwrap();
+        let bytes = b"package";
+        let entry = RepoEntry {
+            meta: Meta {
+                name: "foo".into(),
+                version: "1".into(),
+                arch: "x86_64".into(),
+                ..Default::default()
+            },
+            file: "foo.bulb".into(),
+            size: bytes.len() as u64,
+            blake3: blake3::hash(bytes).to_hex().to_string(),
+            repo: "trusted".into(),
+            trust: Some(RepoTrust::Official),
+        };
+        let other = Repo {
+            name: "other".into(),
+            url: tmp.path().display().to_string(),
+            arch: "x86_64".into(),
+            pubkey: None,
+            trust: RepoTrust::Community,
+            kind: RepoKind::Package,
+            enabled: true,
+            key_fingerprint: None,
+        };
+        fs::write(tmp.path().join("foo.bulb"), bytes).unwrap();
+        let err = download(tmp.path(), &[other], &entry, true).unwrap_err();
+        assert!(err.to_string().contains("no source repository"));
     }
 
     #[test]

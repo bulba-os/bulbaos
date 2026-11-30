@@ -1,0 +1,22 @@
+[package]
+name = "gzip"
+version = "1.13"
+release = 1
+arch = "x86_64"
+desc = "GNU compression and decompression utility"
+license = "GPL-3.0-or-later AND LGPL-2.1-or-later"
+deps = ["glibc"]
+provides = ["gzip"]
+conflicts = []
+
+[[source]]
+url = "https://ftp.gnu.org/gnu/gzip/gzip-1.13.tar.xz"
+blake3 = "50fd66ff867575b4c6cd75de83cf1049ac5ff5047f9c26c75478165db886137c"
+extract = true
+strip = 1
+
+[build]
+env = { CFLAGS = "-O2 -pipe" }
+build = ["./configure --prefix=\"$PREFIX\" --disable-nls", "make"]
+check = ["make check"]
+install = ["make DESTDIR=\"$DESTDIR\" install", "install -Dm644 COPYING \"$DESTDIR/usr/share/doc/gzip/COPYING\""]

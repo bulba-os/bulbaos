@@ -37,7 +37,7 @@ pub struct Meta {
     pub scripts: BTreeMap<String, String>,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize, Default)]
+#[derive(Debug, Clone, Serialize, Deserialize, Default, PartialEq, Eq)]
 pub struct Manifest {
     pub files: Vec<FileEntry>,
 }
@@ -52,6 +52,15 @@ pub enum RepoTrust {
 }
 
 impl RepoTrust {
+    pub fn rank(self) -> u8 {
+        match self {
+            Self::Official => 3,
+            Self::Verified => 2,
+            Self::Community => 1,
+            Self::Local => 0,
+        }
+    }
+
     pub fn as_str(self) -> &'static str {
         match self {
             Self::Official => "official",
@@ -60,6 +69,47 @@ impl RepoTrust {
             Self::Local => "local",
         }
     }
+}
+
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, Default, PartialEq, Eq)]
+#[serde(rename_all = "lowercase")]
+pub enum RepoKind {
+    #[default]
+    Package,
+    Recipe,
+}
+
+impl RepoKind {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Package => "package",
+            Self::Recipe => "recipe",
+        }
+    }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct RecipeEntry {
+    pub name: String,
+    pub version: String,
+    #[serde(default)]
+    pub desc: String,
+    #[serde(default)]
+    pub deps: Vec<String>,
+    pub file: String,
+    pub size: u64,
+    pub blake3: String,
+    #[serde(skip)]
+    pub repo: String,
+    #[serde(skip)]
+    pub trust: Option<RepoTrust>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct RecipeCatalog {
+    pub version: u32,
+    #[serde(default)]
+    pub recipes: Vec<RecipeEntry>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -117,6 +167,12 @@ impl State {
             }
         }
         out
+    }
+
+    pub fn owned_by_other(&self, name: &str, path: &str) -> bool {
+        self.packages.iter().any(|(owner, installed)| {
+            owner.as_str() != name && installed.files.iter().any(|file| file.path == path)
+        })
     }
 }
 

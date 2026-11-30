@@ -45,9 +45,9 @@ check = ["make check"]
 install = ["make DESTDIR=\"$DESTDIR\" install"]
 ```
 
-Phases run in this order: `prepare`, `build`, `check`, `install`. Each entry is
-one `sh -c` command. The build directory is the extracted first source, or an
-empty `src` when a recipe has no sources.
+Defined phases run in this order: `prepare`, `build`, `check`, `install`. The
+`check` phase is optional. Each entry is one `sh -c` command. The build directory
+is the extracted first source, or an empty `src` when a recipe has no sources.
 
 Provided environment:
 
@@ -66,11 +66,13 @@ bulb-dev build-all recipes --out repo/x86_64 --cache .cache --toolchain buildroo
 bulb-dev build recipes/hello/recipe.toml --out repo/x86_64 --cache .cache --no-sandbox
 ```
 
-Host builds need a C toolchain, `make`, `cmake`, `unzip`, `strip`, and `bwrap`.
+Host builds need a C toolchain, `make`, `cmake`, `unzip`, `bsdtar`, `strip`, and `bwrap`.
 
-Builds run under `bwrap` by default: read-only host root, no network, private `/tmp`,
-PID/IPC/UTS namespaces, and only the source and staging trees writable. `--no-sandbox`
-exists for bootstrap recipes that genuinely need host access.
+Builds run under `bwrap` by default: read-only binds for host toolchains and loader
+configuration, no network, private `/tmp` and PID/IPC/UTS namespaces. The source
+and staging trees are writable binds. `bulb-dev build --no-sandbox` exists for trusted
+bootstrap recipes that genuinely need host access. The runtime `bulb build` command
+does not expose that flag and rejects recipes with `sandbox = false`.
 
 Built packages are cached by the recipe BLAKE3 in `<cache>/packages/`; a second
 build is a copy. Every output also gets `<pkg>.lock.json` with the package hash,
@@ -108,20 +110,27 @@ recipe format does not hide those limitations.
 
 ## Included recipes
 
-`INDEX.toml` is the machine-readable catalog. It records each package name,
-version, description, SPDX license and channel. It is not a signed package
-repository index.
+`INDEX.toml` is the machine-readable catalog. The current tree contains 43
+recipes: 9 official and 34 community. It records each package name, version,
+description, SPDX license and channel. All recipes pin their sources and declare an
+SPDX license; 36 define a check phase. `INDEX.toml` is not a signed package or
+remote recipe repository index.
 
 | Package | Version | SPDX license |
 | --- | --- | --- |
 | bat | 0.27.0 | MIT OR Apache-2.0 |
 | bottom | 0.15.0 | MIT |
+| bzip2 | 1.0.8 | BSD-4-Clause |
+| curl | 8.23.0 | curl |
 | delta | 0.23.0 | MIT |
 | duf | 0.9.1 | MIT |
 | dust | 1.2.8 | Apache-2.0 |
+| ed | 1.22.6 | GPL-2.0-or-later |
 | fastfetch | 2.72.0 | MIT |
 | fd | 10.5.2 | MIT OR Apache-2.0 |
+| file | 5.45 | BSD-2-Clause |
 | fzf | 0.75.0 | MIT |
+| gzip | 1.13 | GPL-3.0-or-later AND LGPL-2.1-or-later |
 | hello | 1.0.0 | MIT |
 | htop | 3.5.3 | GPL-2.0-or-later |
 | hyperfine | 2.0.0 | MIT OR Apache-2.0 |
@@ -129,24 +138,33 @@ repository index.
 | just | 1.59.0 | CC0-1.0 |
 | lazygit | 0.66.3 | MIT |
 | less | 710 | GPL-3.0-or-later |
+| lsof | 4.99.5 | BSD-4-Clause |
 | lz4 | 1.11.1 | BSD-2-Clause |
 | micro | 2.0.15 | MIT |
 | nano | 9.3 | GPL-3.0-or-later |
+| ncdu | 1.22 | MIT |
+| p7zip | 17.06 | LGPL-2.1-or-later |
 | procs | 0.14.12 | MIT |
 | ripgrep | 16.0.0 | MIT OR Apache-2.0 |
 | rsync | 3.5.2 | GPL-3.0-or-later |
 | sd | 1.1.0 | MIT |
 | starship | 1.27.0 | ISC |
+| strace | 6.15 | LGPL-2.1-or-later |
 | tmux | 3.8 | ISC |
+| tree | 2.2.1 | GPL-2.0-or-later |
+| unzip | 6.0 | Info-ZIP |
 | wget | 1.25.0 | GPL-3.0-or-later |
+| which | 2.23 | GPL-3.0-or-later AND GPL-2.0-or-later AND LGPL-2.0-or-later |
+| xz | 5.8.1 | 0BSD AND GPL-2.0-or-later AND LGPL-2.1-or-later |
 | yazi | 26.9.1 | MIT |
 | zellij | 0.46.1 | ISC |
+| zip | 3.0 | Info-ZIP |
 | zoxide | 0.10.0 | MIT |
 | zstd | 1.6.0 | BSD-3-Clause |
 
 The official channel contains jq, ripgrep, fd, fzf, nano, htop, tmux, zoxide and
-bat. These are baseline-safe, simple and smoke-tested. Every other recipe is in
-the community channel.
+bat. These are baseline-safe, simple and smoke-tested. All nine define check
+commands. Every other recipe is in the community channel.
 
 Build every recipe, including dependency ordering and the sandbox, with:
 
@@ -168,6 +186,30 @@ test. They must not contain package scripts or repository-specific fields.
 
 Community recipes use the same format and safety rules, but have not met the
 official review bar. Optimized v2, v3 and v4 builds are never official.
+
+## Remote recipe repositories
+
+Package and recipe repositories are configured in `/etc/bulb/repos.json`. Add a
+remote recipe repository with its trust level and ed25519 public key:
+
+```sh
+bulb repo add bur https://example.org/recipes \
+  --kind recipe --trust community --key "<64-hex-public-key>"
+bulb recipe search jq
+bulb build jq --allow-community --out /tmp/recipe-out
+```
+
+`bulb repo add` records the key fingerprint. A recipe repository publishes
+`recipes.json` and `recipes.json.sig`; `bulb` verifies the catalog signature with
+the configured key. It rejects a recipe repository without a key unless
+`--insecure` is set. Each downloaded `recipe.toml` must match the size and BLAKE3
+hash in the signed catalog, and its package identity must match the catalog
+entry. Remote recipes may use only HTTP(S) sources, not local source paths.
+
+Community recipes require `--allow-community` or interactive confirmation.
+`bulb build` requires `--allow-local` for local recipe files. When
+`/etc/bulb/repos.json` is absent,
+`bulb` reads the legacy `/etc/bulb/repos.conf` as official package repositories.
 
 ## BUR and official portability
 
@@ -196,5 +238,6 @@ and fallback rules.
 
 Download the official upstream release, compute its BLAKE3 with
 `bulb-dev hash <file>`, and pin that value in `recipe.toml`. Build the recipe in
-the sandbox and run its check phase before adding it to `INDEX.toml`. Use the
-community channel until the official review requirements are met.
+the sandbox and run its check phase when one is defined. Official recipes must
+define a smoke check. Use the community channel until the official review
+requirements are met.

@@ -1,4 +1,6 @@
-.PHONY: all bulb base initramfs iso installer test test-uefi clean configure
+.PHONY: all bulb base de initramfs iso installer test test-uefi clean configure
+
+ROOT := $(CURDIR)
 
 all: bulb base iso
 
@@ -9,7 +11,7 @@ bulb:
 	chmod 755 build/bulb build/bulb-dev
 
 configure:
-	cp config/bulba_defconfig buildroot/configs/bulba_defconfig
+	cp "$(ROOT)/config/bulba_defconfig" "$(ROOT)/buildroot/configs/bulba_defconfig"
 	@for p in $(wildcard $(CURDIR)/patches/buildroot/*.patch); do \
 		if git -C buildroot apply --check "$$p" 2>/dev/null; then \
 			git -C buildroot apply "$$p"; \
@@ -18,19 +20,22 @@ configure:
 			exit 1; \
 		fi; \
 	done
-	$(MAKE) -C buildroot bulba_defconfig
+	$(MAKE) -C "$(ROOT)/buildroot" bulba_defconfig
 
-base: configure
-	$(MAKE) -C buildroot -j$$(nproc)
+de: configure
+	$(MAKE) -C "$(ROOT)/buildroot" -j"$$(nproc)" host-finalize
+	"$(ROOT)/scripts/build-de-target.sh"
+
+base: de
+	$(MAKE) -C "$(ROOT)/buildroot" -j"$$(nproc)"
 
 initramfs:
 	./scripts/mkinitramfs.sh
 
-iso: initramfs
-	./scripts/mkiso.sh
+iso: bulb base initramfs
+	"$(ROOT)/scripts/mkiso.sh"
 
-installer:
-	./scripts/build-installer.sh
+installer: de
 
 test: bulb
 	cd rust && cargo test --release
