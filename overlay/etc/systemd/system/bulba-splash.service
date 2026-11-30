@@ -1,0 +1,19 @@
+[Unit]
+Description=BulbaOS boot splash
+DefaultDependencies=no
+After=systemd-udev-trigger.service
+Before=graphical.target
+Conflicts=plymouth-start.service
+After=plymouth-start.service
+
+[Service]
+Type=simple
+ExecStart=/usr/bin/bulba-splash
+StandardInput=null
+StandardOutput=journal
+StandardError=journal
+# A splash must never delay or fail the boot.
+TimeoutStartSec=30
+
+[Install]
+WantedBy=sysinit.target

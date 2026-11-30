@@ -1,7 +1,7 @@
 [workspace]
 resolver = "2"
 members = [
-    "bulba-oobe-apply","bulba-comp", "bulba-shell", "bulba-settings", "bulba-palette", "bulba-installer", "bulba-oobe"]
+    "bulba-oobe-apply","bulba-comp", "bulba-shell", "bulba-settings", "bulba-palette", "bulba-installer", "bulba-oobe", "bulba-splash"]
 
 [workspace.package]
 version = "0.1.0"

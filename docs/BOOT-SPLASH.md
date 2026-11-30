@@ -44,3 +44,24 @@ The splash should therefore be ours, not Plymouth:
 - systemd unit ordered `After=systemd-udev-settle.service`, `Before=graphical.target`.
 
 Plymouth stays in the image as a fallback for hardware where it works.
+
+## bulba-splash implementation status
+
+`de/bulba-splash` exists: it opens `/dev/dri/card0`, picks the connected
+connector's preferred mode, creates a dumb buffer (XRGB8888, pitch 5120 =
+1280x4), decodes the embedded `assets/boot-splash.bmp` (unit test renders the
+frame to `/tmp/bulba-splash-frame.ppm` and matches the asset), draws the logo
+and an animated bar, and exits when a Wayland socket appears or after 20 s.
+
+Observed on QEMU virtio-gpu (OVMF, 1280x800):
+
+- `set_crtc` succeeds, pitch is correct, frames are written;
+- the captured display stays uniform black — the same symptom as Plymouth.
+
+So in this VM the scanout path does not present frames written through a dumb
+buffer, even though the compositor (GBM/EGL) does present. Next attempt should
+reuse the compositor's renderer: start `bulba-comp` early with a splash window
+and hand the session over when ready, instead of writing DRM directly.
+
+The framebuffer depth was `24` with 32 bpp; `add_framebuffer(&buf, 32, 32)`
+returns `EINVAL` on this driver.

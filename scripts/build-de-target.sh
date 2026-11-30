@@ -32,9 +32,9 @@ mkdir -p "$OUT/usr/bin"
 cd "$DE"
 "$CARGO" build --release --target x86_64-unknown-linux-gnu \
     -p bulba-shell -p bulba-settings -p bulba-palette -p bulba-comp -p bulba-installer \
-        -p bulba-oobe -p bulba-oobe-apply
+        -p bulba-oobe -p bulba-oobe-apply -p bulba-splash
 
-for bin in bulba-shell bulba-settings bulba-palette bulba-comp bulba-installer bulba-oobe bulba-oobe-apply; do
+for bin in bulba-shell bulba-settings bulba-palette bulba-comp bulba-installer bulba-oobe bulba-oobe-apply bulba-splash; do
     "$CROSS-strip" "target/x86_64-unknown-linux-gnu/release/$bin"
     install -m 0755 "target/x86_64-unknown-linux-gnu/release/$bin" "$OUT/usr/bin/$bin"
 done
