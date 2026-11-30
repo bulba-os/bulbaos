@@ -65,3 +65,17 @@ and hand the session over when ready, instead of writing DRM directly.
 
 The framebuffer depth was `24` with 32 bpp; `add_framebuffer(&buf, 32, 32)`
 returns `EINVAL` on this driver.
+
+## 2026-11-30 findings
+
+- The framebuffer is scanned (screen changes when the splash sets the CRTC), but
+  pixels written through the dumb-buffer mapping never appear, on both
+  `virtio-vga` and `std` VGA. Plymouth fails identically, so it is not our theme
+  or our blitting code: the decoded frame is verified by a unit test.
+- Keeping the framebuffer alive after exit (`mem::forget`) does not help.
+- `drmModeDirtyFB` on the whole frame does not help.
+- The live image therefore ships with the splash unit installed but not enabled,
+  so the boot shows the loader's logo band instead of a black takeover.
+
+Next: instrument the write path (kmsg dump of the first pixels read back from the
+mapping) to separate "memory not written" from "scanout not refreshed".

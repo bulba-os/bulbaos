@@ -7,7 +7,7 @@
 
 use anyhow::{bail, Context, Result};
 use drm::buffer::{Buffer, DrmFourcc};
-use drm::control::{connector, crtc, Device as ControlDevice, Mode};
+use drm::control::{connector, crtc, ClipRect, Device as ControlDevice, Mode};
 use std::fs::{File, OpenOptions};
 use std::io::Write;
 use std::os::unix::io::{AsFd, BorrowedFd};
@@ -268,6 +268,8 @@ fn run() -> Result<()> {
                     dst.copy_from_slice(&src.to_le_bytes());
                 }
             }
+            let clip = ClipRect::new(0, 0, width as u16, height as u16);
+            let _ = card.dirty_framebuffer(framebuffer, &[clip]);
             last_filled = filled;
         }
         if session_started() {
@@ -279,7 +281,13 @@ fn run() -> Result<()> {
     // Keep the last frame on screen: releasing the CRTC here would flash black
     // until the compositor sets its own mode. The frame buffer is dropped with
     // the process; the compositor replaces the mode on takeover.
-    let _ = (&crtc, &framebuffer);
+    // Deliberately keep the framebuffer alive: dropping it would destroy the
+    // DRM FB while the CRTC still scans it, and the screen would go black in
+    // the gap before the compositor sets its own mode.
+    std::mem::forget(mapping);
+    std::mem::forget(framebuffer);
+    std::mem::forget(buffer);
+    let _ = crtc;
     Ok(())
 }
 
