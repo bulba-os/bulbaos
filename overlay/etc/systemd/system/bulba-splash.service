@@ -1,6 +1,7 @@
 [Unit]
 Description=BulbaOS boot splash
 DefaultDependencies=no
+After=multi-user.target
 After=systemd-udev-trigger.service
 Before=graphical.target
 Conflicts=plymouth-start.service
@@ -16,4 +17,4 @@ StandardError=journal
 TimeoutStartSec=30
 
 [Install]
-WantedBy=sysinit.target
+WantedBy=multi-user.target

@@ -1,3 +1,12 @@
-# Gaming I/O: no scheduler overhead on NVMe, deadline on SATA.
-ACTION=="add|change", KERNEL=="nvme[0-9]*n[0-9]*", ATTR{queue/scheduler}="none"
-ACTION=="add|change", KERNEL=="sd[a-z]*", ATTR{queue/scheduler}="mq-deadline"
+# I/O schedulers (CachyOS defaults, plus virtio for VMs).
+# HDD: BFQ keeps interactive latency low on spinning disks.
+ACTION=="add|change", KERNEL=="sd[a-z]*", ATTR{queue/rotational}=="1", ATTR{queue/scheduler}="bfq"
+
+# SATA/MMC/eMMC SSD: mq-deadline.
+ACTION=="add|change", KERNEL=="sd[a-z]*|mmcblk[0-9]*", ATTR{queue/rotational}=="0", ATTR{queue/scheduler}="mq-deadline"
+
+# NVMe: kyber is a better fit than none for mixed game + I/O loads.
+ACTION=="add|change", KERNEL=="nvme[0-9]*", ATTR{queue/scheduler}="kyber"
+
+# Virtio disks (VMs): mq-deadline.
+ACTION=="add|change", KERNEL=="vd[a-z]*", ATTR{queue/scheduler}="mq-deadline"

@@ -1,11 +1,11 @@
 #!/bin/sh
-# zram swap set up at boot: half of RAM, zstd-compressed.
+# zram swap set up at boot: full RAM, zstd-compressed (CachyOS sizing).
 set -eu
 modprobe zram 2>/dev/null || exit 0
 [ -b /dev/zram0 ] || exit 0
 grep -q '^/dev/zram0' /proc/swaps && exit 0
 echo zstd > /sys/block/zram0/comp_algorithm
 mem_kb=$(awk '/^MemTotal:/{print $2}' /proc/meminfo)
-echo $((mem_kb * 1024 / 2)) > /sys/block/zram0/disksize
+echo $((mem_kb * 1024)) > /sys/block/zram0/disksize
 mkswap /dev/zram0 >/dev/null
 swapon -p 100 /dev/zram0
