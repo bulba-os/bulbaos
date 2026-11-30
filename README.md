@@ -8,6 +8,18 @@
 
 ## Что уже работает
 
+**Релиз [0.2.0](https://github.com/bulba-os/bulbaos/releases/tag/v0.2.0)** — ISO 1.6 GB, проверено в QEMU (BIOS и UEFI).
+
+| Проверка | Результат |
+|---|---|
+| Live ISO с обычного CD и с Ventoy | BIOS + UEFI — OK |
+| GTK-установщик | запускается, ставит систему |
+| Установленная система | грузится из своей NVRAM-записи `BulbaOS` |
+| systemd / сеть | 0 failed units, NetworkManager DHCP |
+| Своя графическая сессия | `bulba-comp` (DRM, seatd) + `bulba-shell` на Wayland |
+| Zen Browser | `1.24.3b` запускается в установленной системе |
+| Secure Boot | подписи systemd-boot, kernel, UKI и NVIDIA-модулей проверены |
+
 - **Live ISO**: загрузка BIOS и UEFI, GTK4-установщик, NetworkManager, DHCP, ping.
 - **Установка**: GPT, 512 MiB ESP, swap, btrfs `compress=zstd:15`, systemd-boot или rEFInd, EFI-stub kernel.
 - **Установленная система**: systemd, логин, сеть, seatd, Wayland-сессия.
