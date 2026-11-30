@@ -145,7 +145,12 @@ fn select_entry(
     if timeout {
         last_secs = Some(menu.remaining_secs(0));
     }
-    let _ = render_menu(entries, menu, last_secs, message);
+    // Stay silent by default: the logo splash is already on screen and the
+    // menu only appears once the user actually presses a key (or on errors).
+    let mut visible = message.is_some();
+    if visible {
+        let _ = render_menu(entries, menu, last_secs, message);
+    }
 
     let handle = match boot::get_handle_for_protocol::<Input>() {
         Ok(handle) => handle,
@@ -203,13 +208,16 @@ fn select_entry(
         }
         if redraw {
             last_secs = None;
+            visible = true;
             let _ = render_menu(entries, menu, last_secs, message);
         }
         if timeout {
             let secs = menu.remaining_secs(now_ms);
             if last_secs != Some(secs) {
                 last_secs = Some(secs);
-                let _ = render_menu(entries, menu, last_secs, message);
+                if visible {
+                    let _ = render_menu(entries, menu, last_secs, message);
+                }
             }
         }
         if let Some(index) = menu.tick(now_ms) {
@@ -358,7 +366,6 @@ fn render_menu(
 
 fn boot_entry(fs: &mut FileSystem, entry: &logic::BootEntry) -> uefi::Result {
     let kernel_path = path_from_name(&entry.name)?;
-    let _ = uefi::system::with_stdout(|output| writeln!(output, "Booting {kernel_path}"));
     validate_file(fs, &kernel_path)?;
 
     let initrd = match logic::initrd_name(&entry.name) {
