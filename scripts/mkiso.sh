@@ -79,7 +79,7 @@ serial --unit=0 --speed=115200
 terminal_input console serial
 terminal_output console serial
 menuentry "BulbaOS 0.2.0 (live)" {
-	linux /boot/vmlinuz-linux console=tty0 console=ttyS0,115200 quiet loglevel=0 splash vt.handoff=7 plymouth.ignore-serial-consoles systemd.show_status=0 vt.global_cursor_default=0 zswap.enabled=0 split_lock_detect=off nowatchdog amd_pstate=active
+	linux /boot/vmlinuz-linux console=tty0 console=ttyS0,115200 quiet loglevel=0 splash plymouth.ignore-serial-consoles systemd.show_status=0 vt.global_cursor_default=0 zswap.enabled=0 split_lock_detect=off nowatchdog amd_pstate=active
 	initrd /boot/initramfs-live.img
 }
 menuentry "BulbaOS 0.2.0 (safe graphics)" {

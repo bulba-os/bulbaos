@@ -1,7 +1,7 @@
 use alloc::vec::Vec;
 
 pub const HOLD_MS: u64 = 1_500;
-pub const MENU_TIMEOUT_MS: u64 = 5_000;
+pub const MENU_TIMEOUT_MS: u64 = 1_200;
 const MAX_REPEAT_GAP_MS: u64 = 750;
 
 #[derive(Default)]
