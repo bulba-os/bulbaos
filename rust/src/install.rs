@@ -88,6 +88,10 @@ impl<'a> Installer<'a> {
         policy: InstallPolicy,
     ) -> Result<Self> {
         let arch = crate::repo::target_arch(repos)?;
+        let recovered = crate::pkg::recover(root)?;
+        if recovered > 0 {
+            eprintln!("bulb: rolled back an interrupted transaction ({recovered} paths)");
+        }
         Ok(Self {
             root: root.to_path_buf(),
             state: db::load(root)?,

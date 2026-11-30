@@ -1,0 +1,64 @@
+diff --git a/buildroot/package/plymouth/Config.in b/buildroot/package/plymouth/Config.in
+new file mode 100644
+--- /dev/null
++++ b/buildroot/package/plymouth/Config.in
+@@ -0,0 +1,11 @@
++config BR2_PACKAGE_PLYMOUTH
++	bool "plymouth"
++	depends on BR2_PACKAGE_SYSTEMD
++	depends on BR2_PACKAGE_HAS_UDEV
++	select BR2_PACKAGE_LIBDRM
++	select BR2_PACKAGE_LIBPNG
++	help
++	  Graphical boot splash with a logo and a progress bar, integrated
++	  with systemd. Used by BulbaOS for the boot screen.
++
++	  https://www.freedesktop.org/wiki/Software/Plymouth/
+diff --git a/buildroot/package/plymouth/plymouth.mk b/buildroot/package/plymouth/plymouth.mk
+new file mode 100644
+--- /dev/null
++++ b/buildroot/package/plymouth/plymouth.mk
+@@ -0,0 +1,29 @@
++################################################################################
++#
++# plymouth
++#
++################################################################################
++
++PLYMOUTH_VERSION = 24.004.60
++PLYMOUTH_SITE = https://www.freedesktop.org/software/plymouth/releases
++PLYMOUTH_SOURCE = plymouth-$(PLYMOUTH_VERSION).tar.xz
++PLYMOUTH_LICENSE = GPL-2.0+
++PLYMOUTH_LICENSE_FILES = COPYING
++PLYMOUTH_DEPENDENCIES = host-pkgconf libdrm libpng systemd
++
++PLYMOUTH_CONF_OPTS = \
++	-Dudev=enabled \
++	-Ddrm=true \
++	-Dsystemd-integration=true \
++	-Dupstart-monitoring=false \
++	-Dgtk=disabled \
++	-Dpango=disabled \
++	-Dfreetype=disabled \
++	-Dtracing=false \
++	-Ddocs=false \
++	-Dlogo=/usr/share/plymouth/bulba-logo.png \
++	-Dbackground-color=0x000000 \
++	-Dboot-tty=/dev/tty7 \
++	-Dshutdown-tty=/dev/tty63
++
++$(eval $(meson-package))
+diff --git a/buildroot/package/plymouth/plymouth.hash b/buildroot/package/plymouth/plymouth.hash
+new file mode 100644
+--- /dev/null
++++ b/buildroot/package/plymouth/plymouth.hash
+@@ -0,0 +1,1 @@
++sha256  f3f7841358c98f5e7b06a9eedbdd5e6882fd9f38bbd14a767fb083e3b55b1c34  plymouth-24.004.60.tar.xz
+diff --git a/package/Config.in b/package/Config.in
+--- a/package/Config.in
++++ b/package/Config.in
+@@ -1812,3 +1812,4 @@
+ 	source "package/pangomm2_46/Config.in"
+ 	source "package/pixman/Config.in"
+ 	source "package/plymouth/Config.in"
++	source "package/plymouth/Config.in"

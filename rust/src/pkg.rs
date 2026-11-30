@@ -232,6 +232,7 @@ struct Backup {
 
 pub struct Transaction {
     root: PathBuf,
+    journal: PathBuf,
     backups: Vec<Backup>,
     created_paths: Vec<PathBuf>,
     created_dirs: Vec<PathBuf>,
@@ -243,15 +244,77 @@ pub struct Transaction {
 impl Transaction {
     pub fn new(root: &Path) -> Result<Self> {
         fs::create_dir_all(root)?;
-        Ok(Self {
-            root: fs::canonicalize(root)?,
+        let root = fs::canonicalize(root)?;
+        let journal = root.join("var/lib/bulb/tx/journal.json");
+        if let Some(dir) = journal.parent() {
+            fs::create_dir_all(dir)?;
+        }
+        let mut tx = Self {
+            root,
+            journal,
             backups: Vec::new(),
             created_paths: Vec::new(),
             created_dirs: Vec::new(),
             saved_dir_modes: HashMap::new(),
             checked_dirs: HashSet::new(),
             active: true,
-        })
+        };
+        tx.persist()?;
+        Ok(tx)
+    }
+
+    /// Persist the transaction state so a crash or power loss can be recovered
+    /// on the next bulb run instead of leaving a half-installed root.
+    fn persist(&self) -> Result<()> {
+        #[derive(serde::Serialize)]
+        struct J<'a> {
+            created: Vec<&'a str>,
+            created_dirs: Vec<&'a str>,
+            backups: Vec<JB<'a>>,
+        }
+        #[derive(serde::Serialize)]
+        struct JB<'a> {
+            dst: &'a str,
+            backup: String,
+        }
+        let created: Vec<&str> = self
+            .created_paths
+            .iter()
+            .filter_map(|p| p.strip_prefix(&self.root).ok())
+            .filter_map(|p| p.to_str())
+            .collect();
+        let created_dirs: Vec<&str> = self
+            .created_dirs
+            .iter()
+            .filter_map(|p| p.strip_prefix(&self.root).ok())
+            .filter_map(|p| p.to_str())
+            .collect();
+        let backups: Vec<JB> = self
+            .backups
+            .iter()
+            .filter_map(|b| {
+                let dst = b.dst.strip_prefix(&self.root).ok()?.to_str()?;
+                let dir = b.dir.as_ref()?;
+                Some(JB {
+                    dst,
+                    backup: dir.path().join("path").to_string_lossy().into_owned(),
+                })
+            })
+            .collect();
+        let data = serde_json::to_vec(&J {
+            created,
+            created_dirs,
+            backups,
+        })?;
+        let tmp = self.journal.with_extension("json.tmp");
+        fs::write(&tmp, data)?;
+        fs::rename(&tmp, &self.journal)?;
+        Ok(())
+    }
+
+    fn clear_journal(&self) {
+        let _ = fs::remove_file(&self.journal);
+        let _ = fs::remove_file(self.journal.with_extension("json.tmp"));
     }
 
     fn ensure_parent(&mut self, dst: &Path) -> Result<()> {
@@ -288,6 +351,14 @@ impl Transaction {
     fn prepare_inner(&mut self, rel: &str, kind: &str, remove: bool) -> Result<PathBuf> {
         let dst = self.root.join(crate::util::safe_rel(rel)?);
         self.ensure_parent(&dst)?;
+        let result = self.prepare_inner_step(dst, kind, remove);
+        if result.is_ok() {
+            self.persist()?;
+        }
+        result
+    }
+
+    fn prepare_inner_step(&mut self, dst: PathBuf, kind: &str, remove: bool) -> Result<PathBuf> {
         let exists = match fs::symlink_metadata(&dst) {
             Ok(md) => {
                 if md.is_dir() {
@@ -327,7 +398,7 @@ impl Transaction {
         Ok(dst)
     }
 
-    fn remove_path(path: &Path) -> Result<()> {
+    pub(crate) fn remove_path(path: &Path) -> Result<()> {
         match fs::symlink_metadata(path) {
             Ok(md) if md.is_dir() => fs::remove_dir_all(path).map_err(Into::into),
             Ok(_) => fs::remove_file(path).map_err(Into::into),
@@ -376,6 +447,7 @@ impl Transaction {
         self.saved_dir_modes.clear();
         self.checked_dirs.clear();
         self.active = false;
+        self.clear_journal();
         match first_error {
             Some(e) => Err(e),
             None => Ok(()),
@@ -389,6 +461,7 @@ impl Transaction {
         self.created_dirs.clear();
         self.saved_dir_modes.clear();
         self.checked_dirs.clear();
+        self.clear_journal();
     }
 }
 
@@ -396,6 +469,60 @@ impl Drop for Transaction {
     fn drop(&mut self) {
         let _ = self.rollback();
     }
+}
+
+/// Roll back a transaction left behind by a crash or power loss.
+/// Called before any new transaction so a half-installed root self-heals.
+pub fn recover(root: &Path) -> Result<usize> {
+    #[derive(serde::Deserialize, Default)]
+    struct J {
+        #[serde(default)]
+        created: Vec<String>,
+        #[serde(default)]
+        created_dirs: Vec<String>,
+        #[serde(default)]
+        backups: Vec<JB>,
+    }
+    #[derive(serde::Deserialize)]
+    struct JB {
+        dst: String,
+        backup: String,
+    }
+
+    let journal = fs::canonicalize(root)
+        .unwrap_or_else(|_| root.to_path_buf())
+        .join("var/lib/bulb/tx/journal.json");
+    let data = match fs::read(&journal) {
+        Ok(data) => data,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(0),
+        Err(error) => return Err(error.into()),
+    };
+    let journal_state: J = serde_json::from_slice(&data).unwrap_or_default();
+
+    let mut recovered = 0usize;
+    for rel in journal_state.created.iter().rev() {
+        Transaction::remove_path(&root.join(rel))?;
+        recovered += 1;
+    }
+    for backup in journal_state.backups.iter().rev() {
+        let dst = root.join(&backup.dst);
+        let saved = PathBuf::from(&backup.backup);
+        if !saved.exists() {
+            continue;
+        }
+        Transaction::remove_path(&dst)?;
+        if let Some(parent) = dst.parent() {
+            fs::create_dir_all(parent)?;
+        }
+        fs::rename(&saved, &dst)?;
+        recovered += 1;
+    }
+    for rel in journal_state.created_dirs.iter().rev() {
+        let _ = fs::remove_dir(root.join(rel));
+    }
+    let _ = fs::remove_file(&journal);
+    let _ = fs::remove_file(journal.with_extension("json.tmp"));
+    Ok(recovered)
 }
 
 /// Stream a package into root and roll back every changed path on failure.
@@ -543,6 +670,33 @@ pub fn extract_package_with_transaction(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn interrupted_transaction_is_recovered() {
+        let root = tempfile::tempdir().unwrap();
+        let target = root.path().join("usr/bin/tool");
+        fs::create_dir_all(target.parent().unwrap()).unwrap();
+        fs::write(&target, b"old").unwrap();
+
+        {
+            let mut tx = Transaction::new(root.path()).unwrap();
+            let dst = tx.prepare("usr/bin/tool", "file").unwrap();
+            fs::write(&dst, b"new").unwrap();
+            tx.prepare("usr/bin/extra", "file").unwrap();
+            fs::write(root.path().join("usr/bin/extra"), b"extra").unwrap();
+            // Simulate power loss: skip Drop/rollback.
+            std::mem::forget(tx);
+        }
+
+        assert_eq!(fs::read(&target).unwrap(), b"new");
+        assert!(root.path().join("var/lib/bulb/tx/journal.json").exists());
+
+        let recovered = recover(root.path()).unwrap();
+        assert!(recovered >= 2, "recovered {recovered}");
+        assert_eq!(fs::read(&target).unwrap(), b"old");
+        assert!(!root.path().join("usr/bin/extra").exists());
+        assert!(!root.path().join("var/lib/bulb/tx/journal.json").exists());
+    }
 
     fn meta(name: &str) -> Meta {
         Meta {

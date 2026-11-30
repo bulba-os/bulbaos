@@ -9,7 +9,14 @@ mount -t devtmpfs devtmpfs /dev 2>/dev/null || mount -t tmpfs tmpfs /dev
 mkdir -p /run /tmp /media /sysroot /bulba
 mount -t tmpfs tmpfs /run
 
-msg() { echo "[bulba-init] $*"; }
+msg() {
+	# Keep the display clean; only the explicit console boot prints progress.
+	if grep -q 'bulba.console=1' /proc/cmdline 2>/dev/null; then
+		echo "[bulba-init] $*"
+	else
+		echo "bulba-init: $*" > /dev/kmsg 2>/dev/null || true
+	fi
+}
 
 find_medium() {
 	for d in /dev/sr* /dev/sd* /dev/vd* /dev/nvme*; do
