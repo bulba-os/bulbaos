@@ -76,7 +76,7 @@ if [ -d "$TARGET/usr/lib" ]; then
 	fi
 fi
 
-for bin in bulba-shell bulba-settings bulba-palette bulba-comp bulba-installer bulba-oobe bulba-oobe-apply bulba-splash; do
+for bin in bulba-shell bulba-settings bulba-palette bulba-comp bulba-installer bulba-oobe bulba-oobe-apply bulba-center bulba-splash; do
 	[ -x "$DE_BIN/$bin" ] || { echo "Missing DE binary: $DE_BIN/$bin (run make de)" >&2; exit 1; }
 	install -Dm755 "$DE_BIN/$bin" "$TARGET/usr/bin/$bin"
 done

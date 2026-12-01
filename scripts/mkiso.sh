@@ -36,9 +36,11 @@ rm -f "$TARGET/etc/systemd/system/bulba-oobe.service"
 if [ -f "$TARGET/etc/sudoers.d/50-bulba-oobe" ]; then
 	chmod 440 "$TARGET/etc/sudoers.d/50-bulba-oobe"
 fi
-if [ -x "$ROOT/de/target/usr/bin/bulba-installer" ]; then
-	install -Dm755 "$ROOT/de/target/usr/bin/bulba-installer" "$TARGET/usr/bin/bulba-installer"
-elif [ -x "$ROOT/build/bulba-installer" ]; then
+for bin in bulba-comp bulba-shell bulba-settings bulba-palette bulba-installer \
+	bulba-oobe bulba-oobe-apply bulba-center bulba-splash; do
+	[ -x "$ROOT/de/target/usr/bin/$bin" ] && install -Dm755 "$ROOT/de/target/usr/bin/$bin" "$TARGET/usr/bin/$bin"
+done
+if [ ! -x "$TARGET/usr/bin/bulba-installer" ] && [ -x "$ROOT/build/bulba-installer" ]; then
 	install -Dm755 "$ROOT/build/bulba-installer" "$TARGET/usr/bin/bulba-installer"
 fi
 if [ -x "$ROOT/build/scx_lavd" ]; then

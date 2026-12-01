@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=Bulba Center
+Comment=Updates and applications
+Exec=bulba-center
+Icon=system-software-install
+Terminal=false
+Categories=System;PackageManager;
+Keywords=update;store;install;package;
