@@ -17,7 +17,7 @@ if [ ! -f "$BULBA_BOOT" ]; then
 	(cd "$ROOT/boot/bulba-boot" && cargo build --release --target x86_64-unknown-uefi --features bin)
 fi
 
-CMDLINE="root=LABEL=BULBAOS ro quiet loglevel=0 splash plymouth.ignore-serial-consoles systemd.show_status=0 vt.global_cursor_default=0 fbcon=logo-pos:center zswap.enabled=0 split_lock_detect=off nowatchdog amd_pstate=active console=tty0 console=ttyS0,115200"
+CMDLINE="root=LABEL=BULBAOS ro quiet loglevel=0 splash plymouth.ignore-serial-consoles systemd.show_status=0 vt.global_cursor_default=0 fbcon=logo-pos:center fbcon=nodefer zswap.enabled=0 split_lock_detect=off nowatchdog amd_pstate=active console=tty0 console=ttyS0,115200"
 
 echo "building live UKI"
 mkdir -p "$(dirname "$UKI")"

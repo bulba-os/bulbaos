@@ -11,6 +11,7 @@ Environment=HOME=/home/bulba
 Environment=USER=bulba
 Environment=LOGNAME=bulba
 Environment=XDG_SESSION_TYPE=wayland
+Environment=XDG_VTNR=1
 Environment=XDG_RUNTIME_DIR=/run/bulba-session
 Environment=GSK_RENDERER=gl
 RuntimeDirectory=bulba-session

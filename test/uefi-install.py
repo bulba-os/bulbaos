@@ -148,10 +148,12 @@ def main():
         run_command(
             sock,
             """mkdir -p /mnt/check /mnt/esp &&
-            mount -o ro /dev/vda3 /mnt/check && mount -o ro /dev/vda1 /mnt/esp &&
+            mount -o ro,subvol=@root /dev/vda3 /mnt/check && mount -o ro,subvol=@home /dev/vda3 /mnt/check/home && mount -o ro /dev/vda1 /mnt/esp &&
             test "$(cat /etc/machine-id)" != "$(cat /mnt/check/etc/machine-id)" &&
             test "$(stat -c %%a /mnt/check/home/bulba)" = 700 &&
             test -f /mnt/check/etc/bulba/oobe-done &&
+            grep -q "subvol=@root" /mnt/check/etc/fstab &&
+            grep -q "subvol=@home" /mnt/check/etc/fstab &&
             test ! -e /mnt/check/etc/bulba/live &&
             test ! -e /mnt/check/usr/bin/cage &&
             test ! -e /mnt/check/usr/bin/bulba-installer &&
@@ -162,7 +164,7 @@ def main():
                 refind) test -f /mnt/esp/EFI/refind/refind.conf && test -f /mnt/esp/EFI/refind/refind_x64.efi ;;
             esac &&
             test "$(stat -c %%a /mnt/check/usr/bin/sudo)" = 4755 &&
-            umount /mnt/esp && umount /mnt/check""" % args.bootloader,
+            umount /mnt/esp && umount /mnt/check/home && umount /mnt/check""" % args.bootloader,
             120,
         )
         stop_vm(proc, sock, log)

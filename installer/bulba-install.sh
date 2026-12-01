@@ -96,7 +96,7 @@ if lsblk -nlo MOUNTPOINT "$DISK" 2>/dev/null | grep -q '[^[:space:]]'; then
 	fail "$DISK has mounted partitions"
 fi
 
-for cmd in wipefs sfdisk partx udevadm mkfs.fat mkswap mkfs.btrfs mount umount unsquashfs cp awk nproc sync chroot env install id systemd-machine-id-setup blkid readlink grep sleep mkdir rmdir efibootmgr; do
+for cmd in wipefs sfdisk partx udevadm mkfs.fat mkswap mkfs.btrfs btrfs mount umount unsquashfs cp awk nproc sync chroot env install id systemd-machine-id-setup blkid readlink grep sleep mkdir rmdir efibootmgr; do
 	command -v "$cmd" >/dev/null 2>&1 || fail "required installer tool is missing: $cmd"
 done
 [ -s /bulba/bootmnt/bulba/rootfs.squashfs ] || fail "live rootfs image is missing"
@@ -147,9 +147,17 @@ mkfs.fat -F32 -n BULBAOS-ESP "$P1" >/dev/null
 mkswap -L BULBAOS-SWAP "$P2" >/dev/null
 mkfs.btrfs -f -L BULBAOS-ROOT "$P3" >/dev/null
 
+log "creating btrfs subvolumes (@root, @home, @var, @snapshots)"
 mkdir -p "$TARGET"
-mount -o compress=zstd:15,ssd,discard=async "$P3" "$TARGET"
+mount "$P3" "$TARGET"
+btrfs subvolume create "$TARGET/@root" "$TARGET/@home" "$TARGET/@var" "$TARGET/@snapshots" >/dev/null
+umount "$TARGET"
+BTRFS_OPTS="noatime,compress=zstd:15,ssd,discard=async,space_cache=v2,commit=120"
+mount -o "subvol=@root,$BTRFS_OPTS" "$P3" "$TARGET"
 MOUNTED_ROOT=1
+mkdir -p "$TARGET/home" "$TARGET/var" "$TARGET/.snapshots"
+mount -o "subvol=@home,$BTRFS_OPTS" "$P3" "$TARGET/home"
+mount -o "subvol=@var,$BTRFS_OPTS" "$P3" "$TARGET/var"
 
 log "extracting BulbaOS to $TARGET"
 if ! { command -v unsquashfs >/dev/null 2>&1 && [ -f /bulba/bootmnt/bulba/rootfs.squashfs ] && unsquashfs -f -d "$TARGET" -p "$(nproc)" /bulba/bootmnt/bulba/rootfs.squashfs >/dev/null; }; then
@@ -168,7 +176,9 @@ ZONEINFO=$(readlink -f "$TARGET/usr/share/zoneinfo/$SYS_TZ")
 [[ "$ZONEINFO" == "$ZONEINFO_ROOT/"* && -f "$ZONEINFO" ]] || fail "unknown timezone: $SYS_TZ"
 cat > "$TARGET/etc/fstab" <<EOF
 # BulbaOS
-PARTUUID=$ROOT_UUID / btrfs rw,noatime,compress=zstd:15,ssd,discard=async,space_cache=v2,commit=120 0 0
+PARTUUID=$ROOT_UUID / btrfs rw,subvol=@root,$BTRFS_OPTS 0 0
+PARTUUID=$ROOT_UUID /home btrfs rw,subvol=@home,$BTRFS_OPTS 0 0
+PARTUUID=$ROOT_UUID /var btrfs rw,subvol=@var,$BTRFS_OPTS 0 0
 PARTUUID=$ESP_UUID /boot/efi vfat umask=0077 0 2
 PARTUUID=$SWAP_UUID none swap sw 0 0
 EOF
@@ -200,7 +210,7 @@ if [ -d "$TARGET/usr/share/bulba/secureboot" ]; then
 	cp -a "$TARGET/usr/share/bulba/secureboot/." "$BOOT/EFI/bulba/secureboot/" 2>/dev/null || true
 fi
 install -Dm644 "$KERNEL" "$BOOT/EFI/bulba/vmlinuz-linux"
-BOOT_OPTIONS="root=PARTUUID=$ROOT_UUID rw quiet loglevel=0 splash plymouth.ignore-serial-consoles systemd.show_status=0 vt.global_cursor_default=0 fbcon=logo-pos:center nvidia-drm.modeset=1 console=tty0 console=ttyS0,115200 zswap.enabled=0 split_lock_detect=off nowatchdog amd_pstate=active mem_sleep_default=deep resume=PARTUUID=$SWAP_UUID"
+BOOT_OPTIONS="root=PARTUUID=$ROOT_UUID rootflags=subvol=@root rw quiet loglevel=0 splash plymouth.ignore-serial-consoles systemd.show_status=0 vt.global_cursor_default=0 fbcon=logo-pos:center fbcon=nodefer nvidia-drm.modeset=1 console=tty0 console=ttyS0,115200 zswap.enabled=0 split_lock_detect=off nowatchdog amd_pstate=active mem_sleep_default=deep resume=PARTUUID=$SWAP_UUID"
 install -Dm644 "$INITRAMFS" "$BOOT/EFI/bulba/initramfs-linux.img"
 
 case "$BOOTLOADER" in
@@ -326,8 +336,8 @@ rm -f "$TARGET/etc/systemd/system/serial-getty@.service.d/autologin.conf"
 rm -f "$TARGET/etc/systemd/system/getty@.service.d/autologin.conf"
 rm -f "$TARGET/etc/profile.d/99-bulba-live.sh"
 rm -f "$TARGET/etc/systemd/system/multi-user.target.wants/bulba-onboarding.service"
-# No login prompt on tty1: the graphical session owns it. Keep a rescue getty on tty2.
-rm -f "$TARGET/etc/systemd/system/getty.target.wants/getty@tty1.service"
+# tty1 getty stays: the session takes DRM master on the VT it provides. A rescue
+# console is available on tty2 and on the serial port.
 mkdir -p "$TARGET/etc/systemd/system/getty.target.wants"
 ln -sf /usr/lib/systemd/system/getty@.service "$TARGET/etc/systemd/system/getty.target.wants/getty@tty2.service"
 rm -f "$TARGET/etc/systemd/system/graphical.target.wants/bulba-oobe.service"
@@ -354,7 +364,7 @@ for d in run sys proc dev; do umount -R "$TARGET/$d" 2>/dev/null || true; done
 sync
 umount "$TARGET/boot/efi" || fail "failed to unmount the installed ESP"
 MOUNTED_ESP=0
-umount "$TARGET" || fail "failed to unmount the installed root"
+umount -R "$TARGET" || fail "failed to unmount the installed root"
 MOUNTED_ROOT=0
 
 efibootmgr -c -d "$DISK" -p 1 -L "BulbaOS" -l '\EFI\BOOT\BOOTX64.EFI'
