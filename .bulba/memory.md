@@ -37,3 +37,8 @@
 - `gh release upload --clobber` removes an asset before writing the new one, so a failed
   upload leaves the release with no ISO. Always verify assets afterwards.
 - Buildroot 2026.08 keeps the kernel package at the top-level `linux/`, not `package/linux`.
+
+## 2026-12-01 Stack plan and targets
+- Full survey: `docs/MODERN-STACK.md` (P0..P3, live vs installed, boot budget, sleep, UX rules).
+- Accepted: EROFS base/live, overlay root + data disk, image-copy install. Rejected: BORE, bootc/OCI.
+- Targets: live boot <=5 s, installed <=3 s; sleep <0.5%/h S3; no boot text; install <=6 actions.
