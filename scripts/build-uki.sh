@@ -54,7 +54,7 @@ RELEASE_FILE="$(dirname "$IMAGES")/build/linux-custom/include/config/kernel.rele
 
 uname_release=$(cat "$RELEASE_FILE")
 [ -n "$uname_release" ] || die "kernel release is empty: $RELEASE_FILE"
-cmdline='root=LABEL=BULBAOS-ROOT rw quiet loglevel=3 console=tty0 console=ttyS0,115200 rootflags=compress=zstd:15,ssd,discard=async zswap.enabled=0 nvidia-drm.modeset=1 split_lock_detect=off nowatchdog amd_pstate=active mem_sleep_default=deep resume=LABEL=BULBAOS-SWAP'
+cmdline='root=LABEL=BULBAOS-ROOT rw quiet loglevel=3 console=tty0 console=ttyS0,115200 fbcon=logo-pos:center rootflags=compress=zstd:15,ssd,discard=async zswap.enabled=0 nvidia-drm.modeset=1 split_lock_detect=off nowatchdog amd_pstate=active mem_sleep_default=deep resume=LABEL=BULBAOS-SWAP'
 out="$TARGET/usr/share/bulba/bulba.efi"
 mkdir -p "$(dirname "$out")"
 TMP_DIR=$(mktemp -d "$(dirname "$out")/.bulba-uki.XXXXXX")

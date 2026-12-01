@@ -200,7 +200,7 @@ if [ -d "$TARGET/usr/share/bulba/secureboot" ]; then
 	cp -a "$TARGET/usr/share/bulba/secureboot/." "$BOOT/EFI/bulba/secureboot/" 2>/dev/null || true
 fi
 install -Dm644 "$KERNEL" "$BOOT/EFI/bulba/vmlinuz-linux"
-BOOT_OPTIONS="root=PARTUUID=$ROOT_UUID rw quiet loglevel=0 splash plymouth.ignore-serial-consoles systemd.show_status=0 vt.global_cursor_default=0 nvidia-drm.modeset=1 console=tty0 console=ttyS0,115200 zswap.enabled=0 split_lock_detect=off nowatchdog amd_pstate=active mem_sleep_default=deep resume=PARTUUID=$SWAP_UUID"
+BOOT_OPTIONS="root=PARTUUID=$ROOT_UUID rw quiet loglevel=0 splash plymouth.ignore-serial-consoles systemd.show_status=0 vt.global_cursor_default=0 fbcon=logo-pos:center nvidia-drm.modeset=1 console=tty0 console=ttyS0,115200 zswap.enabled=0 split_lock_detect=off nowatchdog amd_pstate=active mem_sleep_default=deep resume=PARTUUID=$SWAP_UUID"
 install -Dm644 "$INITRAMFS" "$BOOT/EFI/bulba/initramfs-linux.img"
 
 case "$BOOTLOADER" in

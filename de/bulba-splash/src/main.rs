@@ -270,6 +270,25 @@ fn run() -> Result<()> {
             }
             let clip = ClipRect::new(0, 0, width as u16, height as u16);
             let _ = card.dirty_framebuffer(framebuffer, &[clip]);
+            if last_filled == usize::MAX {
+                // Debug: read the mapped buffer back to tell "memory not written"
+                // apart from "scanout not refreshed".
+                let probe = mapping.as_ref();
+                let nz = probe.iter().filter(|b| **b != 0).count();
+                let mid = probe.len() / 2;
+                let px = probe.get(mid..mid + 4).unwrap_or(&[0, 0, 0, 0]);
+                let _ = std::fs::write(
+                    "/dev/kmsg",
+                    format!(
+                        "bulba-splash: mode={width}x{height} pitch={pitch} mapped={} nz={nz} mid={:02x}{:02x}{:02x}{:02x}\n",
+                        probe.len(),
+                        px[0],
+                        px[1],
+                        px[2],
+                        px[3]
+                    ),
+                );
+            }
             last_filled = filled;
         }
         if session_started() {
