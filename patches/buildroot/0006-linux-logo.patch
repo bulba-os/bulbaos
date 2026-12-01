@@ -1,0 +1,17 @@
+diff --git a/linux/linux.mk b/linux/linux.mk
+index 0b479c4..5161d77 100644
+--- a/linux/linux.mk
++++ b/linux/linux.mk
+@@ -735,3 +735,12 @@ linux-rebuild-with-initramfs:
+ 	$(call LINUX_INSTALL_IMAGE,$(BINARIES_DIR))
+ 	# If there is a .ub file copy it to the final destination
+ 	test ! -f $(LINUX_IMAGE_PATH).ub || cp $(LINUX_IMAGE_PATH).ub $(BINARIES_DIR)
++
++# BulbaOS boot logo: replace the stock Tux with our own 224-colour PPM.
++ifneq ($(wildcard $(TOPDIR)/../assets/boot-logo.ppm),)
++define LINUX_INSTALL_BULBA_LOGO
++	$(Q)cp -f $(TOPDIR)/../assets/boot-logo.ppm \
++		$(LINUX_DIR)/drivers/video/logo/logo_linux_clut224.ppm
++endef
++LINUX_POST_PATCH_HOOKS += LINUX_INSTALL_BULBA_LOGO
++endif
