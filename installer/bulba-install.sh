@@ -243,6 +243,9 @@ refind)
 		printf '    initrd /EFI/bulba/initramfs-linux.img\n'
 		printf '    options %s\n}\n' "$BOOT_OPTIONS"
 	} > "$BOOT/EFI/refind/refind.conf"
+	# rEFInd resolves refind.conf next to its own binary; the fallback copy in
+	# EFI/BOOT needs one too, otherwise it starts text-only with no menu entry.
+	cp "$BOOT/EFI/refind/refind.conf" "$BOOT/EFI/BOOT/refind.conf"
 	;;
 esac
 
@@ -367,7 +370,11 @@ MOUNTED_ESP=0
 umount -R "$TARGET" || fail "failed to unmount the installed root"
 MOUNTED_ROOT=0
 
-efibootmgr -c -d "$DISK" -p 1 -L "BulbaOS" -l '\EFI\BOOT\BOOTX64.EFI'
+if [ "$BOOTLOADER" = refind ]; then
+	efibootmgr -c -d "$DISK" -p 1 -L "BulbaOS" -l '\EFI\refind\refind_x64.efi'
+else
+	efibootmgr -c -d "$DISK" -p 1 -L "BulbaOS" -l '\EFI\BOOT\BOOTX64.EFI'
+fi
 efibootmgr -v | grep -q 'BulbaOS' || fail "UEFI boot entry was not created"
 
 log "INSTALL_DONE disk=$DISK root=PARTUUID=$ROOT_UUID"
