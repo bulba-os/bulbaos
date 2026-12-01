@@ -112,6 +112,48 @@ impl<'a> Installer<'a> {
         .plan_install(reqs)
     }
 
+    /// Installed packages that have a newer version in the enabled repositories.
+    /// Returns (name, installed version, available version).
+    pub fn upgrade_candidates(&self) -> Vec<(String, String, String)> {
+        let mut out = Vec::new();
+        for (name, installed) in &self.state.packages {
+            let best = self
+                .entries
+                .iter()
+                .filter(|entry| &entry.meta.name == name)
+                .filter(|entry| {
+                    self.arch.is_empty()
+                        || entry.meta.arch.is_empty()
+                        || entry.meta.arch == self.arch
+                })
+                .max_by(|a, b| crate::vercmp::vercmp(&a.meta.version, &b.meta.version));
+            if let Some(entry) = best {
+                if crate::vercmp::vercmp(&entry.meta.version, &installed.meta.version)
+                    == std::cmp::Ordering::Greater
+                {
+                    out.push((
+                        name.clone(),
+                        installed.meta.version.clone(),
+                        entry.meta.version.clone(),
+                    ));
+                }
+            }
+        }
+        out.sort();
+        out
+    }
+
+    /// Upgrade every installed package that has a newer repository version.
+    pub fn upgrade(&mut self, dry_run: bool) -> Result<Vec<(String, String, String)>> {
+        let candidates = self.upgrade_candidates();
+        if dry_run || candidates.is_empty() {
+            return Ok(candidates);
+        }
+        let names: Vec<String> = candidates.iter().map(|(name, _, _)| name.clone()).collect();
+        self.install(&names, true)?;
+        Ok(candidates)
+    }
+
     pub fn install(&mut self, reqs: &[String], explicit: bool) -> Result<Vec<RepoEntry>> {
         let plan = self.plan(reqs)?;
         if plan.is_empty() {
@@ -619,6 +661,39 @@ mod tests {
 
     fn installer(root: &Path, policy: InstallPolicy) -> Installer<'static> {
         Installer::new_with_policy(root, &[], &[], false, policy).unwrap()
+    }
+
+    #[test]
+    fn upgrade_detects_newer_repository_version() {
+        let tmp = tempfile::tempdir().unwrap();
+        let mut inst = installer(tmp.path(), InstallPolicy::default());
+        inst.arch = "x86_64".into();
+
+        let mut old = crate::model::Installed::default();
+        old.meta.name = "hello".into();
+        old.meta.version = "1.0".into();
+        old.meta.arch = "x86_64".into();
+        inst.state.insert(old);
+
+        let mut newer = entry("hello", Some(RepoTrust::Official));
+        newer.meta.version = "1.10".into();
+        let mut same = entry("other", Some(RepoTrust::Official));
+        same.meta.version = "2.0".into();
+        let mut installed_other = crate::model::Installed::default();
+        installed_other.meta.name = "other".into();
+        installed_other.meta.version = "2.0".into();
+        installed_other.meta.arch = "x86_64".into();
+        inst.state.insert(installed_other);
+
+        let entries = vec![newer, same];
+        inst.entries = Box::leak(entries.into_boxed_slice());
+
+        let candidates = inst.upgrade_candidates();
+        assert_eq!(
+            candidates,
+            vec![("hello".to_string(), "1.0".to_string(), "1.10".to_string())]
+        );
+        assert!(inst.upgrade(true).unwrap().len() == 1);
     }
 
     #[test]

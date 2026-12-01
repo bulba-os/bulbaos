@@ -24,6 +24,7 @@ fn help() {
          \x20      bulb repo list                 list configured repositories\n\
          \x20      bulb repo remove <name>        remove a repository\n\
          \x20      bulb sync                      refresh all enabled repository indexes\n\
+       \x20      bulb upgrade                   install newer versions of installed packages\n\
          \x20      bulb verify                     verify installed files\n\
          \x20      bulb owns <path>                which package owns a file\n\
          \x20      bulb files <package>            files of a package\n\
@@ -465,6 +466,28 @@ fn main() -> Result<()> {
         "build" => build_command(&root, rest, insecure, dry_run, policy.clone())?,
         "install" | "add" | "-S" => {
             install_command(&root, rest, insecure, dry_run, policy.clone())?
+        }
+        "upgrade" | "-Su" => {
+            let (repos, entries) = repo::all(&root)?;
+            let mut installer = Installer::new_with_policy(
+                &root,
+                &entries,
+                &repos,
+                insecure,
+                policy.clone(),
+            )?;
+            let candidates = if dry_run {
+                installer.upgrade_candidates()
+            } else {
+                installer.upgrade(false)?
+            };
+            if candidates.is_empty() {
+                println!("system is up to date");
+            } else {
+                for (name, from, to) in &candidates {
+                    println!("{name} {from} -> {to}");
+                }
+            }
         }
         _ => {
             let (repos, entries) = repo::all(&root)?;
