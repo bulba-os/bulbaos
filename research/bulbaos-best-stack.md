@@ -212,3 +212,25 @@ CachyOS как ориентир (их собственные описания п
 16. Red Hat, sealed images и fs-verity — https://redhat.com/en/blog/how-sealed-images-red-hat-enterprise-linux-extend-os-integrity-boot-runtime
 17. Jakob Nielsen, Time Scales of UX — https://jakobnielsenphd.substack.com/p/time-scale-ux
 18. Wayland color management / HDR timeline — https://youngju.dev/blog/2026-07-17-wayland-color-management-hdr-shipping-timeline-xserver.en
+
+## 11. Измерено на нашем дереве (2026-12-01)
+
+Сравнение на одном и том же rootfs (`buildroot/output/target`, 190 МБ `libxul.so`,
+холодный кэш, случайное чтение 4 КиБ, iodepth 16):
+
+| Образ | Размер | IOPS (4К, cold) | p50 | p99 |
+|---|---:|---:|---:|---:|
+| **squashfs zstd-22, блок 1 МиБ** | **1.58 ГБ** | **10 215** | **57.6 µs** | 44 ms |
+| EROFS lz4hc-12 | 2.02 ГБ (+28%) | 3 104 | 2.0 ms | 22 ms |
+| EROFS lzma-9 | 1.73 ГБ (+9%) | 1 062 | 13.0 ms | 33 ms |
+| EROFS zstd-19 | — | не смонтировался: в ядре не включён `CONFIG_EROFS_FS_ZIP_ZSTD` | — | — |
+
+Вывод: **на нашем сжатии EROFS проигрывает squashfs в 3–10 раз по холодному
+случайному чтению и при этом больше по размеру.** Причина — squashfs с блоками
+1 МиБ и zstd-22 разжимает быстрее, чем EROFS с lz4hc/lzma при большем объёме
+чтения с диска. Ранние ожидания «EROFS быстрее» опирались на чужие замеры с
+lz4 и 4К-экстентами на eMMC, а не на NVMe с агрессивным zstd.
+
+Решение: **squashfs остаётся** для live и read-only базы. EROFS пересматриваем
+только если zstd-вариант в ядре покажет иной результат; сейчас проверяем именно
+его (`CONFIG_EROFS_FS_ZIP_ZSTD=y`, пересборка ядра).
