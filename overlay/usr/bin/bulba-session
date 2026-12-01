@@ -22,17 +22,35 @@ COMP=$!
 trap 'kill "$COMP" 2>/dev/null || true' EXIT INT TERM
 
 # Wait for the compositor socket and use whichever name it actually took.
+# Retry while it dies at startup: on a cold boot the console still holds DRM
+# master for the first seconds, so the first instance can exit before the VT is
+# ours. Restarting the session later always works, so retry instead of dying.
+# ponytail: 30 x 0.5 s blind retry; replace with a proper VT takeover through
+# logind/seatd once the DRM-master handover is deterministic on real GPUs.
 i=0
-while [ ! -S "${XDG_RUNTIME_DIR:-/run/user/$(id -u)}/$WAYLAND_DISPLAY" ] && [ "$i" -lt 50 ]; do
-	sleep 0.1
+TRIES=30
+while [ "$i" -lt "$TRIES" ]; do
+	if ! kill -0 "$COMP" 2>/dev/null; then
+		i=$((i + 1))
+		sleep 0.5
+		bulba-comp --tty-udev >>"$XDG_RUNTIME_DIR/bulba-comp.log" 2>&1 &
+		COMP=$!
+		continue
+	fi
+	for sock in "$XDG_RUNTIME_DIR"/wayland-*; do
+		if [ -S "$sock" ]; then
+			WAYLAND_DISPLAY=$(basename "$sock")
+			export WAYLAND_DISPLAY
+			break 2
+		fi
+	done
+	sleep 0.2
 	i=$((i + 1))
 done
-for sock in "${XDG_RUNTIME_DIR:-/run/user/$(id -u)}"/wayland-*; do
-	if [ -S "$sock" ]; then
-		WAYLAND_DISPLAY=$(basename "$sock")
-		export WAYLAND_DISPLAY
-	fi
-done
+[ -n "$WAYLAND_DISPLAY" ] && [ -S "$XDG_RUNTIME_DIR/$WAYLAND_DISPLAY" ] || {
+	echo "bulba-session: compositor did not start" >&2
+	exit 1
+}
 
 if [ ! -f /etc/bulba/oobe-done ]; then
 	dbus-run-session -- bulba-oobe >"$XDG_RUNTIME_DIR/bulba-oobe.log" 2>&1
