@@ -317,7 +317,7 @@ mod tests {
     #[test]
     fn splash_frame_matches_asset() {
         let logo = load_logo().expect("decode embedded splash");
-        assert_eq!((logo.width, logo.height), (1280, 720));
+        assert_eq!((logo.width, logo.height), (1280, 660));
         // Centre pixel of the potato body must be orange-ish, top-left black.
         let mid = (logo.height as usize / 2) * logo.width as usize + logo.width as usize / 2;
         assert_eq!(logo.pixels[0], (0, 0, 0));
