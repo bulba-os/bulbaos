@@ -29,3 +29,11 @@
 - 2026-11-30: Secure Boot uses BulbaOS db for EFI/modules; `keys/db.pem` combines the private key/certificate and is staged with `db.crt` by the Buildroot Linux pre-build hook. Kernel config forces signed modules, and release preflight verifies the built-in `certs/signing_key.x509`; key files are kernel stamp dependencies. Release signing strips old PE/module signatures, re-signs NVIDIA `.ko.zst`, and verifies the db signer.
 - 2026-11-30: `grub-mkrescue` keeps the BIOS path; `sign-secureboot.sh --sign-iso` signs GRUB inside `/efi.img` and `/efi/boot`, replaces accumulated EFI signatures, and re-verifies the live kernel. BIOS and OVMF-with-Secure-Boot-disabled booted; firmware Secure Boot enforcement still needs real-key runtime validation.
 - 2026-11-30: `mkiso.sh` keeps the staging tree build-user-owned and uses `mksquashfs -all-root`; root-chowning mode-0440 sudoers before an unprivileged squashfs run made mksquashfs embed empty `/etc/sudoers` and `/etc/sudoers.d/50-bulba-oobe`. `test/mkiso-rootfs.sh` checks bytes, root ownership, and sudo setuid.
+
+## 2026-12-01 GitHub API access
+- Release assets and API calls use the PAT from the GitHub MCP server
+  (`~/.config/opencode/opencode.json` → `mcp.github.environment.GITHUB_PERSONAL_ACCESS_TOKEN`).
+  Export it as `GH_TOKEN` before `gh release` calls; the SSH remote only covers git push.
+- `gh release upload --clobber` removes an asset before writing the new one, so a failed
+  upload leaves the release with no ISO. Always verify assets afterwards.
+- Buildroot 2026.08 keeps the kernel package at the top-level `linux/`, not `package/linux`.
