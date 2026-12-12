@@ -1,4 +1,4 @@
-# BulbaOS — task list to ideal (195 tasks)
+# BulbaOS — task list to ideal (215 tasks)
 
 Manager-owned backlog. Every task runs as its own pipeline (research if needed →
 1 implementer → 2 verifiers with different angles) and is ticked only when
@@ -248,3 +248,39 @@ E01–E07 (durability+trust) → E14/E15 (A/B) → I01–I05 + C01 (zero-input i
 deterministic session) → D12/D13 + C05–C10 (store/shell fixes) → C03 (layer-shell)
 → D01–D11 (settings completeness) → I13 + L01–L20 (hello + OOBE visuals) →
 K01–K25 (i18n framework + waves) → F kernel/hw → G gaming → H CI/site → I/J release polish.
+
+## M. MacBook experience — zero black, fastest boot, recovery (M01–M20)
+Bar (user, 2026-12-13): power-on feels like a MacBook. Bulba logo is the first
+thing after firmware, the screen is never purely black again until the desktop
+frame, there is no text, and holding R at the logo reaches recovery. Firmware
+POST time itself is vendor-controlled and out of repo scope; everything from
+the first in-repo frame onward is ours and measured.
+
+- [ ] M01 Single CRTC owner end-to-end: early `bulba-comp` splash mode owns DRM from first frame to desktop (r11 ideal). Files: `de/bulba-comp`, new splash mode, `de/bulba-splash` retired from critical path. Gate: M08 harness shows one owner, no handoff gaps.
+- [ ] M02 Loader draws the full Bulba logo via GOP Blt as its first frame (not the orange band, `boot/bulba-boot/src/main.rs:101-119`). Gate: first non-black frame <1.0s after loader entry (QEMU screendump series).
+- [ ] M03 Kernel Bulba logo replaces stock penguin (`CONFIG_LOGO` custom clut224), aligned centre/size with loader and splash art. Gate: frame captures show identical logo across loader→kernel→splash→desktop.
+- [ ] M04 One pinned preferred mode in every stage (loader GOP, kernel fbcon, splash, compositor) — zero mode-sets, zero panel re-sync blanks. Files: cmdlines (4 sites), `udev.rs` mode pick. Gate: dmesg/frame series shows no modeset after first frame.
+- [ ] M05 Remove Plymouth and dumb-buffer splash from the critical path (both proven black on QEMU, r11). Keep Plymouth only as non-blocking fallback or drop the `splash` flag. Gate: boot screendump series has no Plymouth black segment.
+- [ ] M06 Real progress only: progress source = systemd jobs / `/run/bulba-splash-progress` file from units, monotonic, 100% exactly at first desktop frame. Gate: progress vs time plot in harness output; fake elapsed/6s (`de/bulba-splash/src/main.rs:252`) deleted.
+- [ ] M07 Splash exits on first *presented* desktop frame, never on socket-appears. Files: splash mode in comp, `bulba-session`. Gate: zero frames between splash exit and desktop frame in capture series.
+- [ ] M08 Boot timeline harness in `test/`: screendump every 250ms power→desktop+2s, serial anchors (loader entry, kernel start, fbcon, splash start, first frame, shell), per-frame black-fraction/orange-count/text heuristic. Gate: report prints worst continuous pure-black gap; **fail if >0.5s QEMU / >1.0s HW** between first logo and desktop.
+- [ ] M09 Boot budgets enforced: first logo <1.0s after loader entry; live interactive ≤5s; installed desktop ≤3s (memory #981). Gate: M08 numbers recorded per ISO in verify.md, regressions fail release gate.
+- [ ] M10 Parallel loader: kernel+initrd load overlaps logo display (no dead wait before chainload; bulba-boot scan+timeout restructured). Files: `boot/bulba-boot/src/main.rs:26,121-135,226`. Gate: power→kernel-start delta in anchors shrinks vs baseline recorded in harness.
+- [ ] M11 systemd critical-chain trim to budget: `systemd-analyze blame/critical-chain` pass, wait-units off critical path (network-wait-online class), session starts at earliest safe point. Files: units + `scripts/measure-boot.sh`. Gate: userspace breakdown in M08 report, graphical.target ≤ budget.
+- [ ] M12 Installed fast path: no initramfs when not needed (btrfs built-in, no LUKS/resume); Booster only when LUKS/resume requires. Files: installer + defconfig. Gate: installed boot anchor delta vs initramfs variant measured.
+- [ ] M13 MacBook wake: resume to compositor frame <1s after lid/power (S3/s2idle per-model, F12/F13). Gate (HW): wake-time log per test model; QEMU smoke only.
+- [ ] M14 Lid-close instant suspend with zero wake flashes/black gaps on resume (compositor restoresCrtc without blank frame). Gate (HW): frame series across suspend/resume, no pure-black segment >0.5s after first wake frame.
+- [ ] M15 Recovery partition: separate signed recovery UKI (`bulbaos-recovery.efi`, B06) on ESP + dedicated recovery entry, rescue cmdline (`bulba.console=1`). Gate: `sbverify` OK; QEMU recovery boot to shell.
+- [ ] M16 Hold-R at the logo on every boot path: bulba-boot hold-R (exists logic.rs:19-41) + systemd-boot entry reachable by keypress on installed systems (timeout-mode), documented one-gesture affordance. Gate: hold R in QEMU (sendkey) reaches recovery; normal boot shows no menu and no delay (timeout 0 default entry).
+- [ ] M17 Recovery environment GUI: reinstall preserving `/home`, rollback to previous slot (E15), disk utility (partitions/fsck), terminal, network control, Secure Boot enroll (B08). Password gate before destructive actions. Gate: recovery GUI screenshots (r8 harness) + QEMU walkthrough preserving a home file.
+- [ ] M18 Offline update from recovery: signed update bundle (ed25519+BLAKE3) applied to inactive slot from USB, verified before write. Files: `bulb os` recovery mode. Gate: bundle applied in QEMU, `bulb verify` clean, slot switch works.
+- [ ] M19 Factory reset choices in recovery: keep-files reinstall vs full erase, both explicit, never silent. Gate: both paths exercised in QEMU test disk.
+- [ ] M20 Automatic recovery: after N failed boots (B12 counting) the loader offers/boots recovery without user input. Gate: test with broken default entry lands in recovery.
+
+## Order of execution (updated)
+Wave 0 research (r1–r18) → verify pair → B01/B02 (UKI-first unblocks rEFInd) →
+M02/M03/M04 (logo continuity) → E01–E07 (durability+trust) → E14/E15 (A/B) →
+M01/M05/M06/M07/M08 (single-owner splash + timeline gate) → M15–M20 (recovery) →
+I01–I05 + C01 (zero-input install, deterministic session) → D12/D13 + C05–C10
+(store/shell fixes) → C03 (layer-shell) → D01–D11 (settings) → I13 + L (hello/OOBE
+visuals) → K (i18n) → F (kernel/hw, incl. M11–M14 budgets) → G (gaming) → H (CI/site) → I/J release polish.
