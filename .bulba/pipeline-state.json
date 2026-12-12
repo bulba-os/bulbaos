@@ -1,6 +1,6 @@
 {
   "task": "total-ideal-wave0",
-  "stage": 0,
+  "stage": 1,
   "agents": {
     "r1": {
       "status": "done",
@@ -118,9 +118,9 @@
       "report": ".bulba/reports/r21.md"
     },
     "r22": {
-      "status": "pending",
-      "verdict": "",
-      "report": ""
+      "status": "done",
+      "verdict": "PASS",
+      "report": ".bulba/reports/r22.md"
     },
     "r23": {
       "status": "done",
