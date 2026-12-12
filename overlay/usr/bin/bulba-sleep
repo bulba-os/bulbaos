@@ -3,14 +3,21 @@
 # and report real drain after resume.
 set -u
 conf=/etc/bulba/sleep.conf
-mem=auto
-delay=3h
+MEM_SLEEP=auto
+HIBERNATE_DELAY=3h
 [ -f "$conf" ] && . "$conf"
+# Lowercase mem/delay from older local edits still honoured; shipped files use uppercase.
+[ -n "${mem:-}" ] && MEM_SLEEP=$mem
+[ -n "${delay:-}" ] && HIBERNATE_DELAY=$delay
+mem=
+delay=
 
 vendor=$(cat /sys/class/dmi/id/sys_vendor 2>/dev/null | tr ' ' '_' || echo unknown)
 product=$(cat /sys/class/dmi/id/product_name 2>/dev/null | tr ' ' '_' || echo unknown)
 quirk=/usr/lib/bulba/sleep/quirks/${vendor}-${product}.conf
 [ -f "$quirk" ] && . "$quirk"
+[ -n "${mem:-}" ] && MEM_SLEEP=$mem
+[ -n "${delay:-}" ] && HIBERNATE_DELAY=$delay
 
 battery=""
 for b in /sys/class/power_supply/BAT*; do [ -e "$b/capacity" ] && battery=$b && break; done
@@ -21,15 +28,15 @@ done
 
 case "${1:-apply}" in
 apply)
-	[ "$mem" != auto ] && echo "$mem" > /sys/power/mem_sleep 2>/dev/null || true
+	[ "$MEM_SLEEP" != auto ] && echo "$MEM_SLEEP" > /sys/power/mem_sleep 2>/dev/null || true
 	# A low battery must hibernate sooner; on AC, long suspend is fine.
 	if [ -n "$battery" ] && [ "$ac" = 0 ]; then
 		cap=$(cat "$battery/capacity")
-		[ "$cap" -lt 20 ] && delay=20m
+		[ "$cap" -lt 20 ] && HIBERNATE_DELAY=20m
 	fi
 	mkdir -p /etc/systemd/sleep.conf.d
-	printf '[Sleep]\nHibernateDelaySec=%s\n' "$delay" > /etc/systemd/sleep.conf.d/99-bulba-local.conf
-	echo "sleep: mem=$(cat /sys/power/mem_sleep 2>/dev/null) hibernate=$delay quirk=$quirk"
+	printf '[Sleep]\nHibernateDelaySec=%s\n' "$HIBERNATE_DELAY" > /etc/systemd/sleep.conf.d/99-bulba-local.conf
+	echo "sleep: mem=$(cat /sys/power/mem_sleep 2>/dev/null) hibernate=$HIBERNATE_DELAY quirk=$quirk"
 	;;
 report)
 	full=$(cat "$battery/energy_full" 2>/dev/null || echo 0)
