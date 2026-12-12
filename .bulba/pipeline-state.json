@@ -108,9 +108,9 @@
       "report": ".bulba/reports/r19.md"
     },
     "r20": {
-      "status": "pending",
-      "verdict": "",
-      "report": ""
+      "status": "done",
+      "verdict": "PASS",
+      "report": ".bulba/reports/r20.md"
     },
     "r21": {
       "status": "done",
@@ -123,9 +123,9 @@
       "report": ""
     },
     "r23": {
-      "status": "pending",
-      "verdict": "",
-      "report": ""
+      "status": "done",
+      "verdict": "PASS",
+      "report": ".bulba/reports/r23.md"
     }
   }
 }
