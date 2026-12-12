@@ -1,0 +1,12 @@
+{
+  "task": "bulb-journal-durability",
+  "stages": [
+    {"name": "implement", "parallel": false, "agents": [
+      {"id": "i1", "angle": "durable journal fsync dir modes corrupt bail"}
+    ]},
+    {"name": "verify", "parallel": true, "agents": [
+      {"id": "v1", "angle": "claims against code tests tampering"},
+      {"id": "v2", "angle": "behaviour under power cut crash recovery divergence"}
+    ]}
+  ]
+}
