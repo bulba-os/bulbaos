@@ -1,12 +1,39 @@
 {
   "task": "sign-boot-failclosed",
   "stages": [
-    {"name": "implement", "parallel": false, "agents": [
-      {"id": "i1", "angle": "sign bulba-boot fail closed mkiso uefi signing"}
-    ]},
-    {"name": "verify", "parallel": true, "agents": [
-      {"id": "v1", "angle": "claims against code tests tampering"},
-      {"id": "v2", "angle": "behaviour under missing keys unsigned fallback release mode"}
-    ]}
+    {
+      "name": "implement",
+      "parallel": false,
+      "agents": [
+        {
+          "id": "i1",
+          "angle": "sign bulba-boot fail closed mkiso uefi signing"
+        }
+      ]
+    },
+    {
+      "name": "fix",
+      "parallel": false,
+      "agents": [
+        {
+          "id": "f1",
+          "angle": "test fixture artifact path env redirect restore"
+        }
+      ]
+    },
+    {
+      "name": "verify",
+      "parallel": true,
+      "agents": [
+        {
+          "id": "v1",
+          "angle": "claims against code tests tampering"
+        },
+        {
+          "id": "v2",
+          "angle": "behaviour under missing keys unsigned fallback release mode"
+        }
+      ]
+    }
   ]
 }

@@ -1,11 +1,11 @@
 {
   "task": "sign-boot-failclosed",
-  "stage": 0,
+  "stage": 1,
   "agents": {
     "i1": {
-      "status": "pending",
-      "verdict": "",
-      "report": ""
+      "status": "done",
+      "verdict": "PASS",
+      "report": ".bulba/pipelines/sign-boot-i1.md"
     },
     "v1": {
       "status": "pending",
@@ -13,6 +13,11 @@
       "report": ""
     },
     "v2": {
+      "status": "pending",
+      "verdict": "",
+      "report": ""
+    },
+    "f1": {
       "status": "pending",
       "verdict": "",
       "report": ""

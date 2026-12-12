@@ -1,0 +1,21 @@
+{
+  "task": "oobe-error-placement",
+  "stage": 1,
+  "agents": {
+    "i1": {
+      "status": "done",
+      "verdict": "PASS",
+      "report": ".bulba/pipelines/oobe-error-placement-i1.md"
+    },
+    "v1": {
+      "status": "pending",
+      "verdict": "",
+      "report": ""
+    },
+    "v2": {
+      "status": "pending",
+      "verdict": "",
+      "report": ""
+    }
+  }
+}

@@ -1,0 +1,62 @@
+===== stage 1 'verify' - agent v1 (1 of 2) =====
+Dispatch as: bulba-reviewer (fresh context, read-only)
+Task settings-live-theme - stage 1 'verify' (parallel) - agent v1 (1 of 2)
+
+ANGLE: claims against code tests tampering
+You own only this angle. Other agents cover different angles; do not duplicate them.
+
+RULES
+- Read-only: never edit, fix, or commit.
+- Run every command yourself. No claim counts without fresh output in your reply.
+- Do not weaken, skip, delete, or xfail a test or fixture.
+- A missing acceptance check is ISSUES. If evidence is unavailable, return incomplete.
+- incomplete does not count as a pass; the stage stays open.
+
+PREVIOUS STAGE REPORTS (claims to verify, not truth)
+### i1 - settings style row live StyleManager application
+# settings-live-theme i1 — implementer report
+
+Disk guard: df showed 21 GiB available (>15 GiB). Read Style row (theme_selection, mode strings auto/light/dark, file format "{mode}\n" to ~/.config/bulba/theme), shell consumer (bulba-shell:401-418 same strings, Auto falls through to 7-19h), installer pattern (bulba-installer:206). Only de/bulba-settings/src/main.rs edited (+18/-0); file format and write_user unchanged. Test-first red (exit 101, 4x E0425 theme_color_scheme not found), then implemented. Handler writes file first, then mirrors live via StyleManager; saved theme also applied once at page build so Settings opens in persisted style. cargo fmt -p bulba-settings -- --check exit 0. No git ops.
+
+Agent: i1
+Status: PASS
+Evidence: cargo test -p bulba-settings --release (in de/) red exit 101 (missing helper), green exit 0: 2 passed, 0 failed, 0 ignored (restores_saved_selections, maps_theme_modes_to_color_schemes); cargo fmt -p bulba-settings -- --check exit 0; git diff -- de/bulba-settings/src/main.rs +18/-0, no test deleted/weakened.
+Report: File: de/bulba-settings/src/main.rs only. Mapping (new pure theme_color_scheme(mode)): light->PreferLight, dark->PreferDark, auto/unknown->Default (follow system); applied in connect_selected_notify after unchanged write_user("theme", "{mode}\n"), and once from saved value at startup. Risk: libadwaita Prefer* may still follow system dark preference, explicit Light not forced (used Prefer* per dispatch; ForceLight/ForceDark if forced look wanted). Deferred S2-S12 untouched (Accent/Font, dead rows, Network/Bluetooth/Sound pages, privilege mechanism, Displays, Updates, About, Accessibility, search/headerbar).
+
+Reply: findings first (path:line, what breaks, why), then exactly:
+Agent: v1
+Status: PASS | ISSUES | incomplete
+Evidence: <commands and pass/fail/skip counts>
+Issues: <numbered list, or none>
+
+===== stage 1 'verify' - agent v2 (2 of 2) =====
+Dispatch as: bulba-verifier (fresh context, read-only)
+Task settings-live-theme - stage 1 'verify' (parallel) - agent v2 (2 of 2)
+
+ANGLE: behaviour under light mode restart persistence
+You own only this angle. Other agents cover different angles; do not duplicate them.
+
+RULES
+- Read-only: never edit, fix, or commit.
+- Run every command yourself. No claim counts without fresh output in your reply.
+- Do not weaken, skip, delete, or xfail a test or fixture.
+- A missing acceptance check is ISSUES. If evidence is unavailable, return incomplete.
+- incomplete does not count as a pass; the stage stays open.
+
+PREVIOUS STAGE REPORTS (claims to verify, not truth)
+### i1 - settings style row live StyleManager application
+# settings-live-theme i1 — implementer report
+
+Disk guard: df showed 21 GiB available (>15 GiB). Read Style row (theme_selection, mode strings auto/light/dark, file format "{mode}\n" to ~/.config/bulba/theme), shell consumer (bulba-shell:401-418 same strings, Auto falls through to 7-19h), installer pattern (bulba-installer:206). Only de/bulba-settings/src/main.rs edited (+18/-0); file format and write_user unchanged. Test-first red (exit 101, 4x E0425 theme_color_scheme not found), then implemented. Handler writes file first, then mirrors live via StyleManager; saved theme also applied once at page build so Settings opens in persisted style. cargo fmt -p bulba-settings -- --check exit 0. No git ops.
+
+Agent: i1
+Status: PASS
+Evidence: cargo test -p bulba-settings --release (in de/) red exit 101 (missing helper), green exit 0: 2 passed, 0 failed, 0 ignored (restores_saved_selections, maps_theme_modes_to_color_schemes); cargo fmt -p bulba-settings -- --check exit 0; git diff -- de/bulba-settings/src/main.rs +18/-0, no test deleted/weakened.
+Report: File: de/bulba-settings/src/main.rs only. Mapping (new pure theme_color_scheme(mode)): light->PreferLight, dark->PreferDark, auto/unknown->Default (follow system); applied in connect_selected_notify after unchanged write_user("theme", "{mode}\n"), and once from saved value at startup. Risk: libadwaita Prefer* may still follow system dark preference, explicit Light not forced (used Prefer* per dispatch; ForceLight/ForceDark if forced look wanted). Deferred S2-S12 untouched (Accent/Font, dead rows, Network/Bluetooth/Sound pages, privilege mechanism, Displays, Updates, About, Accessibility, search/headerbar).
+
+Reply: findings first (path:line, what breaks, why), then exactly:
+Agent: v2
+Status: PASS | ISSUES | incomplete
+Evidence: <commands and pass/fail/skip counts>
+Issues: <numbered list, or none>
+

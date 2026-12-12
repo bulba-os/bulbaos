@@ -1,0 +1,21 @@
+{
+  "task": "hosting-doc",
+  "stage": 0,
+  "agents": {
+    "i1": {
+      "status": "pending",
+      "verdict": "",
+      "report": ""
+    },
+    "v1": {
+      "status": "pending",
+      "verdict": "",
+      "report": ""
+    },
+    "v2": {
+      "status": "pending",
+      "verdict": "",
+      "report": ""
+    }
+  }
+}

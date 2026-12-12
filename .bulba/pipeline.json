@@ -100,6 +100,16 @@
       ]
     },
     {
+      "name": "fix",
+      "parallel": false,
+      "agents": [
+        {
+          "id": "f1",
+          "angle": "append correction flags NVK RTX dir sync wording"
+        }
+      ]
+    },
+    {
       "name": "verify",
       "parallel": true,
       "agents": [

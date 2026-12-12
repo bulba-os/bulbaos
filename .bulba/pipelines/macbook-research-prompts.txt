@@ -1,0 +1,44 @@
+===== stage 0 'research' - agent r24 (1 of 2) =====
+Dispatch as: general (fresh context)
+Task macbook-port-research - stage 0 'research' (parallel) - agent r24 (1 of 2)
+
+ANGLE: Asahi boot chain installer script chip support matrix
+You own only this angle. Other agents cover different angles; do not duplicate them.
+
+RULES
+- Read-only for the repository: do not edit source, tests, or config.
+- Answer the angle with evidence: files, commands, measured numbers.
+- Return the full report in your reply; the manager records it.
+- If you cannot answer with evidence, return incomplete.
+
+PREVIOUS STAGE REPORTS (inputs; do not re-derive them)
+none (first stage)
+
+Reply: report first (facts, commands, counts), then exactly:
+Agent: r24
+Status: PASS | incomplete
+Evidence: <commands and pass/fail/skip counts, or sources>
+Report: <findings, files, risks>
+
+===== stage 0 'research' - agent r25 (2 of 2) =====
+Dispatch as: general (fresh context)
+Task macbook-port-research - stage 0 'research' (parallel) - agent r25 (2 of 2)
+
+ANGLE: arm64 Buildroot bootloader GPU feasibility port spike
+You own only this angle. Other agents cover different angles; do not duplicate them.
+
+RULES
+- Read-only for the repository: do not edit source, tests, or config.
+- Answer the angle with evidence: files, commands, measured numbers.
+- Return the full report in your reply; the manager records it.
+- If you cannot answer with evidence, return incomplete.
+
+PREVIOUS STAGE REPORTS (inputs; do not re-derive them)
+none (first stage)
+
+Reply: report first (facts, commands, counts), then exactly:
+Agent: r25
+Status: PASS | incomplete
+Evidence: <commands and pass/fail/skip counts, or sources>
+Report: <findings, files, risks>
+

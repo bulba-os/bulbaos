@@ -1,0 +1,12 @@
+{
+  "task": "hosting-doc",
+  "stages": [
+    {"name": "implement", "parallel": false, "agents": [
+      {"id": "i1", "angle": "hosting decision document limits canonical sources"}
+    ]},
+    {"name": "verify", "parallel": true, "agents": [
+      {"id": "v1", "angle": "claims against code tests tampering"},
+      {"id": "v2", "angle": "behaviour under stale numbers quota trigger misread"}
+    ]}
+  ]
+}

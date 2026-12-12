@@ -1,0 +1,26 @@
+{
+  "task": "macbook-port-research",
+  "stage": 0,
+  "agents": {
+    "r24": {
+      "status": "pending",
+      "verdict": "",
+      "report": ""
+    },
+    "r25": {
+      "status": "pending",
+      "verdict": "",
+      "report": ""
+    },
+    "v1": {
+      "status": "pending",
+      "verdict": "",
+      "report": ""
+    },
+    "v2": {
+      "status": "pending",
+      "verdict": "",
+      "report": ""
+    }
+  }
+}

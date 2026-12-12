@@ -1,0 +1,21 @@
+{
+  "task": "comp-primary-panic",
+  "stage": 1,
+  "agents": {
+    "i1": {
+      "status": "done",
+      "verdict": "PASS",
+      "report": ".bulba/pipelines/comp-primary-panic-i1.md"
+    },
+    "v1": {
+      "status": "pending",
+      "verdict": "",
+      "report": ""
+    },
+    "v2": {
+      "status": "pending",
+      "verdict": "",
+      "report": ""
+    }
+  }
+}

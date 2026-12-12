@@ -1,0 +1,6 @@
+# wave0 fix f1 — implementer report
+
+Agent: f1
+Status: PASS
+Evidence: df -h /home/sehaxe/bulbaos → 22G avail (>15 GiB guard). Pre-edit: grep -c "RTX 5070 Ti" .bulba/reports/r5.md → 0 (exit 1); grep -c "parent-directory sync" .bulba/reports/r4.md → 0 (exit 1). Post-edit: both greps → 1 (exit 0), meeting ≥1. git diff --numstat -- .bulba/reports/r5.md .bulba/reports/r4.md → 4 0 each, git diff --stat scoped → 2 files changed, 8 insertions(+), deletions 0, additions only. No builds/tests run (docs correction only). Whole-tree git status shows other pre-existing dirty files from concurrent implementers, untouched by f1; scoped diff covers only the two owned files.
+Report: Appended dated ## Correction (wave0 verify v2, 2026-12-13) sections to .bulba/reports/r5.md (ISSUE-1: NVK on RTX 5070 Ti BLOCKED/unverifiable, libvulkan_nouveau.so presence proves nothing for GB203, gate is real hardware boot + vulkaninfo + Vulkan smoke test) and .bulba/reports/r4.md (ISSUE-2: util::atomic_write at util.rs:70-83 syncs file only, no parent-directory sync; correct fix per r10 T2 is a parent-dir sync helper with file+dir sync in journal persist). Original findings unchanged (append-only, +4/-0 per file). Risks: none in code; NVK claim remains hardware-blocked by design. Deliberately not done: no util.rs implementation, no hardware NVK test, no git commit/push, no plan tick.

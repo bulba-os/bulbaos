@@ -1,4 +1,4 @@
-# BulbaOS — task list to ideal (261 tasks)
+# BulbaOS — task list to ideal (281 tasks)
 
 Manager-owned backlog. Every task runs as its own pipeline (research if needed →
 1 implementer → 2 verifiers with different angles) and is ticked only when
@@ -371,3 +371,47 @@ live in git. Never LFS for binaries.
 - [ ] Q16 Fresh-system app proof: clean install → Spotlight finds a wave-3 app → install from repo server → launch, all in QEMU test. Gate: added to `test/uefi-install.py` or sibling test, PASS recorded.
 - [ ] Q17 Next-release definition (v0.3.0 "powerful"): release gate = B01 both-bootloader PASS + E15 A/B + M08 zero-black + N01–N20 defaults measured + catalog ≥100 recipes + Q02 repo live. Gate: `.bulba/plan.md` release checklist with each item's evidence command; release blocked until all green.
 - [ ] Q18 Ideas intake: this section is the living ideas list — manager appends every new idea here as a task with files/gate the day it appears, never chat-only. Gate: section updated in the same commit as any plan change.
+
+## R. Apple Silicon (MacBook) port — full support track (R01–R12)
+Bar (user, 2026-12-13): BulbaOS must run on MacBooks too — own bootloader ported,
+installer script in the Asahi spirit but ours and better, everything optimized
+and verified. Honest frame: this is a separate arm64 platform port. Apple
+Silicon boot is vendor-controlled (personalization/SEP); support is claimed
+per chip/model only with real-hardware evidence, never from QEMU.
+
+- [ ] R01 Asahi reference study (`docs/MACBOOK.md`): boot chain (m1n1, pseudo-UEFI/EDK2 options), installer-script flow, per-chip support matrix (M1/M2/M3/M4 families: CPU/GPU/Wi-Fi/BT/audio/NVMe/USB/sleep/webcam), known upstream gaps (ISP camera, some codecs). Gate: every claim cites opened Asahi/upstream sources; matrix states support per chip honestly.
+- [ ] R02 arm64 build foundation: aarch64 Buildroot defconfig (glibc, systemd, btrfs, zstd modules), Apple-Silicon kernel config via tracked patches (never untracked kernel tree). Gate: arm64 kernel Image builds; QEMU `virt` smokes userspace (Apple HW ≠ QEMU stated everywhere).
+- [ ] R03 Graphics on Apple GPU: Asahi Mesa (AGX) integration decision — build flags/patches tracked reproducibly, software fallback until HW proves. Gate (HW): `vulkaninfo` lists AGX on a real chip; compositor opens on internal panel.
+- [ ] R04 Bootloader port spike: `bulba-boot` aarch64 (`aarch64-unknown-uefi`) + boot-path decision doc (m1n1 chainload vs EDK2 standalone), logo first-frame (M02) on ARM GOP. Gate (HW): logo frame + kernel chainload on a real MacBook; QEMU code-level tests only until then.
+- [ ] R05 Installer script (Asahi-spirit, ours better): `curl|sh`-grade script that checks chip support, resizes APFS volume safely, installs bootloader + recovery, then hands off to our installer; `--dry-run` mode, free-space checks, refuses unsupported chips with a clear message. Gate: dry-run + VM-mock partition plan verified; real macOS disk only with HW checklist.
+- [ ] R06 Live environment for arm64: design + build (installer initramfs/session on Apple HW constraints; no x86 ISO pretense). Gate: live installer reaches disk page on HW (blocked until hardware), QEMU `virt` proves userspace parts.
+- [ ] R07 Driver matrix closure per chip: Wi-Fi/BT firmware, NVMe, Thunderbolt/USB4 limits, keyboard/trackpad (SPI/HID), speakers/mics routing, lid sensors, battery stats. Gate (HW): matrix in docs/MACBOOK.md filled per tested model; untested = explicit unknown.
+- [ ] R08 bulb arm64 channel: `aarch64` arch in recipes/repos, installer selects channel by machine, signed index per arch. Gate: arm64 `hello` recipe builds in sandbox and installs on QEMU virt.
+- [ ] R09 Sleep/wake on Apple Silicon: per-chip mechanisms documented (upstream suspend support per generation), Bulba sleep profiles (F12) extended with Apple quirks. Gate (HW): suspend/resume cycles + drain %/h per model.
+- [ ] R10 Displays on MacBook panels: internal panel native timings, ProMotion variable refresh treated by N21 max-refresh + N11 VRR paths, external display/HDMI matrix. Gate (HW): mode dump per panel class in docs.
+- [ ] R11 Secure Boot reality on Apple Silicon: what Apple personalization permits/forbids for third-party boot chains, where our db-signing applies and where it cannot; policy documented, no false claims. Gate: doc reviewed against R01 sources; installer script enforces only what's legal/possible.
+- [ ] R12 Supported-model claim gate: "MacBook support" published only as the R01 matrix with per-model HW evidence links; unsupported chips refused by R05 script with reason + link. Gate: website/docs matrix matches test evidence exactly (I01 zero-known-defects rule per model).
+
+## Order of execution (updated)
+Wave 0 research (r1–r23) → fix stage → verify pair → implementation pipelines
+(bulb-journal, pipewire-defaults, sign-boot, index-pubkey, sleep-conf, store-mark,
+loader-logo, settings-theme, oobe-errors, comp-panic, timedated, hosting-doc) →
+B01 UKI-first → E01–E07/E14/E15 A/B → M zero-black+recovery → N defaults →
+D settings/store → I/L/K UX+i18n → F kernel/hw → G gaming → R MacBook port
+(research → arm64 foundation → bootloader spike → installer script; HW gates
+per chip) → H CI/site → debugger/optimizer waves → release.
+
+### Sleep deep track — best sleep, measured (F17–F24)
+Bar (user, 2026-12-13): sleep is a flagship feature — target better than a
+MacBook on our hardware classes: drain <0.5%/h in S3, <0.1%/h hibernating,
+wake to a presented frame <1s, zero spurious wakes, resume with no black
+flash (M14). Every number per model, HW-proven, never QEMU-claimed.
+
+- [ ] F17 Per-model sleep matrix: DMI-matched quirk DB shipped as data files (extend F12 quirks system): mem_sleep choice, ec_no_wakeup, USB/WoWLAN wake policy, delay, ASPM — per tested model, unknown model = safe defaults + log line. Files: `overlay/usr/lib/bulba/sleep/quirks/`, `bulba-sleep`. Gate (HW): matrix docs table filled only from real test laptops; QEMU validates parsing/fallback only.
+- [ ] F18 Drain measurement built-in: fuel-gauge sampling around every suspend (existing 99-bulba hook) + `bulba-sleep report` aggregating %/h per wake event, persisted log. Gate: report prints last-10 episodes with %/h; <0.5%/h S3 target flagged red when exceeded (HW).
+- [ ] F19 Wake-source lockdown: `/proc/acpi/wakeup` masked by default except lid/power/RTC alarm; WoWLAN/WoL off on battery (drain), on-AC optional toggle. Files: bulba-sleep apply + Settings→Power row (D06). Gate (HW): no spurious wake in 8h S3 test log; manual wake sources still work.
+- [ ] F20 EC drain quirks: `acpi.ec_no_wakeup=1` and related per-model cmdline quirks only where measured better (BOP-class evidence), never global. Files: quirks DB + installer cmdline generation. Gate (HW): A/B drain same laptop with/without quirk recorded.
+- [ ] F21 Hibernate fast+correct: swap sizing (RAM+512MiB today) vs resume-time tradeoff measured, resume verified after suspend-then-hibernate at 3h/20m thresholds (F14), image integrity check on resume failure → clean boot fallback. Gate (HW): 10/10 hibernate-resume cycles, resume seconds recorded.
+- [ ] F22 Resume path optimisation: compositor VT/CRTC restore without blank frame (M14), GPU context restore (NVIDIA preserve allocations already default), PipeWire stream resume click-free, NetworkManager reconnect prioritised. Files: comp resume path, pipewire suspend hooks, NM dispatcher. Gate (HW): lid-open→frame <1s, audio/network usable <2s, frame series shows no pure-black segment.
+- [ ] F23 Inhibitor transparency: `systemd-inhibit --list` surfaced in Control Center/Power settings ("what's keeping it awake" list in plain words, P02 copy), caffeine toggle already real. Gate: block a suspend from a test app → UI names it correctly.
+- [ ] F24 Sleep regression harness `scripts/measure-sleep.sh`: scripted rtcwake cycles (bulba-sleep-test exists), drain/resume log parsing, per-model report file. Gate: one full cycle run recorded (QEMU smoke + HW real numbers), wired into release evidence (I12).

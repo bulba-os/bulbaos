@@ -1,11 +1,11 @@
 {
   "task": "bulb-journal-durability",
-  "stage": 0,
+  "stage": 1,
   "agents": {
     "i1": {
-      "status": "pending",
-      "verdict": "",
-      "report": ""
+      "status": "done",
+      "verdict": "PASS",
+      "report": ".bulba/pipelines/bulb-journal-i1.md"
     },
     "v1": {
       "status": "pending",

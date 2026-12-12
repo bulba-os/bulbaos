@@ -1,0 +1,62 @@
+===== stage 1 'verify' - agent v1 (1 of 2) =====
+Dispatch as: bulba-reviewer (fresh context, read-only)
+Task pipewire-defaults - stage 1 'verify' (parallel) - agent v1 (1 of 2)
+
+ANGLE: claims against code tests tampering
+You own only this angle. Other agents cover different angles; do not duplicate them.
+
+RULES
+- Read-only: never edit, fix, or commit.
+- Run every command yourself. No claim counts without fresh output in your reply.
+- Do not weaken, skip, delete, or xfail a test or fixture.
+- A missing acceptance check is ISSUES. If evidence is unavailable, return incomplete.
+- incomplete does not count as a pass; the stage stays open.
+
+PREVIOUS STAGE REPORTS (claims to verify, not truth)
+### i1 - overlay pipewire wireplumber codec symbols default profile
+# pipewire-defaults i1 — implementer report
+
+Disk guard: 21 GiB free at start (464G, 96%), above 15 GiB stop line. No git ops, no builds. Only the 7 partitioned files touched. Overlay reaches target via BR2_ROOTFS_OVERLAY="$(TOPDIR)/../overlay" (config/bulba_defconfig:12, read-only; post-build grep pipewire = 0 lines, nothing strips it), so overlay/etc/... lands at target /etc/...
+
+Agent: i1
+Status: PASS
+Evidence: Symbols verified in Config.in before use: BR2_PACKAGE_SBC (sbc:1), BR2_PACKAGE_FDK_AAC (fdk-aac:12, ARCH_SUPPORTS x86_64 + LIBSTDCPP via defconfig:4 CXX=y), BR2_PACKAGE_LIBLC3, BR2_PACKAGE_OPUS, BR2_PACKAGE_LIBSNDFILE — all added defconfig:118-122. Grep assertions passed on every file (allowed-rates, power-of-two-quantum, quantum-limit=8192, resample.quality=10, dither.noise=0, pulse.min.quantum=128/48000, node.lock-quantum, bluez5.codecs order, enable-sbc-xq/msbc, ldac.quality, autoswitch, suspend-timeout=0, use-ucm/use-acp, multirate; quantum-fps absent). Real-parser validation: host pw-config (1.6.12) merge exit 0 for all 4 PipeWire files against PIPEWIRE_CONFIG_DIR temp seeded with host base confs + target-tree jack.conf — merged output showed allowed-rates array, quantum 128/32/2048/8192, power-of-two=true, resample.quality=10, dither.noise=0, pulse.min.quantum="128/48000", node.lock-quantum=true. WirePlumber: no offline validator (wireplumber --help has no print-config; daemon not launched), so python3 structural parse with exact key/value asserts passed for both WP files (WP-PARSE-OK). Pass 6/6 files, fail 0, skipped 0; no builds run.
+Report: Files: config/bulba_defconfig:118-122 (+5 codec symbols after BLUEZ5_UTILS:117); overlay/etc/pipewire/pipewire.conf.d/99-bulba-lowlatency.conf (+allowed-rates [44100 48000 88200 96000 176400 192000], clock.power-of-two-quantum=true, quantum-limit=8192; rate48000/quantum128/min32/max2048 kept); new client.conf.d/99-bulba.conf and pipewire-pulse.conf.d/99-bulba.conf (stream.properties resample.quality=10, dither.noise=0; pulse also pulse.properties pulse.min.quantum=128/48000); new jack.conf.d/99-bulba.conf (jack.properties node.lock-quantum=true, key path from jack.conf.in:67-71); new wireplumber 51-bluetooth.conf; new wireplumber 50-alsa.conf. Key choices where prompt shorthand differs from pinned examples: LDAC quality is bluez5.a2dp.ldac.quality="auto" in a monitor.bluez.rules device rule (~bluez_card.*), not in monitor.bluez.properties (bluetooth.conf:114); autoswitch is bluetooth.autoswitch-to-headset-profile under wireplumber.settings; ALSA use-acp/use-ucm sit in the alsa_card device rule and session.suspend-timeout-seconds=0/api.alsa.multirate in the alsa_input/alsa_output node rule, per alsa.conf example lines 40-44/120/126. Deferred HW gates: period/xruns at 128/48k, resample.quality=10 CPU cost (fallback 6), aptX/LDAC spa-codec .so presence and negotiated BT codec (pipewire.mk sets no -Dbluez5-codec-aptx/ldac, outside partition), AC idle suspend behavior, JACK RT lock effect; QEMU still forces min-quantum=1024 so 2.67ms proves nothing there.
+
+Reply: findings first (path:line, what breaks, why), then exactly:
+Agent: v1
+Status: PASS | ISSUES | incomplete
+Evidence: <commands and pass/fail/skip counts>
+Issues: <numbered list, or none>
+
+===== stage 1 'verify' - agent v2 (2 of 2) =====
+Dispatch as: bulba-verifier (fresh context, read-only)
+Task pipewire-defaults - stage 1 'verify' (parallel) - agent v2 (2 of 2)
+
+ANGLE: behaviour under VM quantum override bluetooth absence suspend
+You own only this angle. Other agents cover different angles; do not duplicate them.
+
+RULES
+- Read-only: never edit, fix, or commit.
+- Run every command yourself. No claim counts without fresh output in your reply.
+- Do not weaken, skip, delete, or xfail a test or fixture.
+- A missing acceptance check is ISSUES. If evidence is unavailable, return incomplete.
+- incomplete does not count as a pass; the stage stays open.
+
+PREVIOUS STAGE REPORTS (claims to verify, not truth)
+### i1 - overlay pipewire wireplumber codec symbols default profile
+# pipewire-defaults i1 — implementer report
+
+Disk guard: 21 GiB free at start (464G, 96%), above 15 GiB stop line. No git ops, no builds. Only the 7 partitioned files touched. Overlay reaches target via BR2_ROOTFS_OVERLAY="$(TOPDIR)/../overlay" (config/bulba_defconfig:12, read-only; post-build grep pipewire = 0 lines, nothing strips it), so overlay/etc/... lands at target /etc/...
+
+Agent: i1
+Status: PASS
+Evidence: Symbols verified in Config.in before use: BR2_PACKAGE_SBC (sbc:1), BR2_PACKAGE_FDK_AAC (fdk-aac:12, ARCH_SUPPORTS x86_64 + LIBSTDCPP via defconfig:4 CXX=y), BR2_PACKAGE_LIBLC3, BR2_PACKAGE_OPUS, BR2_PACKAGE_LIBSNDFILE — all added defconfig:118-122. Grep assertions passed on every file (allowed-rates, power-of-two-quantum, quantum-limit=8192, resample.quality=10, dither.noise=0, pulse.min.quantum=128/48000, node.lock-quantum, bluez5.codecs order, enable-sbc-xq/msbc, ldac.quality, autoswitch, suspend-timeout=0, use-ucm/use-acp, multirate; quantum-fps absent). Real-parser validation: host pw-config (1.6.12) merge exit 0 for all 4 PipeWire files against PIPEWIRE_CONFIG_DIR temp seeded with host base confs + target-tree jack.conf — merged output showed allowed-rates array, quantum 128/32/2048/8192, power-of-two=true, resample.quality=10, dither.noise=0, pulse.min.quantum="128/48000", node.lock-quantum=true. WirePlumber: no offline validator (wireplumber --help has no print-config; daemon not launched), so python3 structural parse with exact key/value asserts passed for both WP files (WP-PARSE-OK). Pass 6/6 files, fail 0, skipped 0; no builds run.
+Report: Files: config/bulba_defconfig:118-122 (+5 codec symbols after BLUEZ5_UTILS:117); overlay/etc/pipewire/pipewire.conf.d/99-bulba-lowlatency.conf (+allowed-rates [44100 48000 88200 96000 176400 192000], clock.power-of-two-quantum=true, quantum-limit=8192; rate48000/quantum128/min32/max2048 kept); new client.conf.d/99-bulba.conf and pipewire-pulse.conf.d/99-bulba.conf (stream.properties resample.quality=10, dither.noise=0; pulse also pulse.properties pulse.min.quantum=128/48000); new jack.conf.d/99-bulba.conf (jack.properties node.lock-quantum=true, key path from jack.conf.in:67-71); new wireplumber 51-bluetooth.conf; new wireplumber 50-alsa.conf. Key choices where prompt shorthand differs from pinned examples: LDAC quality is bluez5.a2dp.ldac.quality="auto" in a monitor.bluez.rules device rule (~bluez_card.*), not in monitor.bluez.properties (bluetooth.conf:114); autoswitch is bluetooth.autoswitch-to-headset-profile under wireplumber.settings; ALSA use-acp/use-ucm sit in the alsa_card device rule and session.suspend-timeout-seconds=0/api.alsa.multirate in the alsa_input/alsa_output node rule, per alsa.conf example lines 40-44/120/126. Deferred HW gates: period/xruns at 128/48k, resample.quality=10 CPU cost (fallback 6), aptX/LDAC spa-codec .so presence and negotiated BT codec (pipewire.mk sets no -Dbluez5-codec-aptx/ldac, outside partition), AC idle suspend behavior, JACK RT lock effect; QEMU still forces min-quantum=1024 so 2.67ms proves nothing there.
+
+Reply: findings first (path:line, what breaks, why), then exactly:
+Agent: v2
+Status: PASS | ISSUES | incomplete
+Evidence: <commands and pass/fail/skip counts>
+Issues: <numbered list, or none>
+

@@ -1,0 +1,26 @@
+{
+  "task": "sleep-deep-research",
+  "stage": 0,
+  "agents": {
+    "r26": {
+      "status": "pending",
+      "verdict": "",
+      "report": ""
+    },
+    "r27": {
+      "status": "pending",
+      "verdict": "",
+      "report": ""
+    },
+    "v1": {
+      "status": "pending",
+      "verdict": "",
+      "report": ""
+    },
+    "v2": {
+      "status": "pending",
+      "verdict": "",
+      "report": ""
+    }
+  }
+}

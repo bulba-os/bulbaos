@@ -1,0 +1,12 @@
+{
+  "task": "oobe-error-placement",
+  "stages": [
+    {"name": "implement", "parallel": false, "agents": [
+      {"id": "i1", "angle": "oobe error labels above action row wizard shell"}
+    ]},
+    {"name": "verify", "parallel": true, "agents": [
+      {"id": "v1", "angle": "claims against code tests tampering"},
+      {"id": "v2", "angle": "behaviour under validation error focus rebuild loss"}
+    ]}
+  ]
+}

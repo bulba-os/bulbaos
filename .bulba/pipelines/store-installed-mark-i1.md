@@ -1,0 +1,8 @@
+# store-installed-mark i1 — implementer report
+
+Facts: disk 21 GiB free (>15 GiB guard, proceeded). Only de/bulba-center/src/main.rs changed (+79/-7); pre-existing worktree changes untouched, no git ops. GUI not exercised (no Xvfb run); parser covered by unit tests. Deferred D13: async/debounced search and async install with progress/cancel remain — search/install still synchronous on GTK thread. Sensitivity restored unconditionally after install per task spec, so a just-installed row shows an enabled "Installed" button (re-click would reinstall); rows parsed as already-installed start disabled with "Installed" label.
+
+Agent: i1
+Status: PASS
+Evidence: cargo test -p bulba-center --release (in de/) — red first: 8 errors cannot find function parse_search_line; after fix: running 3 tests … test result: ok. 3 passed; 0 failed; 0 ignored. cargo check -p bulba-center --release: Finished, no warnings. git diff --stat: 1 file, de/bulba-center/src/main.rs.
+Report: Files: only de/bulba-center/src/main.rs. Parse rule: new pure parse_search_line — trim line, ● prefix sets installed and is stripped, first token after mark is name (never ●), second is version; blank/●-only/single-token/NAME header lines return None and are skipped. Installed rows: title = real name, button label "Installed" and insensitive; uninstalled: "Install" enabled. Install click: disables button, on success sets label/subtitle "Installed", on failure restores "Install" and puts bulb output text in subtitle, then button.set_sensitive(true) in both cases. Tests added (0 existed): installed_line, uninstalled_line, malformed_lines (empty/whitespace/mark-only/single-token/header). Deferred D13 async work deliberately not done.

@@ -1,0 +1,62 @@
+===== stage 1 'verify' - agent v1 (1 of 2) =====
+Dispatch as: bulba-reviewer (fresh context, read-only)
+Task bulb-journal-durability - stage 1 'verify' (parallel) - agent v1 (1 of 2)
+
+ANGLE: claims against code tests tampering
+You own only this angle. Other agents cover different angles; do not duplicate them.
+
+RULES
+- Read-only: never edit, fix, or commit.
+- Run every command yourself. No claim counts without fresh output in your reply.
+- Do not weaken, skip, delete, or xfail a test or fixture.
+- A missing acceptance check is ISSUES. If evidence is unavailable, return incomplete.
+- incomplete does not count as a pass; the stage stays open.
+
+PREVIOUS STAGE REPORTS (claims to verify, not truth)
+### i1 - durable journal fsync dir modes corrupt bail
+# bulb-journal-durability i1 — implementer report
+
+Facts: disk guard df = 22G avail (>15G). Red phase: 2 of 3 new tests failed (corrupt journal accepted, dir mode 0o700 unrestored), old-journal guard passed. Green: targeted 6 passed. Full: cargo test 61 passed, 0 failed, 0 ignored across 4 binaries (58 lib + 3 bulb-dev, 0 doc).
+
+Agent: i1
+Status: PASS
+Evidence: df -h → 22G avail; cargo test --release -- corrupt_journal_bails_and_is_preserved interrupted_transaction_restores_dir_mode_on_recover old_journal_without_dir_modes_is_recovered interrupted_transaction_is_recovered failed_extraction_restores_overwritten_file transaction_rollback_restores_existing_directory_mode → 6 passed, 0 failed, 0 ignored; cd rust && cargo test --release → 61 passed, 0 failed, 0 ignored (58 lib incl. the 2 named tests, 3 bulb-dev); rustfmt --edition 2021 --check src/pkg.rs src/util.rs → FMT_OK; git diff -- rust/src/pkg.rs rust/src/util.rs confined to those two files.
+Report: Files: rust/src/pkg.rs, rust/src/util.rs only (+3 tests). Design: util::sync_dir() opens dir and sync_alls it; persist() = File::create tmp + write_all + sync_all + rename + sync_dir(parent); clear_journal() now returns Result (NotFound tolerated, parent synced; rollback captures error, commit discards via let _ because signature used without ? in install.rs); saved_dir_modes: Vec<(String,u32)> with #[serde(default)] journaled sorted by rel path, recover() restores modes after created_dirs removal (mirrors rollback order, NotFound skipped, other errors propagate); corrupt journal → with_context("parse transaction journal ...")?, journal deletion stays after successful recovery + parent sync in recover(). Risks/deliberately not done: E04 db::save before tx.commit window (install.rs:440/446) and atomic_write lacking dir sync untouched per partition; commit() still swallows clear errors; persist remains per-file (r10 pre-plan single journal not done); payload fsync (r10 T3) not done.
+
+Reply: findings first (path:line, what breaks, why), then exactly:
+Agent: v1
+Status: PASS | ISSUES | incomplete
+Evidence: <commands and pass/fail/skip counts>
+Issues: <numbered list, or none>
+
+===== stage 1 'verify' - agent v2 (2 of 2) =====
+Dispatch as: bulba-verifier (fresh context, read-only)
+Task bulb-journal-durability - stage 1 'verify' (parallel) - agent v2 (2 of 2)
+
+ANGLE: behaviour under power cut crash recovery divergence
+You own only this angle. Other agents cover different angles; do not duplicate them.
+
+RULES
+- Read-only: never edit, fix, or commit.
+- Run every command yourself. No claim counts without fresh output in your reply.
+- Do not weaken, skip, delete, or xfail a test or fixture.
+- A missing acceptance check is ISSUES. If evidence is unavailable, return incomplete.
+- incomplete does not count as a pass; the stage stays open.
+
+PREVIOUS STAGE REPORTS (claims to verify, not truth)
+### i1 - durable journal fsync dir modes corrupt bail
+# bulb-journal-durability i1 — implementer report
+
+Facts: disk guard df = 22G avail (>15G). Red phase: 2 of 3 new tests failed (corrupt journal accepted, dir mode 0o700 unrestored), old-journal guard passed. Green: targeted 6 passed. Full: cargo test 61 passed, 0 failed, 0 ignored across 4 binaries (58 lib + 3 bulb-dev, 0 doc).
+
+Agent: i1
+Status: PASS
+Evidence: df -h → 22G avail; cargo test --release -- corrupt_journal_bails_and_is_preserved interrupted_transaction_restores_dir_mode_on_recover old_journal_without_dir_modes_is_recovered interrupted_transaction_is_recovered failed_extraction_restores_overwritten_file transaction_rollback_restores_existing_directory_mode → 6 passed, 0 failed, 0 ignored; cd rust && cargo test --release → 61 passed, 0 failed, 0 ignored (58 lib incl. the 2 named tests, 3 bulb-dev); rustfmt --edition 2021 --check src/pkg.rs src/util.rs → FMT_OK; git diff -- rust/src/pkg.rs rust/src/util.rs confined to those two files.
+Report: Files: rust/src/pkg.rs, rust/src/util.rs only (+3 tests). Design: util::sync_dir() opens dir and sync_alls it; persist() = File::create tmp + write_all + sync_all + rename + sync_dir(parent); clear_journal() now returns Result (NotFound tolerated, parent synced; rollback captures error, commit discards via let _ because signature used without ? in install.rs); saved_dir_modes: Vec<(String,u32)> with #[serde(default)] journaled sorted by rel path, recover() restores modes after created_dirs removal (mirrors rollback order, NotFound skipped, other errors propagate); corrupt journal → with_context("parse transaction journal ...")?, journal deletion stays after successful recovery + parent sync in recover(). Risks/deliberately not done: E04 db::save before tx.commit window (install.rs:440/446) and atomic_write lacking dir sync untouched per partition; commit() still swallows clear errors; persist remains per-file (r10 pre-plan single journal not done); payload fsync (r10 T3) not done.
+
+Reply: findings first (path:line, what breaks, why), then exactly:
+Agent: v2
+Status: PASS | ISSUES | incomplete
+Evidence: <commands and pass/fail/skip counts>
+Issues: <numbered list, or none>
+
