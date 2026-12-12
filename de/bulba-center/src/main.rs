@@ -48,6 +48,37 @@ fn run_bulb(args: &[&str]) -> (bool, String) {
     }
 }
 
+#[derive(Debug, PartialEq, Eq)]
+struct SearchLine {
+    name: String,
+    #[allow(dead_code)] // parsed for correctness/tests; subtitle keeps full line
+    version: String,
+    installed: bool,
+}
+
+/// Parse one `bulb search` line: `[●] name version trust repo desc`.
+/// Returns None for blank/header/malformed (fewer than name+version) lines.
+fn parse_search_line(line: &str) -> Option<SearchLine> {
+    let trimmed = line.trim();
+    let installed = trimmed.starts_with('●');
+    let rest = if installed {
+        trimmed.trim_start_matches('●').trim_start()
+    } else {
+        trimmed
+    };
+    let mut parts = rest.split_whitespace();
+    let name = parts.next()?;
+    if name == "NAME" {
+        return None;
+    }
+    let version = parts.next()?;
+    Some(SearchLine {
+        name: name.to_string(),
+        version: version.to_string(),
+        installed,
+    })
+}
+
 fn build_ui(app: &adw::Application) {
     let window = adw::ApplicationWindow::builder()
         .application(app)
@@ -218,24 +249,34 @@ fn store_page() -> gtk::Box {
             }
             let mut count = 0;
             for line in output.lines().take(50) {
-                let name = line.split_whitespace().next().unwrap_or("");
-                if name.is_empty() || name == "NAME" {
+                let Some(hit) = parse_search_line(line) else {
                     continue;
-                }
+                };
                 let row = adw::ActionRow::builder()
-                    .title(name)
+                    .title(hit.name.as_str())
                     .subtitle(line.trim())
                     .build();
-                let button = gtk::Button::with_label("Install");
+                let button =
+                    gtk::Button::with_label(if hit.installed { "Installed" } else { "Install" });
+                if hit.installed {
+                    button.set_sensitive(false);
+                }
                 button.add_css_class("pill");
                 button.set_valign(gtk::Align::Center);
                 let row_for_status = row.clone();
-                let package = name.to_string();
+                let package = hit.name.clone();
                 button.connect_clicked(move |button| {
                     button.set_sensitive(false);
                     row_for_status.set_subtitle("Installing…");
                     let (ok, output) = run_bulb(&["install", &package]);
-                    row_for_status.set_subtitle(if ok { "Installed" } else { &output });
+                    if ok {
+                        button.set_label("Installed");
+                        row_for_status.set_subtitle("Installed");
+                    } else {
+                        button.set_label("Install");
+                        row_for_status.set_subtitle(&output);
+                    }
+                    button.set_sensitive(true);
                 });
                 row.add_suffix(&button);
                 list.append(&row);
@@ -250,4 +291,35 @@ fn store_page() -> gtk::Box {
     }
 
     container
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn installed_line() {
+        let hit = parse_search_line("● firefox              130.0         trusted     repo  Web browser").unwrap();
+        assert_eq!(hit.name, "firefox");
+        assert_eq!(hit.version, "130.0");
+        assert!(hit.installed);
+    }
+
+    #[test]
+    fn uninstalled_line() {
+        let hit = parse_search_line("  firefox              130.0         trusted     repo  Web browser").unwrap();
+        assert_eq!(hit.name, "firefox");
+        assert_eq!(hit.version, "130.0");
+        assert!(!hit.installed);
+    }
+
+    #[test]
+    fn malformed_lines() {
+        assert!(parse_search_line("").is_none());
+        assert!(parse_search_line("   ").is_none());
+        assert!(parse_search_line("●").is_none());
+        assert!(parse_search_line("●   ").is_none());
+        assert!(parse_search_line("firefox").is_none());
+        assert!(parse_search_line("NAME  VERSION TRUST REPO DESC").is_none());
+    }
 }
