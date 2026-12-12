@@ -184,6 +184,7 @@ fn wizard_shell(
     title: &str,
     subtitle: &str,
     body: impl IsA<gtk::Widget>,
+    feedback: Option<gtk::Box>,
     primary: Option<gtk::Button>,
     secondary: Option<gtk::Button>,
 ) -> gtk::Box {
@@ -211,6 +212,10 @@ fn wizard_shell(
     body.set_halign(gtk::Align::Fill);
     body.set_valign(gtk::Align::Fill);
     root.append(&body);
+
+    if let Some(feedback) = feedback {
+        root.append(&feedback);
+    }
 
     if primary.is_some() || secondary.is_some() {
         let actions = gtk::Box::new(gtk::Orientation::Horizontal, 12);
@@ -270,15 +275,17 @@ fn welcome_page(
     page.add(&group);
 
     let error = error_label();
+    let feedback = gtk::Box::new(gtk::Orientation::Vertical, 6);
+    feedback.append(&error);
     let next = gtk::Button::with_label(selected_language.text(Key::Continue));
     let root = wizard_shell(
         selected_language.text(Key::WindowTitle),
         selected_language.text(Key::WelcomeDescription),
         page,
+        Some(feedback),
         Some(next.clone()),
         None,
     );
-    root.append(&error);
 
     let state_for_change = state.clone();
     let timezone_for_change = timezone.clone();
@@ -354,6 +361,7 @@ fn keyboard_page(
         language.text(Key::Keyboard),
         language.text(Key::KeyboardDescription),
         page,
+        None,
         Some(next.clone()),
         None,
     );
@@ -428,6 +436,7 @@ fn network_page(
         language.text(Key::Network),
         language.text(Key::NetworkDescription),
         body,
+        None,
         Some(next.clone()),
         Some(skip.clone()),
     );
@@ -811,16 +820,18 @@ fn account_page(
     status.set_xalign(0.0);
     status.set_wrap(true);
     status.add_css_class("dim-label");
+    let feedback = gtk::Box::new(gtk::Orientation::Vertical, 6);
+    feedback.append(&error);
+    feedback.append(&status);
     let next = gtk::Button::with_label(language.text(Key::CreateAccount));
     let root = wizard_shell(
         language.text(Key::Account),
         language.text(Key::AccountDescription),
         page,
+        Some(feedback),
         Some(next.clone()),
         None,
     );
-    root.append(&error);
-    root.append(&status);
 
     let nav_weak = nav.downgrade();
     let state = state.clone();
@@ -912,6 +923,7 @@ fn finish_page(
         language.text(Key::Finish),
         language.text(Key::FinishDescription),
         body,
+        None,
         Some(finish.clone()),
         None,
     );
