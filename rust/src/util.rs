@@ -82,6 +82,20 @@ fn atomic_write_mode(path: &Path, data: &[u8], mode: u32) -> Result<()> {
     Ok(())
 }
 
+/// Fsync a directory so a create/rename/removal inside it is durable.
+pub fn sync_dir(path: &Path) -> Result<()> {
+    let dir = if path.as_os_str().is_empty() {
+        Path::new(".")
+    } else {
+        path
+    };
+    fs::File::open(dir)
+        .with_context(|| format!("open dir {}", dir.display()))?
+        .sync_all()
+        .with_context(|| format!("sync dir {}", dir.display()))?;
+    Ok(())
+}
+
 pub fn safe_file_name(name: &str) -> Result<&str> {
     if name.is_empty()
         || name == "."

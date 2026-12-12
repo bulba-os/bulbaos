@@ -271,6 +271,7 @@ impl Transaction {
             created: Vec<&'a str>,
             created_dirs: Vec<&'a str>,
             backups: Vec<JB<'a>>,
+            saved_dir_modes: Vec<(&'a str, u32)>,
         }
         #[derive(serde::Serialize)]
         struct JB<'a> {
@@ -301,20 +302,43 @@ impl Transaction {
                 })
             })
             .collect();
+        let mut saved_dir_modes: Vec<(&str, u32)> = self
+            .saved_dir_modes
+            .iter()
+            .filter_map(|(p, mode)| Some((p.strip_prefix(&self.root).ok()?.to_str()?, *mode)))
+            .collect();
+        saved_dir_modes.sort();
         let data = serde_json::to_vec(&J {
             created,
             created_dirs,
             backups,
+            saved_dir_modes,
         })?;
         let tmp = self.journal.with_extension("json.tmp");
-        fs::write(&tmp, data)?;
+        {
+            let mut f = File::create(&tmp)?;
+            f.write_all(&data)?;
+            f.sync_all()?;
+        }
         fs::rename(&tmp, &self.journal)?;
+        if let Some(parent) = self.journal.parent() {
+            crate::util::sync_dir(parent)?;
+        }
         Ok(())
     }
 
-    fn clear_journal(&self) {
-        let _ = fs::remove_file(&self.journal);
-        let _ = fs::remove_file(self.journal.with_extension("json.tmp"));
+    fn clear_journal(&self) -> Result<()> {
+        for path in [&self.journal, &self.journal.with_extension("json.tmp")] {
+            match fs::remove_file(path) {
+                Ok(()) => {}
+                Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+                Err(e) => return Err(e.into()),
+            }
+        }
+        if let Some(parent) = self.journal.parent() {
+            crate::util::sync_dir(parent)?;
+        }
+        Ok(())
     }
 
     fn ensure_parent(&mut self, dst: &Path) -> Result<()> {
@@ -447,7 +471,9 @@ impl Transaction {
         self.saved_dir_modes.clear();
         self.checked_dirs.clear();
         self.active = false;
-        self.clear_journal();
+        if let Err(e) = self.clear_journal() {
+            first_error.get_or_insert(e);
+        }
         match first_error {
             Some(e) => Err(e),
             None => Ok(()),
@@ -461,7 +487,7 @@ impl Transaction {
         self.created_dirs.clear();
         self.saved_dir_modes.clear();
         self.checked_dirs.clear();
-        self.clear_journal();
+        let _ = self.clear_journal();
     }
 }
 
@@ -474,7 +500,7 @@ impl Drop for Transaction {
 /// Roll back a transaction left behind by a crash or power loss.
 /// Called before any new transaction so a half-installed root self-heals.
 pub fn recover(root: &Path) -> Result<usize> {
-    #[derive(serde::Deserialize, Default)]
+    #[derive(serde::Deserialize)]
     struct J {
         #[serde(default)]
         created: Vec<String>,
@@ -482,6 +508,8 @@ pub fn recover(root: &Path) -> Result<usize> {
         created_dirs: Vec<String>,
         #[serde(default)]
         backups: Vec<JB>,
+        #[serde(default)]
+        saved_dir_modes: Vec<(String, u32)>,
     }
     #[derive(serde::Deserialize)]
     struct JB {
@@ -497,7 +525,8 @@ pub fn recover(root: &Path) -> Result<usize> {
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(0),
         Err(error) => return Err(error.into()),
     };
-    let journal_state: J = serde_json::from_slice(&data).unwrap_or_default();
+    let journal_state: J = serde_json::from_slice(&data)
+        .with_context(|| format!("parse transaction journal {}", journal.display()))?;
 
     let mut recovered = 0usize;
     for rel in journal_state.created.iter().rev() {
@@ -520,8 +549,18 @@ pub fn recover(root: &Path) -> Result<usize> {
     for rel in journal_state.created_dirs.iter().rev() {
         let _ = fs::remove_dir(root.join(rel));
     }
+    for (rel, mode) in &journal_state.saved_dir_modes {
+        match fs::set_permissions(root.join(rel), fs::Permissions::from_mode(*mode)) {
+            Ok(()) => {}
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+            Err(e) => return Err(e.into()),
+        }
+    }
     let _ = fs::remove_file(&journal);
     let _ = fs::remove_file(journal.with_extension("json.tmp"));
+    if let Some(parent) = journal.parent() {
+        crate::util::sync_dir(parent)?;
+    }
     Ok(recovered)
 }
 
@@ -796,6 +835,65 @@ mod tests {
             fs::metadata(&shared).unwrap().permissions().mode() & 0o7777,
             0o711
         );
+    }
+
+    #[test]
+    fn corrupt_journal_bails_and_is_preserved() {
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path().join("root");
+        let journal_dir = root.join("var/lib/bulb/tx");
+        fs::create_dir_all(&journal_dir).unwrap();
+        let journal = journal_dir.join("journal.json");
+        fs::write(&journal, b"{not json").unwrap();
+
+        let err = recover(&root).unwrap_err();
+        assert!(
+            format!("{err:#}").contains("journal"),
+            "error lacks journal context: {err:#}"
+        );
+        assert_eq!(fs::read(&journal).unwrap(), b"{not json");
+    }
+
+    #[test]
+    fn interrupted_transaction_restores_dir_mode_on_recover() {
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path().join("root");
+        let shared = root.join("usr/shared");
+        fs::create_dir_all(&shared).unwrap();
+        fs::set_permissions(&shared, fs::Permissions::from_mode(0o711)).unwrap();
+
+        let mut tx = Transaction::new(&root).unwrap();
+        let dir = tx.prepare("usr/shared", "dir").unwrap();
+        fs::set_permissions(dir, fs::Permissions::from_mode(0o700)).unwrap();
+        std::mem::forget(tx);
+
+        recover(&root).unwrap();
+        assert_eq!(
+            fs::metadata(&shared).unwrap().permissions().mode() & 0o7777,
+            0o711
+        );
+        assert!(!root.join("var/lib/bulb/tx/journal.json").exists());
+    }
+
+    #[test]
+    fn old_journal_without_dir_modes_is_recovered() {
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path().join("root");
+        let extra = root.join("usr/bin/extra");
+        fs::create_dir_all(extra.parent().unwrap()).unwrap();
+        fs::write(&extra, b"extra").unwrap();
+        let journal_dir = root.join("var/lib/bulb/tx");
+        fs::create_dir_all(&journal_dir).unwrap();
+        fs::write(
+            journal_dir.join("journal.json"),
+            br#"{"created":["usr/bin/extra"],"created_dirs":[],"backups":[]}"#,
+        )
+        .unwrap();
+
+        let recovered = recover(&root).unwrap();
+        assert_eq!(recovered, 1);
+        assert!(!extra.exists());
+        assert!(!journal_dir.join("journal.json").exists());
     }
 
     #[test]
