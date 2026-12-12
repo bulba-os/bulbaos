@@ -30,6 +30,14 @@ fn theme_selection(mode: &str) -> u32 {
     }
 }
 
+fn theme_color_scheme(mode: &str) -> adw::ColorScheme {
+    match mode {
+        "light" => adw::ColorScheme::ForceLight,
+        "dark" => adw::ColorScheme::ForceDark,
+        _ => adw::ColorScheme::Default,
+    }
+}
+
 fn dock_selection(mode: &str) -> u32 {
     match mode {
         "always" => 1,
@@ -57,13 +65,18 @@ fn appearance_page() -> adw::PreferencesPage {
     let home = std::env::var("HOME").unwrap_or_else(|_| "/root".into());
     let saved_theme = fs::read_to_string(format!("{home}/.config/bulba/theme")).unwrap_or_default();
     theme.set_selected(theme_selection(saved_theme.trim()));
+    adw::StyleManager::default().set_color_scheme(theme_color_scheme(saved_theme.trim()));
     theme.connect_selected_notify(|row| {
         let mode = match row.selected() {
             1 => "light",
             2 => "dark",
             _ => "auto",
         };
-        let _ = write_user("theme", &format!("{mode}\n"));
+        if write_user("theme", &format!("{mode}\n")) {
+            adw::StyleManager::default().set_color_scheme(theme_color_scheme(mode));
+        } else {
+            eprintln!("bulba-settings: failed to write theme {mode}");
+        }
     });
     group.add(&theme);
 
@@ -309,5 +322,13 @@ mod tests {
         assert_eq!(dock_selection("always"), 1);
         assert_eq!(dock_selection("auto"), 2);
         assert_eq!(dock_selection("broken"), 0);
+    }
+
+    #[test]
+    fn maps_theme_modes_to_color_schemes() {
+        assert_eq!(theme_color_scheme("auto"), adw::ColorScheme::Default);
+        assert_eq!(theme_color_scheme("light"), adw::ColorScheme::ForceLight);
+        assert_eq!(theme_color_scheme("dark"), adw::ColorScheme::ForceDark);
+        assert_eq!(theme_color_scheme("broken"), adw::ColorScheme::Default);
     }
 }
