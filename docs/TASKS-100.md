@@ -1,4 +1,4 @@
-# BulbaOS — task list to ideal (243 tasks)
+# BulbaOS — task list to ideal (261 tasks)
 
 Manager-owned backlog. Every task runs as its own pipeline (research if needed →
 1 implementer → 2 verifiers with different angles) and is ticked only when
@@ -345,3 +345,29 @@ experts find every control one click away, never locked or hidden behind hacks.
 - [ ] P02 Respectful copy: texts assume intelligence — short reason + action, no lecturing, no "you must", errors state cause and fix; technical detail behind a "Details" expander, never dumped raw by default (r8 Center error defect). Gate: copy audit list in screenshot review; zero raw command dumps on default screens.
 - [ ] P03 Every automation visible and reversible: auto-chosen values (refresh, VRR, quantum, power profile, drivers pruned) listed with source in Settings "Automatic" summary (extends N23), each overridable in place, override persists (N22). Gate: change any auto value → UI + readback agree after reboot.
 - [ ] P04 Power-user contract: every GUI setting mirrored in plain config files (`~/.config/bulba/*`, `/etc/bulba/*`) and CLI/env where sensible (extends N24), keyboard-complete (r12 gates), documented in one help page. No GUI-only locks, no forced wizards on expert paths (CLI install stays scriptable end-to-end). Gate: terminal-only path can reproduce every GUI default and override.
+
+## Q. App ecosystem and binary hosting — powerful next release (Q01–Q18)
+Bar (user, 2026-12-13): next release must be *powerful* — the system ships full
+of applications from day one, and new ideas keep landing here as tasks, not in
+chat. Binary hosting answer up front: GitHub Releases carries the ISOs; `.bulb`
+packages live on our own static repo server (signed index over HTTPS); recipes
+live in git. Never LFS for binaries.
+
+- [ ] Q01 Binary-hosting decision doc with measured limits/costs: GitHub release asset limits and fair-use, LFS quotas, self-hosted static repo cost, S3+CDN threshold. File: `docs/HOSTING.md`. Gate: r22 evidence cited (opened official pages), decision recorded, no invented numbers.
+- [ ] Q02 Repo server: static HTTPS hosting for `.bulb` + signed `index.json` per channel (official/community), directory layout `repo/<channel>/<arch>/`, immutable files (content = BLAKE3 name or versioned). Gate: `bulb repo add` + `bulb sync` + install from clean VM against the real URL.
+- [ ] Q03 Publishing pipeline CI→repo: merged recipes build on self-hosted runner, artifacts + index signed (keys in secrets, fail-closed per H04 pattern), uploaded atomically (tmp+rename), previous index kept on failure. Gate: broken build does not corrupt live index (test with deliberately failing recipe).
+- [ ] Q04 GitHub policy fixed: ISOs + SHA256SUMS on Releases only (2 GiB/file asset limit leaves headroom at 1.6–1.8 GiB; watch size budget I05), no `.bulb` in git/LFS ever. Gate: `.gitignore` + CI check reject >100MB binary blobs in repo.
+- [ ] Q05 Recipe factory wave 1 — core utilities (target +30): file/coreutils-class tools missing today vs catalog (bat/fd/rg class already in), chosen from r23 shortlist with upstream activity check. Gate per recipe: `bulb-dev validate` + sandbox build + smoke run + lockfile (existing recipe gates), catalog count recorded.
+- [ ] Q06 Recipe factory wave 2 — developer toolchain (+20): compilers/interpreters as recipes where sandbox-offline build is possible (vendored deps per Q08), else explicit deferral list with reason. Gate: each toolchain recipe builds offline in bwrap (network off proven).
+- [ ] Q07 Recipe factory wave 3 — desktop apps (+25): terminal alternatives, text editors, file managers, archive managers, image viewers, media players, screenshot/record tools — Wayland-native first. Gate: each launches in installed test screenshot set (I02), themed Adwaita icons present (D14 metadata).
+- [ ] Q08 Vendored-dependency policy for Rust/Go recipes: vendor tarballs BLAKE3-pinned alongside sources, cargo/go offline flags, lockfiles. Gate: previously-impossible Rust/Go candidate builds with network disabled and no host cargo registry reads.
+- [ ] Q09 Media/pro apps wave (+12): mpv-class players, audio tools, obs-class recorder where buildable; big suites (LibreOffice-class) need size budget decision first (I05) — recipe or explicit no. Gate: each app opens and plays/records in test (HW for capture devices).
+- [ ] Q10 System apps completion in catalog: settings-adjacent tools (bluetooth manager GUI, disk utility, monitor) preferring native Bulba apps (D-group) over foreign recipes. Gate: no duplicated functionality without reason recorded.
+- [ ] Q11 Recipe metadata completeness gate: every recipe carries icon, screenshots≥1 (or explicit none), license SPDX, homepage, categories — enforced in `validate`. Gate: validator fails a fixture recipe missing each field; store renders all fields (D14).
+- [ ] Q12 App catalog generation: machine-readable catalog (JSON) generated from recipes+metadata for Bulba Center, signed together with repo index. Gate: Center renders catalog-only data offline (D13/D14).
+- [ ] Q13 Upstream watch: weekly automated check for new upstream releases per recipe (hash-bump PRs), never silent auto-merge. Gate: watch script output recorded; one real bump landed through full gates.
+- [ ] Q14 Orphan policy: recipe with dead upstream/unbuildable >90 days flagged in catalog, never silently dropped. Gate: flag visible in `bulb recipe search`.
+- [ ] Q15 Preinstalled set definition for Full image: which catalog apps ship by default (browser, terminal, files, editor, media, store, settings) within ISO budget. Gate: list in release notes with per-app MB.
+- [ ] Q16 Fresh-system app proof: clean install → Spotlight finds a wave-3 app → install from repo server → launch, all in QEMU test. Gate: added to `test/uefi-install.py` or sibling test, PASS recorded.
+- [ ] Q17 Next-release definition (v0.3.0 "powerful"): release gate = B01 both-bootloader PASS + E15 A/B + M08 zero-black + N01–N20 defaults measured + catalog ≥100 recipes + Q02 repo live. Gate: `.bulba/plan.md` release checklist with each item's evidence command; release blocked until all green.
+- [ ] Q18 Ideas intake: this section is the living ideas list — manager appends every new idea here as a task with files/gate the day it appears, never chat-only. Gate: section updated in the same commit as any plan change.

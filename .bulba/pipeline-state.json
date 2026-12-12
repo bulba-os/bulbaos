@@ -116,6 +116,16 @@
       "status": "done",
       "verdict": "PASS",
       "report": ".bulba/reports/r21.md"
+    },
+    "r22": {
+      "status": "pending",
+      "verdict": "",
+      "report": ""
+    },
+    "r23": {
+      "status": "pending",
+      "verdict": "",
+      "report": ""
     }
   }
 }
