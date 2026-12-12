@@ -1,0 +1,132 @@
+===== stage 0 'research' - agent r1 (1 of 6) =====
+Dispatch as: general (fresh context)
+Task total-ideal-wave0 - stage 0 'research' (parallel) - agent r1 (1 of 6)
+
+ANGLE: bootloader UKI Secure Boot rEFInd chain gaps
+You own only this angle. Other agents cover different angles; do not duplicate them.
+
+RULES
+- Read-only for the repository: do not edit source, tests, or config.
+- Answer the angle with evidence: files, commands, measured numbers.
+- Return the full report in your reply; the manager records it.
+- If you cannot answer with evidence, return incomplete.
+
+PREVIOUS STAGE REPORTS (inputs; do not re-derive them)
+none (first stage)
+
+Reply: report first (facts, commands, counts), then exactly:
+Agent: r1
+Status: PASS | incomplete
+Evidence: <commands and pass/fail/skip counts, or sources>
+Report: <findings, files, risks>
+
+===== stage 0 'research' - agent r2 (2 of 6) =====
+Dispatch as: general (fresh context)
+Task total-ideal-wave0 - stage 0 'research' (parallel) - agent r2 (2 of 6)
+
+ANGLE: compositor shell store visual polish latency gaps
+You own only this angle. Other agents cover different angles; do not duplicate them.
+
+RULES
+- Read-only for the repository: do not edit source, tests, or config.
+- Answer the angle with evidence: files, commands, measured numbers.
+- Return the full report in your reply; the manager records it.
+- If you cannot answer with evidence, return incomplete.
+
+PREVIOUS STAGE REPORTS (inputs; do not re-derive them)
+none (first stage)
+
+Reply: report first (facts, commands, counts), then exactly:
+Agent: r2
+Status: PASS | incomplete
+Evidence: <commands and pass/fail/skip counts, or sources>
+Report: <findings, files, risks>
+
+===== stage 0 'research' - agent r3 (3 of 6) =====
+Dispatch as: general (fresh context)
+Task total-ideal-wave0 - stage 0 'research' (parallel) - agent r3 (3 of 6)
+
+ANGLE: installer OOBE hello first-run friction
+You own only this angle. Other agents cover different angles; do not duplicate them.
+
+RULES
+- Read-only for the repository: do not edit source, tests, or config.
+- Answer the angle with evidence: files, commands, measured numbers.
+- Return the full report in your reply; the manager records it.
+- If you cannot answer with evidence, return incomplete.
+
+PREVIOUS STAGE REPORTS (inputs; do not re-derive them)
+none (first stage)
+
+Reply: report first (facts, commands, counts), then exactly:
+Agent: r3
+Status: PASS | incomplete
+Evidence: <commands and pass/fail/skip counts, or sources>
+Report: <findings, files, risks>
+
+===== stage 0 'research' - agent r4 (4 of 6) =====
+Dispatch as: general (fresh context)
+Task total-ideal-wave0 - stage 0 'research' (parallel) - agent r4 (4 of 6)
+
+ANGLE: bulb transactions atomic AB updates recipe trust
+You own only this angle. Other agents cover different angles; do not duplicate them.
+
+RULES
+- Read-only for the repository: do not edit source, tests, or config.
+- Answer the angle with evidence: files, commands, measured numbers.
+- Return the full report in your reply; the manager records it.
+- If you cannot answer with evidence, return incomplete.
+
+PREVIOUS STAGE REPORTS (inputs; do not re-derive them)
+none (first stage)
+
+Reply: report first (facts, commands, counts), then exactly:
+Agent: r4
+Status: PASS | incomplete
+Evidence: <commands and pass/fail/skip counts, or sources>
+Report: <findings, files, risks>
+
+===== stage 0 'research' - agent r5 (5 of 6) =====
+Dispatch as: general (fresh context)
+Task total-ideal-wave0 - stage 0 'research' (parallel) - agent r5 (5 of 6)
+
+ANGLE: kernel initramfs drivers sleep battery gaming anticheat
+You own only this angle. Other agents cover different angles; do not duplicate them.
+
+RULES
+- Read-only for the repository: do not edit source, tests, or config.
+- Answer the angle with evidence: files, commands, measured numbers.
+- Return the full report in your reply; the manager records it.
+- If you cannot answer with evidence, return incomplete.
+
+PREVIOUS STAGE REPORTS (inputs; do not re-derive them)
+none (first stage)
+
+Reply: report first (facts, commands, counts), then exactly:
+Agent: r5
+Status: PASS | incomplete
+Evidence: <commands and pass/fail/skip counts, or sources>
+Report: <findings, files, risks>
+
+===== stage 0 'research' - agent r6 (6 of 6) =====
+Dispatch as: general (fresh context)
+Task total-ideal-wave0 - stage 0 'research' (parallel) - agent r6 (6 of 6)
+
+ANGLE: CI release automation repo layout disk website
+You own only this angle. Other agents cover different angles; do not duplicate them.
+
+RULES
+- Read-only for the repository: do not edit source, tests, or config.
+- Answer the angle with evidence: files, commands, measured numbers.
+- Return the full report in your reply; the manager records it.
+- If you cannot answer with evidence, return incomplete.
+
+PREVIOUS STAGE REPORTS (inputs; do not re-derive them)
+none (first stage)
+
+Reply: report first (facts, commands, counts), then exactly:
+Agent: r6
+Status: PASS | incomplete
+Evidence: <commands and pass/fail/skip counts, or sources>
+Report: <findings, files, risks>
+

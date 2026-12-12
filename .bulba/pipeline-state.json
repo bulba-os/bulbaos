@@ -1,0 +1,46 @@
+{
+  "task": "total-ideal-wave0",
+  "stage": 0,
+  "agents": {
+    "r1": {
+      "status": "pending",
+      "verdict": "",
+      "report": ""
+    },
+    "r2": {
+      "status": "pending",
+      "verdict": "",
+      "report": ""
+    },
+    "r3": {
+      "status": "pending",
+      "verdict": "",
+      "report": ""
+    },
+    "r4": {
+      "status": "pending",
+      "verdict": "",
+      "report": ""
+    },
+    "r5": {
+      "status": "pending",
+      "verdict": "",
+      "report": ""
+    },
+    "r6": {
+      "status": "pending",
+      "verdict": "",
+      "report": ""
+    },
+    "v1": {
+      "status": "pending",
+      "verdict": "",
+      "report": ""
+    },
+    "v2": {
+      "status": "pending",
+      "verdict": "",
+      "report": ""
+    }
+  }
+}

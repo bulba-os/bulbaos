@@ -1,0 +1,17 @@
+{
+  "task": "total-ideal-wave0",
+  "stages": [
+    {"name": "research", "parallel": true, "agents": [
+      {"id": "r1", "angle": "bootloader UKI Secure Boot rEFInd chain gaps"},
+      {"id": "r2", "angle": "compositor shell store visual polish latency gaps"},
+      {"id": "r3", "angle": "installer OOBE hello first-run friction"},
+      {"id": "r4", "angle": "bulb transactions atomic AB updates recipe trust"},
+      {"id": "r5", "angle": "kernel initramfs drivers sleep battery gaming anticheat"},
+      {"id": "r6", "angle": "CI release automation repo layout disk website"}
+    ]},
+    {"name": "verify", "parallel": true, "agents": [
+      {"id": "v1", "angle": "claims against code tests tampering"},
+      {"id": "v2", "angle": "behaviour under missing hardware crash resume constraints"}
+    ]}
+  ]
+}
