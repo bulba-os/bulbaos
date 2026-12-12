@@ -3,34 +3,34 @@
   "stage": 0,
   "agents": {
     "r1": {
-      "status": "pending",
-      "verdict": "",
-      "report": ""
+      "status": "done",
+      "verdict": "PASS",
+      "report": ".bulba/reports/r1.md"
     },
     "r2": {
-      "status": "pending",
-      "verdict": "",
-      "report": ""
+      "status": "done",
+      "verdict": "PASS",
+      "report": ".bulba/reports/r2.md"
     },
     "r3": {
-      "status": "pending",
-      "verdict": "",
-      "report": ""
+      "status": "done",
+      "verdict": "PASS",
+      "report": ".bulba/reports/r3.md"
     },
     "r4": {
-      "status": "pending",
-      "verdict": "",
-      "report": ""
+      "status": "done",
+      "verdict": "PASS",
+      "report": ".bulba/reports/r4.md"
     },
     "r5": {
-      "status": "pending",
-      "verdict": "",
-      "report": ""
+      "status": "done",
+      "verdict": "PASS",
+      "report": ".bulba/reports/r5.md"
     },
     "r6": {
-      "status": "pending",
-      "verdict": "",
-      "report": ""
+      "status": "done",
+      "verdict": "PASS",
+      "report": ".bulba/reports/r6.md"
     },
     "v1": {
       "status": "pending",
@@ -38,6 +38,36 @@
       "report": ""
     },
     "v2": {
+      "status": "pending",
+      "verdict": "",
+      "report": ""
+    },
+    "r7": {
+      "status": "pending",
+      "verdict": "",
+      "report": ""
+    },
+    "r8": {
+      "status": "pending",
+      "verdict": "",
+      "report": ""
+    },
+    "r9": {
+      "status": "pending",
+      "verdict": "",
+      "report": ""
+    },
+    "r10": {
+      "status": "pending",
+      "verdict": "",
+      "report": ""
+    },
+    "r11": {
+      "status": "pending",
+      "verdict": "",
+      "report": ""
+    },
+    "r12": {
       "status": "pending",
       "verdict": "",
       "report": ""
