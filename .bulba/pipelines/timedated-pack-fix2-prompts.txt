@@ -1,0 +1,28 @@
+===== stage 2 'fix2' - agent f2 (1 of 1) =====
+Dispatch as: bulba-implementer (fresh context)
+Task timedated-pack - stage 2 'fix2' (serial) - agent f2 (1 of 1)
+
+ANGLE: pack hostnamed binary core complete activation
+You own only this angle. Other agents cover different angles; do not duplicate them.
+
+RULES
+- Exactly one task, smallest diff. No git commit, push, reset, or checkout.
+- Test-first where practical; run the task's tests and read the real output.
+- Do not tick the plan. Report files, commands, counts, risks.
+- If blocked, stop and name the missing fact.
+
+PREVIOUS STAGE REPORTS (inputs; do not re-derive them)
+### f1 - pack timedate1 dbus companions core audit groups
+# timedated-pack fix f1 — implementer report
+
+Agent: f1
+Status: PASS
+Evidence: df guard 73G avail (>15G) develop. bash -n ok sh -n ok (2 pass). grep -n timedate =4 hits: :46 usr/lib/systemd/systemd-timedated, :59 system-services/org.freedesktop.timedate1.service, :60 system.d/org.freedesktop.timedate1.conf, :102 pre-existing timedatectl. Literal grep -c timedate1 =2 companions only (binary systemd-timedated no 1); correct paths binary+2 =3 under timedate. Stub-TOOL fixture /tmp/timedated-pack-fix.W3lUF8 (sources copied read-only real target, never packed real): exit0 9 stub pack calls, 10/10 cmp identical: stage-core binary+unit+timedate1 service+conf+hostname1 service+conf, stage-logind login1 service+conf, stage-resolved resolve1 service+conf. grep polkit defconfig absent skipped. No git ops.
+Report: scripts/split-systemd.sh only (+8 lines this task; diff vs HEAD also prior i1 :46 binary). Audit: timedate1 target service+conf yes was no → added core :59-60; login1 yes/no → logind :83-84; resolve1 yes/no → resolved :97-98; hostname1 yes/no → core :61-62. Polkit defconfig none → no .policy any (existing systemd1.policy :58 untouched). Deliberately not done: timesync1/network1 companions present target outside enumerated audit scope; real-target/real packing skipped stub+fixture per instruction. Risk literal timedate1 grep 2 due binary naming paths correct fixture-proven.
+
+Reply: report first (facts, commands, counts), then exactly:
+Agent: f2
+Status: PASS | incomplete
+Evidence: <commands and pass/fail/skip counts, or sources>
+Report: <findings, files, risks>
+

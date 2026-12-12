@@ -1,0 +1,8 @@
+# timedated-pack reverify v1 — claims against code tests tampering
+
+No scoped findings. split-systemd.sh:46,59-62,83-84,97-98 add binary + eight D-Bus companion lines; nothing else scoped diff changes. Polkit .policy files exist target (timedate1/hostname1/login1/resolve1) stay unpacked :58-pre-existing-only; claim checked inert unset polkit config outside D-Bus-companion scope.
+
+Agent: v1
+Status: PASS
+Evidence: bash -n exit0 sh -n exit0 (2 pass/0 fail). grep timedate|timedate1|login1|resolve1|hostname1 → :46 systemd-timedated, :59 timedate1.service, :60 timedate1.conf, :61 hostname1.service, :62 hostname1.conf, :83 login1.service, :84 login1.conf, :97 resolve1.service, :98 resolve1.conf, :102 timedatectl pre-existing; grep -c timedate=4 timedate1=2 exactly claimed. git diff HEAD split-systemd.sh 1 file 11ins/2del (f1 +8 companions +2 backslash-carry, i1 :46 binary) 0 test/assert touched no skipped/weakened scope. Stub fixture /tmp/timedated-pack-verify2.riPBO2 16 sources cp -a read-only target TOOL stub ROOT/OUT /tmp never real packing 0 .bulb → exit0 9 pack calls cmp vs real target 10/10 pass: stage-core timedated+unit(loop)+timedate1 svc/conf+hostname1 svc/conf, stage-logind login1 svc/conf, stage-resolved resolve1 svc/conf. Negative control HEAD script same fixture exit0 9 calls 6/6 sampled absent (binary timedate1 pair hostname1 login1 resolve1) assertions fail HEAD proof. Polkit verified buildroot/.config # BR2_PACKAGE_POLKIT not set # SYSTEMD_POLKIT not set configs grep0. Real target sha before=after diff identical 10/10 (timedated b2c31a06… unit 7583cfdf… timedate1.svc 0f3891c4… conf f34b0a01… hostname1.svc b3bed9d6… conf 98e7eb57… login1.svc b587e7aa… conf 8c12da23… resolve1.svc 5fc8808f… conf 1586cbab…).
+Issues: none

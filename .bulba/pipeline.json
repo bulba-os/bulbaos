@@ -110,6 +110,16 @@
       ]
     },
     {
+      "name": "fix2",
+      "parallel": false,
+      "agents": [
+        {
+          "id": "f2",
+          "angle": "append dated errata superseded wave0 claims counts"
+        }
+      ]
+    },
+    {
       "name": "verify",
       "parallel": true,
       "agents": [

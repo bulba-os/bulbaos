@@ -1,0 +1,66 @@
+===== stage 2 'verify' - agent v1 (1 of 2) =====
+Dispatch as: bulba-reviewer (fresh context, read-only)
+Task loader-full-logo - stage 2 'verify' (parallel) - agent v1 (1 of 2)
+
+ANGLE: claims against code tests tampering
+You own only this angle. Other agents cover different angles; do not duplicate them.
+
+RULES
+- Read-only: never edit, fix, or commit.
+- Run every command yourself. No claim counts without fresh output in your reply.
+- Do not weaken, skip, delete, or xfail a test or fixture.
+- A missing acceptance check is ISSUES. If evidence is unavailable, return incomplete.
+- incomplete does not count as a pass; the stage stays open.
+
+PREVIOUS STAGE REPORTS (claims to verify, not truth)
+### f1 - wire decoder tests malformed coverage pixel cap
+# loader-full-logo fix f1 — implementer report
+
+Files: boot/bulba-boot/src/decoder.rs (new pure pub(crate) decode/fit/scale + MAX_PIXELS=3840*2160 cap: over-cap fit_rect → zero rect → existing draw_embedded_logo Err → orange-band fallback, scale_pixels → empty; clippy div_ceil equivalent), boot/bulba-boot/src/main.rs (mod decoder; use decoder::{decode_bmp24, fit_rect, scale_pixels}; helpers + old #[cfg(test)] block deleted, draw/fallback unchanged), boot/bulba-boot/tests/decoder.rs (new include!("../src/decoder.rs") 16 tests incl len<54/magic/header<40/planes/bpp/compression/width<=0/height0+INT_MIN+INT_MAX/huge width/offset UINT_MAX+beyond+truncated/padding/top-down, cap boundary+over-cap, real asset 1280x660). Cargo.toml untouched (test autodiscovery works).
+Commands (boot/bulba-boot/): red cargo test --test decoder → fail couldn't find tests/../src/decoder.rs exit101; cargo test → decoder16 passed logic8 passed 0 failed/ignored; cargo build --locked --target x86_64-unknown-uefi --release --features bin PASS EFI 2585088 bytes; cargo clippy --all-targets -- -D warnings PASS (after 3 lint fixes test helper/div_ceil); cargo fmt --check exit0. Disk before/after 73G avail (>15 guard).
+Risks HW/QEMU first-frame GOP still deferred inherited unchanged. Deliberately not done Cargo.toml edit git op tick.
+
+Agent: f1
+Status: PASS
+Evidence: cargo test decoder16 + logic8 =24 passed/0 failed/0 ignored; uefi release build PASS EFI2585088; host clippy --all-targets -D warnings PASS; fmt --check exit0; df73G.
+Report: Decoder extracted src/decoder.rs pub(crate) identical behaviour orange-band fallback; wired host tests all malformed branches + real 1280x660; dest pixel cap 3840*2160 fit/scale over-cap tests. Risk HW frame unverified Cargo.toml untouched.
+
+Reply: findings first (path:line, what breaks, why), then exactly:
+Agent: v1
+Status: PASS | ISSUES | incomplete
+Evidence: <commands and pass/fail/skip counts>
+Issues: <numbered list, or none>
+
+===== stage 2 'verify' - agent v2 (2 of 2) =====
+Dispatch as: bulba-verifier (fresh context, read-only)
+Task loader-full-logo - stage 2 'verify' (parallel) - agent v2 (2 of 2)
+
+ANGLE: behaviour under missing GOP keypress timeout hang
+You own only this angle. Other agents cover different angles; do not duplicate them.
+
+RULES
+- Read-only: never edit, fix, or commit.
+- Run every command yourself. No claim counts without fresh output in your reply.
+- Do not weaken, skip, delete, or xfail a test or fixture.
+- A missing acceptance check is ISSUES. If evidence is unavailable, return incomplete.
+- incomplete does not count as a pass; the stage stays open.
+
+PREVIOUS STAGE REPORTS (claims to verify, not truth)
+### f1 - wire decoder tests malformed coverage pixel cap
+# loader-full-logo fix f1 — implementer report
+
+Files: boot/bulba-boot/src/decoder.rs (new pure pub(crate) decode/fit/scale + MAX_PIXELS=3840*2160 cap: over-cap fit_rect → zero rect → existing draw_embedded_logo Err → orange-band fallback, scale_pixels → empty; clippy div_ceil equivalent), boot/bulba-boot/src/main.rs (mod decoder; use decoder::{decode_bmp24, fit_rect, scale_pixels}; helpers + old #[cfg(test)] block deleted, draw/fallback unchanged), boot/bulba-boot/tests/decoder.rs (new include!("../src/decoder.rs") 16 tests incl len<54/magic/header<40/planes/bpp/compression/width<=0/height0+INT_MIN+INT_MAX/huge width/offset UINT_MAX+beyond+truncated/padding/top-down, cap boundary+over-cap, real asset 1280x660). Cargo.toml untouched (test autodiscovery works).
+Commands (boot/bulba-boot/): red cargo test --test decoder → fail couldn't find tests/../src/decoder.rs exit101; cargo test → decoder16 passed logic8 passed 0 failed/ignored; cargo build --locked --target x86_64-unknown-uefi --release --features bin PASS EFI 2585088 bytes; cargo clippy --all-targets -- -D warnings PASS (after 3 lint fixes test helper/div_ceil); cargo fmt --check exit0. Disk before/after 73G avail (>15 guard).
+Risks HW/QEMU first-frame GOP still deferred inherited unchanged. Deliberately not done Cargo.toml edit git op tick.
+
+Agent: f1
+Status: PASS
+Evidence: cargo test decoder16 + logic8 =24 passed/0 failed/0 ignored; uefi release build PASS EFI2585088; host clippy --all-targets -D warnings PASS; fmt --check exit0; df73G.
+Report: Decoder extracted src/decoder.rs pub(crate) identical behaviour orange-band fallback; wired host tests all malformed branches + real 1280x660; dest pixel cap 3840*2160 fit/scale over-cap tests. Risk HW frame unverified Cargo.toml untouched.
+
+Reply: findings first (path:line, what breaks, why), then exactly:
+Agent: v2
+Status: PASS | ISSUES | incomplete
+Evidence: <commands and pass/fail/skip counts>
+Issues: <numbered list, or none>
+
