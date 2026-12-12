@@ -76,6 +76,18 @@
         {
           "id": "r18",
           "angle": "recovery environment hold R reinstall rollback offline bundle"
+        },
+        {
+          "id": "r19",
+          "angle": "PipeWire defaults quality latency quantum resampler bluetooth"
+        },
+        {
+          "id": "r20",
+          "angle": "Wayland defaults VRR tearing HDR color depth scanout"
+        },
+        {
+          "id": "r21",
+          "angle": "auto maximum refresh default user override self configuration"
         }
       ]
     },

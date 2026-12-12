@@ -1,0 +1,66 @@
+===== stage 0 'research' - agent r19 (19 of 21) =====
+Dispatch as: general (fresh context)
+Task total-ideal-wave0 - stage 0 'research' (parallel) - agent r19 (19 of 21)
+
+ANGLE: PipeWire defaults quality latency quantum resampler bluetooth
+You own only this angle. Other agents cover different angles; do not duplicate them.
+
+RULES
+- Read-only for the repository: do not edit source, tests, or config.
+- Answer the angle with evidence: files, commands, measured numbers.
+- Return the full report in your reply; the manager records it.
+- If you cannot answer with evidence, return incomplete.
+
+PREVIOUS STAGE REPORTS (inputs; do not re-derive them)
+none (first stage)
+
+Reply: report first (facts, commands, counts), then exactly:
+Agent: r19
+Status: PASS | incomplete
+Evidence: <commands and pass/fail/skip counts, or sources>
+Report: <findings, files, risks>
+
+===== stage 0 'research' - agent r20 (20 of 21) =====
+Dispatch as: general (fresh context)
+Task total-ideal-wave0 - stage 0 'research' (parallel) - agent r20 (20 of 21)
+
+ANGLE: Wayland defaults VRR tearing HDR color depth scanout
+You own only this angle. Other agents cover different angles; do not duplicate them.
+
+RULES
+- Read-only for the repository: do not edit source, tests, or config.
+- Answer the angle with evidence: files, commands, measured numbers.
+- Return the full report in your reply; the manager records it.
+- If you cannot answer with evidence, return incomplete.
+
+PREVIOUS STAGE REPORTS (inputs; do not re-derive them)
+none (first stage)
+
+Reply: report first (facts, commands, counts), then exactly:
+Agent: r20
+Status: PASS | incomplete
+Evidence: <commands and pass/fail/skip counts, or sources>
+Report: <findings, files, risks>
+
+===== stage 0 'research' - agent r21 (21 of 21) =====
+Dispatch as: general (fresh context)
+Task total-ideal-wave0 - stage 0 'research' (parallel) - agent r21 (21 of 21)
+
+ANGLE: auto maximum refresh default user override self configuration
+You own only this angle. Other agents cover different angles; do not duplicate them.
+
+RULES
+- Read-only for the repository: do not edit source, tests, or config.
+- Answer the angle with evidence: files, commands, measured numbers.
+- Return the full report in your reply; the manager records it.
+- If you cannot answer with evidence, return incomplete.
+
+PREVIOUS STAGE REPORTS (inputs; do not re-derive them)
+none (first stage)
+
+Reply: report first (facts, commands, counts), then exactly:
+Agent: r21
+Status: PASS | incomplete
+Evidence: <commands and pass/fail/skip counts, or sources>
+Report: <findings, files, risks>
+

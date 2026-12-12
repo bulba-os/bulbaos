@@ -73,31 +73,46 @@
       "report": ".bulba/reports/r12.md"
     },
     "r13": {
-      "status": "pending",
-      "verdict": "",
-      "report": ""
+      "status": "done",
+      "verdict": "PASS",
+      "report": ".bulba/reports/r13.md"
     },
     "r14": {
-      "status": "pending",
-      "verdict": "",
-      "report": ""
+      "status": "done",
+      "verdict": "PASS",
+      "report": ".bulba/reports/r14.md"
     },
     "r15": {
-      "status": "pending",
-      "verdict": "",
-      "report": ""
+      "status": "done",
+      "verdict": "PASS",
+      "report": ".bulba/reports/r15.md"
     },
     "r16": {
-      "status": "pending",
-      "verdict": "",
-      "report": ""
+      "status": "done",
+      "verdict": "PASS",
+      "report": ".bulba/reports/r16.md"
     },
     "r17": {
+      "status": "done",
+      "verdict": "PASS",
+      "report": ".bulba/reports/r17.md"
+    },
+    "r18": {
+      "status": "done",
+      "verdict": "PASS",
+      "report": ".bulba/reports/r18.md"
+    },
+    "r19": {
       "status": "pending",
       "verdict": "",
       "report": ""
     },
-    "r18": {
+    "r20": {
+      "status": "pending",
+      "verdict": "",
+      "report": ""
+    },
+    "r21": {
       "status": "pending",
       "verdict": "",
       "report": ""

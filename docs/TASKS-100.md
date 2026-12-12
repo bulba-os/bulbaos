@@ -1,4 +1,4 @@
-# BulbaOS — task list to ideal (215 tasks)
+# BulbaOS — task list to ideal (243 tasks)
 
 Manager-owned backlog. Every task runs as its own pipeline (research if needed →
 1 implementer → 2 verifiers with different angles) and is ticked only when
@@ -284,3 +284,64 @@ M01/M05/M06/M07/M08 (single-owner splash + timeline gate) → M15–M20 (recover
 I01–I05 + C01 (zero-input install, deterministic session) → D12/D13 + C05–C10
 (store/shell fixes) → C03 (layer-shell) → D01–D11 (settings) → I13 + L (hello/OOBE
 visuals) → K (i18n) → F (kernel/hw, incl. M11–M14 budgets) → G (gaming) → H (CI/site) → I/J release polish.
+
+## N. Defaults: PipeWire quality+latency, Wayland picture+latency (N01–N20)
+Bar (user, 2026-12-13): everything that makes sound and picture better is ON
+by default where hardware supports it. No settings archaeology for the user;
+toggles exist for the few tradeoffs (latency vs battery/CPU, VRR, scaling).
+
+### Audio — PipeWire/WirePlumber (N01–N10)
+- [ ] N01 Default PipeWire profile audited and shipped in overlay: base rate 48000, allowed rates up to 192000 auto per device, quantum policy below. Files: `overlay/etc/pipewire/pipewire.conf.d/` (99-bulba-lowlatency.conf exists), WirePlumber configs. Gate: `pw-top`/metadata dump recorded, period = quantum/rate shown.
+- [ ] N02 Latency-first quantum default: 128@48k (≈2.7ms period) for gaming/pro, exposed as Settings→Sound "Latency" (64/128/256/512/1024) with ms readout, remembered per device class. Gate: pw-top avg latency recorded per step; xruns=0 in 10min playback+record test.
+- [ ] N03 Sample-rate quality: device-native rate preferred (no forced resample), allowed 44100/48000/88200/96000/176400/192000. Gate: metadata shows device rate locked for a 96k interface (HW) / QEMU null-sink loop.
+- [ ] N04 Resampler quality: high-quality resampler configured (source-rate conversion only when rates differ), CPU cost measured. Gate: resample path active only on rate mismatch; CPU % in pw-top recorded.
+- [ ] N05 WirePlumber ALSA/UCM rules complete: built-in mic/speaker routes per hardware profile (bulba-hwdetect), pro-audio profile auto-selected for studio interfaces. Gate: route dump per profile fixture; no silent wrong-device defaults.
+- [ ] N06 Bluetooth audio best-codec default: A2DP priority LDAC > aptX HD > aptX > AAC > SBC by adapter/controller support, mSBC/HFP wideband for calls. Files: WirePlumber bluetooth config. Gate (HW): codec from `wpctl`/bluetooth log per headset class.
+- [ ] N07 Compatibility always on: pipewire-pulse + pipewire-jack + ALSA plugin active by default (Wine/DAW/guitar chain works out of box). Gate: PulseAudio client, JACK client and ALSA client all open streams simultaneously in test.
+- [ ] N08 Power-aware suspend policy: no idle-suspend for pro/USB interfaces on AC; battery profile may suspend idle sinks to save power (explicit tradeoff, default AC=quality). Files: session config + bulba-power hook. Gate: sink stays awake on AC 10min idle; battery behaviour recorded.
+- [ ] N09 RT plumbing verified end-to-end: rtprio 95 (exists), memlock unlimited, `pw-top` shows RT scheduling actually applied (not fallback). Gate: checks in install test (`ulimit -r/-l`, pw-top RT column).
+- [ ] N10 Audio measurement harness `scripts/measure-audio.sh`: loopback latency (pwcat/pw-loopback class), xrun counter, rate/quantum report. Gate: numbers in PERFORMANCE.md; regression = release fail.
+
+### Display/compositor — Wayland picture quality + latency (N11–N20)
+Default rule: enable automatically when connector/GPU/link reports support; show state in Settings→Displays and Control Center; never silently degrade.
+
+- [ ] N11 VRR auto-on: compositor calls Smithay `use_vrr(true)` when `vrr_supported`, plus variable-refresh reporting to clients (`Refresh::variable`, r9 task 4). Toggle default ON. Files: `de/bulba-comp/src/udev.rs:1405,1050-1066`. Gate (HW): presented refresh tracks actual frame interval ±10%; QEMU shows capability plumbing only.
+- [ ] N12 Tearing control for games: expose `wp_tearing_control` (Smithay bump or custom protocol impl, r9 task 5), allow-tearing default for fullscreen games. Gate (HW): tearing client presents without vblank wait in frame-time log; protocol global advertised.
+- [ ] N13 Direct scanout default (link C03 layer-shell): fullscreen games scan out, copies=0. Gate: scanout assignment ≥99% frames logged (HW final).
+- [ ] N14 Cursor plane + SKIP_CURSOR_ONLY_UPDATES default (r9 task 3): pointer-only moves never submit swapchain frames. Gate (HW): cursor-plane assignment logged; QEMU partial.
+- [ ] N15 Idle-stop damage-driven repaint (r9 task 1): no refresh-rate wakeups at idle — latency features must not burn battery. Gate: idle wakeups ≤2/min, input latency unchanged (≤1 frame).
+- [ ] N16 HDR auto path: color-management protocol + 10-bit path where GPU/panel/link support, SDR fallback with correct tone mapping, default auto. Files: comp color pipeline (depends on Smithay rev capabilities — r20 decides). Gate (HW HDR monitor): HDR metadata present; SDR screenshots unchanged.
+- [ ] N17 Max bits-per-channel auto: highest BPC the link+panel+GPU negotiate (8 vs 10) chosen automatically, reported in Displays settings. Gate (HW): DRM connector bpc matches panel spec per test monitor.
+- [ ] N18 Fractional scaling: compositor fractional-scale support + sensible default scale by DPI class (100% <150dpi, 125–150% HiDPI), games keep integer/native via scanout. Gate: screenshots at 100/125/150% no blurry-client regressions beyond protocol limits.
+- [ ] N19 Input latency defaults: mouse accel profile flat available as "Gaming pointer" toggle (default accel-on for desktop feel, gaming profile one switch), keyboard repeat/delay in Settings, touchpad defaults sane. Files: comp libinput config + settings rows. Gate: input→presented delta logged (r9 task 7 method) per profile.
+- [ ] N20 Game Mode one-switch profile (default auto on fullscreen game): VRR+tearing on, scanout priority, PipeWire quantum→128 (N02), MangoHud on (G06), scx game tuning. Toggle in Control Center + Settings→Power/Displays. Gate (HW): one game session shows all states active in logs; toggling off restores desktop defaults exactly.
+
+## Order of execution (updated)
+Wave 0 research (r1–r20) → verify pair → B01/B02 (UKI-first) → M02–M04 (logo
+continuity) → E01–E07 → E14/E15 (A/B) → M01/M05–M08 (single-owner splash +
+timeline gate) → M15–M20 (recovery) → N01–N20 defaults (PipeWire/Wayland,
+with C03 layer-shell + C19/C20 measurements) → I01–I05 + C01 → D12/D13 + C05–C10
+→ D01–D11 (settings incl. Sound/Displays rows) → I13 + L (hello/OOBE visuals) →
+K (i18n) → F (kernel/hw incl. M11–M14) → G (gaming incl. N20 Game Mode) →
+H (CI/site) → I/J release polish.
+
+### Refresh rate and self-configuration defaults (N21–N24)
+Bar (user, 2026-12-13): monitor always runs at its maximum refresh by default
+(never silently stuck at 60Hz because of us); the system self-configures, but
+any user choice — above all an advanced user's — wins permanently and stays
+easy to change. No fighting the system.
+
+- [ ] N21 Max-refresh default: output init selects the highest refresh at the panel's native/preferred resolution (EDID preferred resolution first, then max refresh within link capability), never a hardcoded 60Hz. Files: `de/bulba-comp/src/udev.rs` mode pick (currently connector-preferred only, :1041-1045) + connector mode enumeration. Gate (HW): 144/165/240Hz panel reports that rate in `wlr-randr`-equivalent/IPC dump on first boot; QEMU shows selection logic over fixture mode lists (unit test).
+- [ ] N22 User choice wins forever: refresh/resolution/scale/VRR set in Settings→Displays persists per connector (EDID serial/name) in `~/.config/bulba/display.conf` (plain editable file, same pattern as theme/dock files) and is applied verbatim at every output init/hotplug — auto-selection runs only when no saved choice exists. Gate: set 120Hz manually → reboot/hotplug → still 120Hz (test); delete config → auto max returns.
+- [ ] N23 Self-configuration transparency: one Settings→Displays/Audio/Power "Automatic" summary shows every auto-chosen default (refresh, VRR, scale, quantum, power profile) with its source (EDID/hwdetect/user) and a per-item override; nothing auto-applies invisibly. Gate: screenshot + readback values match actual state (r8 harness).
+- [ ] N24 Advanced escape hatches: every automatic default also settable via plain config files and CLI (`bulba` subcommand or documented env/config keys), effective without reboot where the compositor supports mode-set (D07 IPC), documented in one man/help page. No GUI-only locked settings. Gate: advanced path changes refresh+quantum from terminal alone, survives reboot via N22 persistence.
+
+### Dual audience — simple for beginners, powerful for experts (P01–P04)
+Bar (user, 2026-12-13): the system must be good for both. Treating users as
+incapable makes it unpleasant for capable ones. Defaults carry beginners;
+experts find every control one click away, never locked or hidden behind hacks.
+
+- [ ] P01 Progressive disclosure everywhere: simple view shows the few decisions that matter; advanced sections sit one click away (expander/Advanced pattern), never removed. Applies to installer, OOBE, settings, store, control center. Gate (r8 harness): beginner path ≤ limits in I06; every advanced control reachable in ≤2 clicks from its simple parent.
+- [ ] P02 Respectful copy: texts assume intelligence — short reason + action, no lecturing, no "you must", errors state cause and fix; technical detail behind a "Details" expander, never dumped raw by default (r8 Center error defect). Gate: copy audit list in screenshot review; zero raw command dumps on default screens.
+- [ ] P03 Every automation visible and reversible: auto-chosen values (refresh, VRR, quantum, power profile, drivers pruned) listed with source in Settings "Automatic" summary (extends N23), each overridable in place, override persists (N22). Gate: change any auto value → UI + readback agree after reboot.
+- [ ] P04 Power-user contract: every GUI setting mirrored in plain config files (`~/.config/bulba/*`, `/etc/bulba/*`) and CLI/env where sensible (extends N24), keyboard-complete (r12 gates), documented in one help page. No GUI-only locks, no forced wizards on expert paths (CLI install stays scriptable end-to-end). Gate: terminal-only path can reproduce every GUI default and override.
