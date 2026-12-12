@@ -398,10 +398,15 @@ pub fn run_udev() {
     });
 
     if let Some((device_id, path)) = primary_device {
-        let node = DrmNode::from_dev_id(device_id).expect("failed to get primary node");
-        state
-            .device_added(node, path)
-            .expect("failed to initialize primary node");
+        if let Err(err) = DrmNode::from_dev_id(device_id)
+            .map_err(DeviceAddError::DrmNode)
+            .and_then(|node| state.device_added(node, &path))
+        {
+            error!(
+                "Failed to initialize primary device {device_id} ({}): {err}",
+                path.display()
+            );
+        }
     }
 
     let primary_device_id = primary_device.map(|(device_id, _)| device_id);
@@ -430,6 +435,39 @@ pub fn run_udev() {
         primary_gpu
     } else {
         primary_node.unwrap_or(primary_gpu)
+    };
+    // The primary device can fail (e.g. cold-boot DRM master race) while a
+    // secondary succeeded. device_added() only registers a backend on
+    // success, so an empty map means nothing initialized: exit cleanly so
+    // bulba-session's relaunch loop retries, instead of panicking below.
+    // ponytail: blind relaunch stays until deterministic VT takeover lands.
+    let renderer_node = if state.backend_data.backends.is_empty() {
+        error!(
+            "No DRM device could be initialized (primary {primary_gpu} failed; no secondary succeeded); exiting so the session can retry"
+        );
+        return;
+    } else if state
+        .backend_data
+        .gpus
+        .single_renderer(&renderer_node)
+        .is_ok()
+    {
+        renderer_node
+    } else if let Some(node) = state.backend_data.backends.values().find_map(|backend| {
+        backend
+            .render_node
+            .filter(|node| state.backend_data.gpus.single_renderer(node).is_ok())
+    }) {
+        warn!(
+            ?node,
+            "Primary renderer unavailable; using renderer of an initialized device"
+        );
+        node
+    } else {
+        error!(
+            "Initialized DRM devices expose no usable renderer; exiting so the session can retry"
+        );
+        return;
     };
     state.backend_data.primary_gpu = renderer_node;
 
