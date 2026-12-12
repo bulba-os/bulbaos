@@ -1,0 +1,963 @@
+===== stage 1 'fix' - agent f1 (1 of 1) =====
+Dispatch as: bulba-implementer (fresh context)
+Task total-ideal-wave0 - stage 1 'fix' (serial) - agent f1 (1 of 1)
+
+ANGLE: append correction flags NVK RTX dir sync wording
+You own only this angle. Other agents cover different angles; do not duplicate them.
+
+RULES
+- Exactly one task, smallest diff. No git commit, push, reset, or checkout.
+- Test-first where practical; run the task's tests and read the real output.
+- Do not tick the plan. Report files, commands, counts, risks.
+- If blocked, stop and name the missing fact.
+
+PREVIOUS STAGE REPORTS (inputs; do not re-derive them)
+### r1 - bootloader UKI Secure Boot rEFInd chain gaps
+# r1 — bootloader UKI Secure Boot rEFInd chain gaps
+
+**bulba-boot (`boot/bulba-boot/`) — prototype, live-ISO-only.** Rust UEFI manager 0.2.0 (`Cargo.toml:2-3`, uefi 0.41.0:17). Discovers `*.efi` in `\EFI\Linux` (`src/main.rs:26,121-135`), prefers `bulbaos.efi`, sorts `bulbaos-recovery.efi` last (`src/logic.rs:123-155`). Recovery via hold-R 1500 ms (`logic.rs:3,19-41`; `main.rs:239-241`) or Recovery scan code (`main.rs:247-251`); failed load returns to menu with timeout disabled (`main.rs:82-86`). Timeout drift: `MENU_TIMEOUT_MS=1200` (`logic.rs:4`) vs README's five seconds (`README.md:9`). Only integration: `scripts/mkiso-uefi.sh:42-43` installs it as `BOOTX64.EFI` beside `bulbaos-live.efi`. It creates no NVRAM entry (`README.md:62,79`), does no signing (`README.md:77`), states "No hardware boot testing has been performed" (`README.md:89`). Verified: built artifact (48K) has **no signature** (`sbverify --list`: "No signature table present"). Installer never installs it; default GRUB ISO never includes it. 8 host tests exist (`tests/logic.rs`), not run this wave.
+
+**Build chain.** `scripts/mkiso.sh:13,59-61` runs `build-uki.sh --check`, builds UKI, then `sign-secureboot.sh --check-release` + full signing, then squashfs; live media is hybrid GRUB with raw kernel+initrd (`mkiso.sh:63-95,101-106`). `scripts/build-uki.sh:57` embeds cmdline `root=LABEL=BULBAOS-ROOT … resume=LABEL=BULBAOS-SWAP`, builds with host ukify (`:63-72`), signs+verifies twice (`:73-83`). `scripts/sign-secureboot.sh` signs bzImage, systemd-boot, rEFInd+drivers, `bulba.efi` (`:404-417`), NVIDIA modules (`:419-423`), installs only PK/KEK/db certs+`.auth` (`:425-428`), enforces kernel module-sig trust chain (`:90-114`). Verified locally: `sbverify --cert keys/db.crt` → OK on `buildroot/output/images/bulba.efi`, target `refind_x64.efi`, target `systemd-bootx64.efi`. Weak spot: `scripts/mkiso-uefi.sh:24-35` reinvents ukify and **silently skips signing** if `db.key`/`sbsign` absent; ESP has no recovery UKI and no fallback loader (`:39-43`).
+
+**Installer branches.** Default systemd-boot (`installer/bulba-install.sh:17,39-42`); GUI exposes the choice (`de/bulba-installer/src/main.rs:295-298`). Both branches copy the **raw kernel+initrd** (`bulba-install.sh:212-214`), regenerate initramfs with booster in chroot (`:194-197`), and **never copy the signed `bulba.efi`** (0 hits). systemd-boot: entry with `options` (`:217-232`, cmdline `:213` uses `root=PARTUUID=… rootflags=subvol=@root`). rEFInd: manual `menuentry` loader/initrd/options plus fallback copy (`:234-249`). NVRAM via `efibootmgr -c` gated by `grep BulbaOS` (`:373-378`). `config/bulba_defconfig:6-7` enables both `BR2_PACKAGE_SYSTEMD_BOOT` and `BR2_PACKAGE_REFIND`.
+
+**Why rEFInd loses `root=`.** `.bulba/state.md:34-36`: rEFInd variant "starts the kernel with only `initrd=`, so `root=` is lost. Correct fix is booting a signed UKI from rEFInd." Mechanism: installed boot is a raw EFI-stub kernel with no embedded cmdline, so `root=` depends entirely on the loader forwarding `options`; observed rEFInd boot does not forward it (whether auto-entry wins over the manual entry or rEFInd drops options for stub kernels is unresolved — needs a QEMU cmdline capture). UKI-first fix is robust because the cmdline lives inside the signed stub, and under Secure Boot the stub ignores loader-supplied options (`boot/bulba-boot/README.md:60`, `src/main.rs:440`).
+
+**ukify availability.** Host: `/usr/bin/ukify` present (systemd 262.2-1); Buildroot host systemd has ukify (`buildroot/package/systemd/systemd.mk:974`). Target image: ukify **disabled** (`systemd.mk:106`); `output/target/usr/bin/ukify` absent. No private key in-image (`sign-secureboot.sh:425-428`), so on-target UKI rebuild+sign is impossible by design — the fix must be a build-time-parameterized, pre-signed UKI the installer merely copies. Caveat: prebuilt UKI cmdline (`build-uki.sh:57`) lacks `subvol=@root` present in installer systemd-boot options (`:213`) and embeds build-time initramfs rather than the installer's regenerated one (`build-uki.sh:42,69` vs `bulba-install.sh:196`). Both must be reconciled before verbatim copy.
+
+**Secure Boot enrollment.** Key generation complete: RSA-4096 PK/KEK/db with `.esl`/`.auth` chain (`scripts/gen-secureboot-keys.sh:20-35`). Proven locally: signing+`sbverify`, kernel trust config. **Not proven / no code:** firmware enrollment of PK/KEK/db. Installer only copies `.auth`/`.crt` to ESP (`bulba-install.sh:208-210`); no `mokutil`/efivar enrollment anywhere (0 hits). Tests use stock OVMF vars with no Secure Boot enabled. Real-hardware enrollment explicitly open (`.bulba/state.md:37`) → **BLOCKED on hardware/firmware**.
+
+**Recovery entry.** bulba-boot can select `bulbaos-recovery.efi`, but no script/installer branch builds or stages one (0 producers). systemd-boot/rEFInd installed entries are single-entry (`:223-245`). Only fallbacks today: live GRUB safe/console entries (live media only) and tty2 getty (`:342-345`), which presuppose the kernel boots. Hold-R depends on firmware key-repeat. → recovery UKI **missing**; hardware key behavior **BLOCKED**.
+
+## Ordered gap/task list
+1. **UKI-first installer (fixes rEFInd `root=`)** — Touch `installer/bulba-install.sh:199-250,373-378`, `scripts/build-uki.sh:57` (add `subvol=@root` alignment). Copy signed `bulba.efi` to `/EFI/Linux/bulbaos.efi`; both loaders point at the UKI, no raw `initrd`/`options`. Test: `make test-uefi` and `python3 test/uefi-install.py --bootloader refind`. Gate: both PASS with `entry=0 cmdline=0 failed=0 session=0 seatd=0 nm=0 wl=1 comp=0 shell=0 zen=0` (`test/uefi-install.py:193`).
+2. **UKI initramfs freshness** — Touch `scripts/build-uki.sh:42,69`, `scripts/mkiso.sh:59`, `installer/bulba-install.sh:194-197`. Test: embedded `.initrd` hash equals installed `initramfs-linux.img` hash. Gate: hash-equal, 0 failed units.
+3. **Sign bulba-boot; kill silent-unsigned fallback** — Touch `scripts/sign-secureboot.sh` sign list (`:404-417`), `scripts/mkiso-uefi.sh:30-35` (fail if keys exist but signing skipped). Test: `scripts/sign-secureboot.sh --verify-efi boot/bulba-boot/target/x86_64-unknown-uefi/release/bulba-boot.efi`. Gate: exactly 1 signature, `sbverify` OK.
+4. **Recovery UKI producer + entry** — Touch `scripts/build-uki.sh`, `scripts/mkiso-uefi.sh:39-43`, `scripts/mkiso.sh`, `installer/bulba-install.sh:217-249`. Test: `sbverify` on recovery UKI + QEMU boot of recovery entry to shell. Gate: recovery boots in QEMU. Hold-R part BLOCKED-hardware.
+5. **Secure Boot enrollment flow** — Touch `installer/bulba-install.sh:208-210`, new enroll tool in `overlay/usr/bin/`, defconfig for mokutil if needed. Test: `test/secureboot.sh` + QEMU OVMF-vars enrollment. Local gate: idempotent in QEMU. Firmware acceptance BLOCKED-hardware.
+6. **bulba-boot as installer option (or formally defer)** — Touch `installer/bulba-install.sh` (new branch `\EFI\BulbaOS\bulba-boot.efi` + `efibootmgr`), `boot/bulba-boot/README.md:9` (fix 5s vs 1200 ms). Test: `cargo test --manifest-path boot/bulba-boot/Cargo.toml` (8 tests) + QEMU boot of `bulbaos-uefi.iso`. Gate: 8/8 host tests, QEMU live boot reaches desktop. Physical key-hold BLOCKED-hardware.
+
+Agent: r1
+Status: PASS
+Evidence: Read-only wave, 0 builds/tests run. `sbverify --cert keys/db.crt` on bulba.efi, refind_x64.efi, systemd-bootx64.efi → all OK (3 pass); `sbverify --list` on bulba-boot.efi → no signature table (expected gap); host ukify present (systemd 262.2-1), target ukify absent; branch=develop. Counts: 8 bulba-boot logic tests present, 0 run; QEMU install tests 0 run (systemd-boot PASS / rEFInd FAIL recorded in .bulba/state.md).
+Report: bulba-boot is an unsigned prototype used only by mkiso-uefi.sh live ISO, absent from installer and default ISO, no recovery UKI produced. Installer boots raw kernel+initrd in both branches and never installs the prebuilt signed UKI, which is why rEFInd loses root=; UKI-first fix requires build-time-parameterized UKI (target ukify disabled, no private key in-image) plus subvol=@root/initramfs-freshness alignment. Secure Boot signing/sbverify proven locally; firmware enrollment has no code path and is hardware-blocked. Six ordered gaps with files, test commands, measurable gates; hardware-only items flagged BLOCKED.
+
+### r2 - compositor shell store visual polish latency gaps
+# r2 — compositor shell store visual polish latency gaps
+
+## Compositor and cold-boot race
+`bulba-comp --tty-udev` (`de/bulba-comp/src/main.rs:46-49`) enters `run_udev` (`udev.rs:224`). Session init failure returns silently (`udev.rs:232-238`); GPU selection panics `No GPU!` if none (`udev.rs:243-260`); primary-device failure panics via `expect` (`udev.rs:400-405`), unlike secondary GPUs skipped with log (`408-419`). Device open/DRM/GBM/EGL errors typed `DeviceAddError` (`818-902`).
+`overlay/usr/bin/bulba-session:24-29` documents the race: console holds DRM master first seconds, first compositor exits. Retry blind `30 × 0.5s` with `ponytail:` note to replace with deterministic logind/seatd VT takeover. Loop increments counter on death (0.5s) and alive-no-socket (0.2s) paths (`30-49`), then `exit 1` (`50-53`); systemd `Restart=on-failure, RestartSec=1` (`bulba-session.service:20-21`) masks it. Socket discovery accepts any `wayland-*` (`40-46`). `.bulba/state.md:7-11` records retry shipped; restart-after-boot diagnostic brought compositor up at 1280x800 with EGL/libinput/socket.
+
+## Layer-shell status: compositor yes, shell no
+Compositor exposes wlr-layer-shell: `WlrLayerShellState::new` (`state.rs:756`), handler maps layers (`shell/mod.rs:229-248`). Shell does not use it: deps only gtk4/glib (`bulba-shell/Cargo.toml:11-13`), window undecorated **fullscreen** (`main.rs:1568-1576`). Compensating hacks: comp special-cases app_id `org.bulbaos.Shell` as sticky (`xdg.rs:57,82-89`; `workspace.rs:64-67`); fullscreen request unmaps it from Space (`xdg.rs:353-356`); renderer draws workspace behind transparent shell (`render.rs:169-190`, clear transparent `drawing.rs:27`). Cost: every frame composites space + shell; workspace switch skips sticky fullscreen (`workspace.rs:100-125`) and `reset_buffers` on switches (`171-173`).
+
+## Shell
+Top bar (`main.rs:964-1028`): logo→Overview, 4 workspace dots, clock→Calendar, Bulba button→Control Center, volume only. No Wi-Fi/Bluetooth/battery in bar.
+Control Center real controls: Wi-Fi `nmcli radio` (`497-504,755-760`), Bluetooth `bluetoothctl show/power` (`663-669,762-767`), volume `wpctl`/`pactl` (`420-495`, scale `784-789`), Caffeine `systemd-inhibit` pidfile (`687-708`). **Staleness bug:** panels `Lazy`-cached after first build (`861-915`); toggle states set only at build (`756,763,770`), volume scale init once (`785`), Performance reads `/proc/loadavg`+`free` once (`799-806`). External changes never resync on reopen. All `Command::output/status` synchronous on GTK thread (21 `Command::new` sites); volume forks `wpctl` every 2s (`545-552`), clock and workspace poll comp socket every 1s (`1711-1729`).
+Spotlight (`1097-1153`): `AppEntry` name+exec only (`216-220`); parser ignores Icon/GenericName/Keywords/Categories/TryExec/Terminal; apps read once at startup (`255-277,1588`). Search lowercase name-contains, max 8, text-only rows (`1129-1144`); Enter activates row 0 only (`1146-1151`).
+Overview (`1155-1289`): 4 fixed blank 320×330 cards (`1191,1248-1250`); `.window-chip` CSS (`1298,1310`) never instantiated — no open-window titles/thumbnails. Pinned row = first 10 apps generic icon (`1255-1259`). Drag-to-workspace launch works (`1226-1241`).
+Visual: "blur" fake — off-state swaps translucent rgba for opaque CSS (`1479-1492`), no backdrop-blur. Animations: CC fade/scale 160ms (`41-52`), dock revealer 180ms (`1606-1607`) only. New windows random position upper 2/3 (`shell/mod.rs:415-423`). Dock Files button placeholder `foot -e sh -c 'ls -la; exec sh'` (`1075`). Shell restarts worker after 1s on any failure (`1542-1552`).
+
+## Settings completeness
+5 pages (`bulba-settings/main.rs:249-267`). Functional: only 4 — theme, blur, topbar, dock — atomically writing `~/.config/bulba/*` (`8-23,53-130`). 11 static `ActionRow`s do nothing on click: Accent, Font (`81-89`), Overview row (`132-136`), whole Overview page (`146-156`), Displays/Sound/Network/Power (`165-193`), About (`201-208`). No search, keyboard, accounts, Bluetooth pages. "Auto follows wallpaper/sun" subtitle (`55`) is hour 7–19 logic in shell (`main.rs:401-418`). 1 test (`302-312`).
+
+## Bulba Center store
+253 lines, 0 tests. Search runs `bulb search` synchronously every keystroke ≥2 chars, no debounce/async (`206-214`); parses first 50 lines (`220`). **Installed-mark bug:** `bulb search` prints `● name …` for installed (`rust/src/bin/bulb.rs:511-520`), Center takes first whitespace token as name (`221-228`) — installed packages get title `●` and Install tries installing `●`. No icons (0), no screenshots (0), no parsed metadata — subtitle raw line. Upstream `Meta` (`rust/src/model.rs:21-38`) has no icon/screenshot/license/homepage fields. Install synchronous, button disabled forever, no progress/cancel/uninstall/launch (`234-240`). Updates page synchronous (`40-49,128-174`).
+
+## Memory numbers
+Historical 67 MB idle RAM only (`README.md:64`, `docs/PLAN.md:9`), flagged stale (`docs/PERFORMANCE.md:94,203`). No current measurement; prescribed method `smaps_rollup` PSS after fixed idle (`PERFORMANCE.md:409,418`). **No systemd-vs-direct shell PSS discrepancy documented** in `docs/` or `.bulba/` (grep `RSS|PSS|smaps` hits only PERFORMANCE.md lines above). Needs measurement, not citation.
+
+## Ordered gap/polish tasks
+1. **Store installed-mark bug + async search.** Files: `bulba-center/main.rs:206-248`, `bulb.rs:511-520`. Test (future wave): Xvfb screenshot with fixture repo, one installed pkg. Gate: real name not `●`; keystroke-to-results p95 <300ms, no GTK block >50ms; Install re-enabled on completion.
+2. **Layer-shell migration decision.** Files: `bulba-shell/main.rs:1568-1576`, `comp/render.rs:169-190`, `xdg.rs:57`. Gate: shell no longer fullscreen/sticky; workspace switch without `reset_buffers` storm.
+3. **Deterministic DRM-master takeover.** Files: `bulba-session:28-49`, `udev.rs:400-405`. Gate: 20/20 cold boots to socket, attempts logged; panic → typed retry. **Hardware-only** (QEMU partial).
+4. **Control Center resync + off-thread subprocess.** Files: `bulba-shell/main.rs:661-708,755-806,886-915`. Gate: external Wi-Fi toggle reflected on reopen; zero `wpctl` forks in 60s idle.
+5. **Spotlight icons/meta/keyboard nav.** Files: `main.rs:216-277,1097-1153`. Gate: GenericName found, icon rendered, Down+Enter launches 2nd result, new app appears without restart. Add `BULBA_SPOTLIGHT` demo hook.
+6. **Overview window chips.** Files: `main.rs:1180-1250`, comp IPC returns only workspace index. Gate: 3 windows show titles per workspace; click focuses.
+7. **Settings: implement or delete 11 static rows.** Files: `bulba-settings/main.rs:81-195`. Gate clicks-to-setting ≤2; display/power hardware-only.
+8. **Store metadata schema.** Files: `rust/src/model.rs:21-38`, `bulb.rs:504-545` (add `--json`), `bulba-center/main.rs:219-248`. Gate: fixture shows icon, version, size, license, screenshot with offline placeholder.
+9. **Real blur or rename + placement.** Files: `main.rs:1479-1492`, `shell/mod.rs:415-423`. Gate: pixel-variance over busy wallpaper; deterministic cascade.
+10. **RSS/PSS baseline both paths.** Script: after 60s idle `smaps_rollup` PSS for comp/shell + `systemd-cgtop` session, vs direct launch. Gate: table in `docs/PERFORMANCE.md`, delta explained; retire 67 MB claim. In-image only (QEMU/hardware).
+
+Agent: r2
+Status: PASS
+Evidence: read-only grep/read sweep of de/bulba-comp, bulba-shell, bulba-center, bulba-settings, overlay/usr/bin/bulba-session, docs/PERFORMANCE.md, .bulba/state.md; counts: shell 1806 lines/5 tests/21 Command::new, center 253/0 tests, settings 313/1 test/11 static ActionRows, udev.rs 1803 lines; branch=develop clean; Xvfb/xdotool/import/grim present on host, no prebuilt de binaries; builds/tests run: 0 (forbidden this wave, disk 22 GiB free).
+Report: Shell is fullscreen xdg window with sticky/fullscreen hacks, not layer-shell client (comp supports layer-shell). Cold-boot DRM race handled by blind 30-retry. CC controls real but stale-cached and synchronous on GTK thread. Spotlight text-only, no icons/keywords, apps read once. Overview blank cards, window-chip CSS unused. Settings 4 real controls vs 11 dead rows. Store installed-mark bug, synchronous search/install, no icons/screenshots/metadata (Meta schema lacks fields). Blur is CSS opacity swap only. Only historical 67 MB idle RAM documented. Risks: hardware-only verification for DRM/VT, display/power settings, in-image RSS.
+
+### r3 - installer OOBE hello first-run friction
+# r3 — installer OOBE hello first-run friction
+
+## Installer
+3 pages only, `Page::{Welcome,Disk,Confirm}` (`de/bulba-installer/src/main.rs:36-41`). Welcome: logo/title/one line, VM notice via `is_vm()` (112-121, 274-281). Disk page: `lsblk -dpno NAME,MODEL,SIZE,TYPE` filtered `TYPE=disk`, excl. zram/loop/sr (66-110); empty state (341-346). Confirm: "Erase {model}?" + warning + mandatory "I understand" checkbox gating Install (163-177, 316, 413-434, 493-505). Progress/finished are Confirm sub-pages (440-474, 610-661). No account/locale/timezone/keymap/dual-boot questions in GUI.
+Advanced bootloader: gear button (244-248, 312-315) opens separate `PreferencesWindow` (287-302), one ComboRow `systemd-boot|rEFInd`, default systemd-boot. rEFInd currently broken (kernel gets only `initrd=`, loses `root=`): `.bulba/verify.md:18-23`, `.bulba/state.md:34-36`. Exposing it ships a known-broken option.
+Backend invocation fixed and unit-tested: `bulba-install --disk <dev> --yes --bootloader <name>` (`main.rs:123-127`, test 767-785).
+**Click count (1 disk):** Welcome Continue → select disk (or double-click auto-advance, 384) → Continue → tick "I understand" → Install → Close = **6 clicks, 0 typed chars** (5 via double-click). Advanced adds 3. No disk preselected (`selected=None`, 284, 385-407).
+
+## Backend contract (`installer/bulba-install.sh`)
+Args `--disk --user --password --hostname --lang --timezone --keymap --bootloader --yes` (23-36), defaults `bulba/bulba/C.UTF-8/UTC/us`, `OOBE_MODE=1` (8-17). Password **optional**: empty keeps OOBE mode; non-empty requires 8-128 chars (47-53). Note stale `.bulba/memory.md:23` claiming `--password` required.
+Guards before destructive steps: UEFI (38); whole-disk `TYPE=disk` (45); erase refused without `--yes` (46); username/hostname/lang/tz/keymap validated (54-63); live rootfs mounted (64); username must not pre-exist (66-73); timezone inside zoneinfo (74-80); **boot-medium guard** via sysfs (82-94); no mounted partitions (95-97); required tools/squashfs/bootloader present (99-110).
+Layout: GPT, 512M FAT32 ESP, swap RAM+512MiB clamped 2-32GiB, Btrfs rest with `@root @home @var @snapshots`, `zstd:15` (123-160); fstab PARTUUID (177-184); Booster initramfs in chroot (188-197); EFI-stub kernel + systemd-boot/rEFInd entries (199-250).
+OOBE mode: placeholder user (default `bulba`) in `wheel,video,render,audio,input`, home 0700; password-locked (`usermod -L`), `oobe-done`/request removed, `oobe-pending` touched; otherwise `chpasswd` SHA512 + `oobe-done` (286-312, run 330). Root locked, `%wheel` sudo (313-319). Installed system strips live-only pieces: installer binaries, cage, autologin, onboarding (333-349). Whole-disk only: `sfdisk --wipe` (128-134) — no shrink/side-by-side path.
+
+## OOBE (`de/bulba-oobe`, `de/bulba-oobe-apply`, session)
+First boot without `/etc/bulba/oobe-done`: `bulba-session` runs `bulba-oobe` instead of shell, then restarts session (`overlay/usr/bin/bulba-session:55-60`; shell exec at 62).
+Five pages: welcome, keyboard, network, account, finish (`main.rs:124`):
+1. Welcome (246-315): language ComboRow (5), timezone **free-text EntryRow** from `/etc/timezone` or `Etc/UTC` (39-51, 266-269). No picker/autodetect (grep `timedatectl`/geo: 0). IANA validated vs zoneinfo (`validation.rs:54-66`).
+2. Keyboard (317-380): 7 layouts `us/ru/de/fr/es/dvorak/colemak`, default us.
+3. Network (382-520): Wi-Fi radio switch off initially (396), nmcli scan on page map (518), password dialog (`nmcli --ask`, 691-775). Continue disabled until connected (426, 756); **Skip** always available (424, 450-454). No wired detection. Scan failures pop modal dialogs even on entry (555-560, 635-640).
+4. Account (777-891): full name, username, password, confirm — 4 typed fields. Validation (`validation.rs:5-25`, `lib.rs:63-86`). No strength meter, no show-password, no auto-derived username.
+5. Finish (893-941): disabled until apply succeeds (910, 871); re-checks `DONE_PATH` then quits (922-937).
+Submit: request JSON (`version, language, timezone, keyboard, account{full_name,username,password}`, no hostname) at `/var/lib/bulba/oobe-request.json` 0600 in 0700 dir via atomic rename (`lib.rs:36-57,209-221,322-362`); `sudo -n systemctl start bulba-oobe-apply.service` (222-228), polls done marker/unit every 100ms (229-250). Sudo NOPASSWD = exactly two commands: `overlay/etc/sudoers.d/50-bulba-oobe:1` hardcodes `bulba`, installer overwrites per placeholder (`bulba-install.sh:318`).
+Apply (`bulba-oobe-apply.service:4-5`): `O_NOFOLLOW`, ≤64KiB, **unlinks before parsing** (apply main.rs:92-110); re-validates keymap allowlist (206-211), timezone (212); username `bulba` adopted via `usermod -c`, other names must not exist (75-90, 214-231) — **choosing a different name orphans locked `bulba` account + `/home/bulba`**. Groups, `chpasswd -c SHA512 -s 100000`, hostname preserved (182-193, 268-281), locale.conf, vconsole+XKB, localtime, session override + daemon-reload, writes `oobe-done`, removes `oobe-account`/`oobe-pending` (282-311). Errors → `/etc/bulba/oobe-error`.
+
+**Languages:** OOBE exactly 5 — en/ru/de/fr/es, locales `en_US/ru_RU/de_DE/fr_FR/es_ES.UTF-8` (`i18n.rs:1-66`), coverage test enforced (538-560). **Installer GUI has no i18n**: all strings hardcoded English (262-265, 337-338, 392-396, 418-420).
+**OOBE clicks (Skip network):** Welcome Continue → Keyboard Continue → Skip → 4 typed fields → Create account → Finish = **5 clicks + 4 typed fields**. Install+OOBE total **11 clicks + 4 typed fields**, plus restart between.
+**Zero-input install 90% in backend** — missing GUI-side: preselect sole/largest internal disk, merge Welcome→Disk or auto-advance, collapse checkbox+Install into one erase confirmation. Credentials can never be zero-input. Target: install = 2 clicks, OOBE = language/timezone/keyboard auto-detected, only full name + password typed, username derived.
+
+## bulbaos-hello: absent
+Exhaustive grep over `de/` (0 hello/first-run), `overlay/` (only `bulba-onboarding.service:2`), `.bulba/`, `docs/`: **no `bulbaos-hello` anywhere**. `recipes/hello/` is the bulb sample recipe; `test/e2e.sh:13` hello is a bulb fixture. Only `.desktop` in overlay is `org.bulbaos.Center.desktop`. Post-OOBE: straight into `bulba-shell` (`bulba-session:62`); no tour, no Windows/macOS file import, no launch-once marker. Live `bulba-onboarding.service` is cage+installer on tty1, removed on installed systems (`install.sh:341`).
+
+## Visual state / verification history
+Installer: ForceDark hardcoded CSS (`#141417`, `#ff7a18`, `main.rs:206,211-230`), 820×620, 96px logo. OOBE: 920×640 Adwaita dark + orange (`de/bulba-oobe/src/main.rs:20-28,72-85`). Wart: OOBE error labels appended after action row (`main.rs:281,822-823`) — errors below buttons.
+Tests: installer 3 (disk parsing, click gating, backend argv), OOBE lib 7 + i18n 3, apply 7 (`grep -c '#[test]'`). Screenshot hook `BULBA_INSTALLER_PAGE=0|1|2` (`de/bulba-installer/src/main.rs:666-674`); OOBE has none. **No Xvfb/host screenshot harness in repo** (grep 0). Only QEMU screendump in `scripts/bench.py:175-190`. `test/uefi-install.py:146` drives CLI backend with explicit `--password`, asserts `oobe-done` (:154) — tests non-OOBE path, never GUI or no-password install.
+
+## Ordered tasks
+1. **T3a Installer zero-input.** `de/bulba-installer/src/main.rs`: preselect sole/largest internal disk; merge Welcome→Disk; one Erase&Install confirm naming disk; warn/drop rEFInd until T1 lands. Test later: `cargo test --manifest-path de/bulba-installer/Cargo.toml` (3 existing + new). Gate: **≤2 clicks, 0 typed chars**.
+2. **T3b Backend/OOBE e2e.** `test/uefi-install.py`: add no-`--password` variant asserting `oobe-pending`, locked placeholder (`passwd -S` = `!`), then OOBE → `oobe-done` + real user in wheel. Gate: PASS both variants.
+3. **T3c OOBE friction.** `de/bulba-oobe/src/main.rs`, `i18n.rs`, `lib.rs`: timezone via `timedatectl` + picker fallback, keyboard from language, username derived from full name (editable), password show toggle, wired detection skip, no modal errors on entry. Tests later: oobe (expect 10) + apply (7). Gate: **2 typed fields, ≤4 clicks**.
+4. **T3d `bulba-hello` (new).** New `de/bulba-hello/` crate, `.desktop`, launch-once hook in `bulba-session` after line 62 (marker `/var/lib/bulba/hello-done`, 1-click Skip forever). Pages: tour, bring-your-files (copy from other disks), get-apps deep-link, switcher tips. Gate: dismissible in 1 click; shell reachable if never opened.
+5. **T3e Visual harness (needs builds).** New `scripts/screenshot-gui.sh`; `BULBA_OOBE_PAGE` env hook mirroring installer:666-674. Commands: `xvfb-run -a env BULBA_INSTALLER_PAGE={0,1,2} cargo run --manifest-path de/bulba-installer/Cargo.toml`, same for OOBE pages; capture PNG via grim/import. Gate: every page PNG >10KiB, distinct hashes, recorded in `.bulba/verify.md`.
+6. **T3f Installer i18n.** `de/bulba-installer/src/main.rs`: all 5 OOBE languages, same `Language::from_system_locale()` default.
+
+Risks: rEFInd exposed while broken; orphan locked `bulba` account on rename; sudoers placeholder hardcoding (both files must sync); modal Wi-Fi errors on no-hardware; stale memory.md:23 on `--password`.
+
+Agent: r3
+Status: PASS
+Evidence: read-only reads of de/bulba-installer/src/main.rs (786 lines), installer/bulba-install.sh (380), de/bulba-oobe/src/{main.rs,lib.rs,i18n.rs,validation.rs}, de/bulba-oobe-apply/src/main.rs, overlay session/services/sudoers/desktop; counts: installer tests 3, oobe lib 7 + i18n 3, apply 7; hello/Xvfb/screenshot greps 0 hits in de/ and overlay/; screenshot code only scripts/bench.py:175-190; test/uefi-install.py:146-154 read; cargo/QEMU/ISO/screenshot runs 0 this wave (forbidden, exact commands in T3a-T3e).
+Report: Installer 6 clicks/0 typed (Welcome→select→Continue→checkbox→Install→Close), Advanced exposes broken rEFInd; backend already zero-input-capable (--disk --yes, password optional → locked placeholder + oobe-pending, whole-disk/boot-medium guards, @root/@home/@var/@snapshots); OOBE 5 clicks + 4 typed fields, free-text timezone, 5 languages, installer GUI unlocalized, NOPASSWD only for apply+restart via placeholder bulba; no bulbaos-hello anywhere; no Xvfb screenshot harness (only BULBA_INSTALLER_PAGE hook + QEMU screendump; uefi-install.py bypasses GUI/OOBE via --password). Tasks T3a-T3f with files, later test/screenshot commands, gates (install ≤2 clicks/0 typed; OOBE ≤4 clicks/2 fields; hello 1-click dismiss). Risks: broken rEFInd exposed, orphan locked bulba account, sudoers hardcoding, modal wifi errors, stale memory on --password.
+
+### r4 - bulb transactions atomic AB updates recipe trust
+# r4 — bulb transactions atomic AB updates recipe trust
+
+## Transactions (`rust/src/pkg.rs`, `install.rs`)
+- Journal is one file `var/lib/bulb/tx/journal.json` (`pkg.rs:248`). `prepare_inner` renames each replaced path into a `.bulb-backup-*` tempdir **in the root** (`pkg.rs:384-392`) and re-persists the journal after every `prepare` (`pkg.rs:351-357`, tmp+rename `304-312`). Gaps: `pkg.rs` has **zero `sync_all`/fsync calls** (grep, 0 hits) unlike `util.rs:77-81` `atomic_write` which does `sync_all` — a real power cut can lose the journal rename and/or parent dir entry; `saved_dir_modes` are in-memory only (`pkg.rs:239,368-372`), never journaled, so crash recovery cannot restore dir modes (in-process `rollback()` can, `439-443`).
+- `recover()` (`pkg.rs:476-526`) removes `created`, restores `backups`, removes `created_dirs`, deletes journal. Called at `Installer::new_with_policy` before `db::load` (`install.rs:91-97`). **Corrupt journal silently dropped**: `serde_json::from_slice(&data).unwrap_or_default()` (`pkg.rs:500`), journal deleted (`523`) — half-installed root becomes accepted state.
+- `commit()` (`install.rs:360-456`) preflights all downloads+identity before touching root (`162-168,171-192`), one `Transaction` for whole plan, clones `next_state`, removes stale files (`392-415`), extracts (`417`), then `db::save` **inside** the transaction closure (`440`) and only afterwards `tx.commit()` clears journal (`446`). Crash between `db::save` and `clear_journal` → next run rolls files back but `state.json` already describes new state: divergence. Same pattern in `remove()` (`503-546`). `Drop` auto-rollback (`pkg.rs:468-472`) covers process death, not power loss.
+- Rollback scope is **package-file level only**: no versioned rollback command, no kernel/bootloader coverage. `bulb update`/`-Syu` is a stub: "not wired to transactions yet" (`bulb.rs:605-607`).
+
+## Upgrade / verify / BLAKE3
+- `bulb upgrade|-Su` (`bulb.rs:470-491`) picks max `vercmp` per installed name (`install.rs:117-144`), `upgrade()` re-plans via `install(names,true)` (`147-155`), trust policy gates (community prompts, `install.rs:37-60`).
+- `util::sha256_file` is actually BLAKE3 (`util.rs:52-57`). Manifest requires 64-hex BLAKE3 (`pkg.rs:180-182,195`); extraction streams per-file BLAKE3+size, temp-then-persist (`606-636`). `verify_installed` checks mode+hash+size, symlink target, hardlink dev/ino (`install.rs:548-611`); `bulb verify` exits 1 on bad file (`bulb.rs:561-570`).
+- Download fail-closed at fetch: `cached_or_download` bails "no trusted key" unless `--insecure`, verifies BLAKE3+size vs index (`repo.rs:348-362`). But `load_index` accepts keyless (unsigned) index — `verify_signature` returns `Ok` when `pubkey.is_none()` (`repo.rs:242-250,274-287`); only recipe catalog bails keyless (`290-292`). `--insecure` explicit global flag (`bulb.rs:420-423`).
+
+## Recipe builds (`rust/src/recipe.rs`)
+- Reserved env keys rejected: `DESTDIR, STAGE_DIR, TOOLCHAIN_DIR, SRC_DIR, RECIPE_DIR, CACHE_DIR, SYSROOT, PKG_CONFIG_SYSROOT_DIR, PKG_CONFIG_LIBDIR` (`101-111,138-142`, after controlled vars `536-538`). Sources require 64-hex BLAKE3 (`147-153`), cache keyed by BLAKE3 prefix, re-verified after download with `sync_all` (`398-444`), extracted via `safe_rel`+`unpack_in` (`466-472`). Remote recipes HTTP(S) only (`692-710`).
+- Sandbox default-on (`250`); `bulb build` **rejects `sandbox=false`** local and remote (`bulb.rs:202-204,239-241`), always `no_sandbox=false` (`263`). `run_all` uses `bwrap --die-with-parent --unshare-all --ro-bind /usr,/bin,/lib…, --bind` only src+stage, `--tmpfs /tmp`, `--clearenv` (`712-775`); all four phases sandboxed. Note `CACHE_DIR` env points at host path never bound into sandbox — recipes needing it fail inside bwrap.
+- Cache keyed by recipe BLAKE3 (`191-194`), validity via sibling `.lock.json` (`164-179`); **subpackages bypass cache** (guard `199`, `310-324`). Lockfile schema 1 per package (`625-636`). Subpackages move paths via `take_paths` (`257-289,553-575`), pin `name=version` (`274`). SBOM hand-rolled SPDX-2.3 (`113-121,594-623`) — `license` hardcoded empty (`604`).
+
+## Signed repos / trust / `repos.json` in image
+- Tiers `Official>Verified>Community>Local` ranks 3/2/1/0 (`model.rs:45-72`); solver/search prefer higher rank (`resolve.rs:56-58`, `recipe.rs:667-688`). `InstallPolicy::ensure_trust` (`install.rs:20-60`): Official/Verified pass, Community needs `--allow-community`/interactive yes, Local needs `--allow-local`, `None` bails "trust unknown" (`34`) — fail-closed. Fingerprint mismatch bails (`repo.rs:159-163`).
+- **Shipped image has no `repos.json` and no repos**: `scripts/post-build.sh:20-21` creates empty legacy `repos.conf`; installer preserves/creates empty `repos.conf` (`bulba-install.sh:363-364`). `repo.rs:80,133-140` reads `etc/bulb/repos.json` if present else legacy as Official. Fresh install has zero repositories and no trust anchor — the biggest trust gap. `scripts/import-base.sh:69` is the only script writing a keyed repo line.
+
+## `docs/AB-UPDATES.md` vs code; sysupdate; image-copy
+- Doc: "designed, not enabled; updates go through `bulb upgrade`" (`AB-UPDATES.md:3-4`), `@root-next` scheme (`8-16`), sysupdate rejected as experimental in systemd 262, conflicts with bulb journal (`32-41`).
+- Installer premise **partially done**: creates `@root,@home,@var,@snapshots` (`bulba-install.sh:150-154`), mounts root/home/var (`156-160`), fstab only those three (`179-183`). **No `@root-next`**, `@snapshots` created but never mounted in fstab (empty `.snapshots` dir inside `@root`, `158`). Single boot entry `bulba.conf` with `subvol=@root` (`213,228-232`); no second entry, no `rust/src/os.rs`, no `test/os-update.sh`. AB ≈ subvolume scaffolding only.
+- `systemd-sysupdate`: **absent from target image/config** — zero hits in `config/`, `overlay/`, `scripts/`. `config/bulba_defconfig` has no sysupdate; `scripts/split-systemd.sh` packages systemd 258 without it (`36-103`). Doc/code divergence: `research/bulbaos-best-stack.md` still lists sysupdate P0.
+- Image-copy: build makes `rootfs.squashfs` zstd-22/1M/-all-root (`scripts/mkiso.sh:73-75`); installer `unsquashfs -f -d $TARGET -p nproc` with `cp -a` fallback (`bulba-install.sh:163-165`). btrfs-send into `@root-next` feasible but needs new artifact + per-slot entries; no installer timing in-repo to claim a win.
+
+**Standing decisions** — No binary deltas. No PKGBUILD/yay/paru execution: `PKGBUILD` filename rejected (`install.rs:299-301`); `.deb/.rpm/.pkg.tar.*/.apk` converted locally under `--allow-local` (`302-322`), never executed. Signing fail-closed modulo `--insecure` and keyless-index exception. Recipe signatures unimplemented (`docs/RECIPES.md:73-74`).
+
+**Counts:** `#[test]` = **58** — install 18, repo 14, pkg 6, resolve 6, recipe 6, bulb-dev 3, util 2, convert 1, search 1, vercmp 1. Relevant: `interrupted_transaction_is_recovered` (`pkg.rs:675`), failed-extraction restore (`755`), symlinked-parent rejection (`802`).
+
+## Ordered task list
+1. `rust/src/pkg.rs` journal durability: `sync_all` file+dir on persist (reuse `util::atomic_write`), journal `saved_dir_modes`, bail on corrupt journal instead of `unwrap_or_default`, phase marker so `recover()` precedes trusting post-`db::save` state (fix `install.rs:440/446` window).
+2. `rust/src/repo.rs` `load_index`: require pubkey unless `--insecure`, mirroring `load_recipe_catalog:290`.
+3. `scripts/post-build.sh:20-21` + `installer/bulba-install.sh:363-364`: ship `/etc/bulb/repos.json` with official repo URL+pubkey+fingerprint.
+4. AB core per `AB-UPDATES.md:45-52`: installer creates `@root-next` + second loader entry; new `rust/src/os.rs` (`bulb os update/rollback`), snapshot-before-write, verify-then-boot-next, rename swap; bind `CACHE_DIR` in bwrap or drop env var.
+5. Image-copy experiment (separate branch): btrfs send stream → receive into `@root-next`; benchmark vs `unsquashfs`.
+
+**Future test commands** (not run this wave): `make test` = `cd rust && cargo test --release` (58 unit, 0 skip) + `./test/e2e.sh` (`Makefile:40-42`); `cargo test --release interrupted_transaction_is_recovered`. New gate: `test/os-update.sh` (does not exist).
+
+**Proven now vs QEMU/hardware-only.** Proven: file:line facts, 58 count, sysupdate absence, AB scaffolding-only. QEMU-only gates: power-cut at each AB step → boots previous slot 10/10, `bulb verify` 0 bad, `@home/@var` diff empty, rollback manifest == previous exactly (`AB-UPDATES.md:53-58`); install timing unsquashfs vs send/receive; bwrap in target; journal fsync survives VM poweroff mid-transaction; second boot entry selected after failed boot.
+
+Agent: r4
+Status: PASS
+Evidence: read-only inspection only (no cargo/make/QEMU per constraints); grep `#[test]` in rust/src = 58 (install 18, repo 14, pkg 6, resolve 6, recipe 6, bulb-dev 3, util 2, convert 1, search 1, vercmp 1); grep sysupdate = docs/research only, 0 hits in config/overlay/scripts; grep @root-next = docs/AB-UPDATES.md only; grep fsync in pkg.rs = 0. Sources: docs/AB-UPDATES.md, rust/src/{pkg,install,repo,recipe,model,util,db}.rs, rust/src/bin/bulb.rs, installer/bulba-install.sh, scripts/{post-build,mkiso,split-systemd}.sh, test/e2e.sh, Makefile:40-42.
+Report: bulb transactions sound in-process (single tx, preflight, backups, Drop rollback) but journal persist has no fsync, corrupt journal silently discarded, dir modes unjournaled, db::save precedes tx.commit leaving state/filesystem divergence window on power cut; recovery scope package files only. bulb upgrade exists trust-gated; bulb os update/rollback do not exist (stub bulb.rs:605-607). Verify/BLAKE3 thorough. Recipe builds bwrap-sandboxed by default, sandbox=false rejected, reserved-env rejected, BLAKE3 pins, lockfile+SBOM, subpackages bypass cache, SBOM license empty. Trust tiers fail closed, but package index loads unsigned when keyless and shipped image has empty legacy repos.conf with no repos.json/trust anchor. AB designed-not-enabled: installer creates @root/@home/@var/@snapshots but no @root-next, no second boot entry, no os.rs, no os-update test; @snapshots never mounted. systemd-sysupdate absent from image/config, documented experimental. Installer unsquashfs with cp fallback; btrfs-send feasible unbuilt/unmeasured. Standing: no deltas, no PKGBUILD/yay/paru execution, fail-closed signing modulo --insecure/keyless-index. Risks: journal power-cut durability, corrupt-journal acceptance, state-before-commit window, empty image repos, CACHE_DIR unbound in bwrap, doc vs code divergence.
+
+### r5 - kernel initramfs drivers sleep battery gaming anticheat
+# r5 — kernel, initramfs, drivers, sleep, battery, gaming, anticheat
+
+## Kernel (`kernel/config:3` = 7.3.6, `LOCALVERSION="-bulba"` :45)
+- `PREEMPT=y` :147, `PREEMPT_DYNAMIC` :152, `NO_HZ_FULL` :120, `HZ_1000`/`HZ=1000` :546-547; set in `kernel/mkconfig.sh:11`. `SCHED_CLASS_EXT=y` :154, `NTSYNC=y` :2799 (`mkconfig.sh:12`). Governor `schedutil` :742, Intel PState :753, AMD PState mode 3 :755-756.
+- sched-ext in overlay (`overlay/etc/systemd/system/scx_lavd.service:9` runs `scx_lavd --autopilot`) but binary only copied from prebuilt `build/scx_lavd` if present (`scripts/mkiso.sh:46-48`); not in `config/bulba_defconfig` or recipes (grep 0). Reproducibility gap.
+- Module signing enforced: `MODULE_SIG/FORCE/ALL/SHA512` :1076-1085, key `certs/db.pem` :11769, trusted `certs/db.crt` :11776 (`mkconfig.sh:22-28`). Revocation list on but empty: `SYSTEM_REVOCATION_KEYS=""` :11783.
+- Lockdown: `SECURITY_LOCKDOWN_LSM=y` :11475 but `LOCK_DOWN_KERNEL_FORCE_NONE=y` :11477 — not forced to integrity at build; depends on Secure Boot state.
+- Filesystems: `BTRFS_FS=y` :11048, `EROFS_FS=m` :11258 (ZIP/LZMA/ZSTD :11264-11268), squashfs/overlay built in (`mkconfig.sh:39-40`).
+- **Divergence bug:** `mkconfig.sh:13` sets TCP congestion `bbr`, committed `kernel/config:1470` is `"cubic"`. `mkconfig.sh:14-16` turns `DEBUG_INFO`/`DEBUG_INFO_BTF` off, committed config has both `=y` (:12024, :12035). Regenerating config changes the shipped kernel.
+- `IA32_EMULATION=y` :801, but no 32-bit userspace.
+
+## `config/bulba_defconfig`
+- Mesa llvmpipe/radeonsi/iris/zink :76-79, Vulkan swrast/amd/intel/nouveau :80-83, EGL/ES/GBM :84-86, GLX :181, virgl :154-155. NVK via tracked patch `patches/buildroot/0001-mesa-nvk.patch` pinning Mesa 25.3.5 (:88,:107) instead of Buildroot 26.1.8. `docs/PLAN.md:12` claims `libvulkan_nouveau.so` present.
+- NVIDIA driver+modules+CUDA+OpenCL :90-94. `patches/buildroot/0002-nvidia-620.patch:199` pins 620.73.04; open modules default Turing+ (:167-170). `.run` blob on disk in `nvidia/` untracked (`git ls-files nvidia/` empty). Patch :159-161 claims modules signed by kernel build; `scripts/sign-secureboot.sh:419-423` signs all four NVIDIA modules — contradicts `docs/PLAN.md:13` ("scripts do not sign"). One is stale.
+- Audio: ALSA :108-110, JACK2 :111, PipeWire :112, PipeWire-V4L2 :113, WirePlumber :114. Quantum 128/48kHz (`overlay/etc/pipewire/pipewire.conf.d/99-bulba-lowlatency.conf:3`), RT prio 95 (`overlay/etc/systemd/user/pipewire.service.d/rt.conf:2`).
+- Firmware: 18 `BR2_PACKAGE_LINUX_FIRMWARE*` lines :119-136 (amdgpu/radeon/ucode, i915/xe, ibt, iwlwifi, atheros, rtw88/89, mediatek). **No Broadcom firmware** despite `bulba-hwdetect:40` detecting Broadcom Wi-Fi.
+- X: `XORG7` :183 + GLX, no Xwayland symbol (grep 0). Wayland :69-70.
+
+## Initramfs: two generators
+- Live: `scripts/mkinitramfs.sh:9-17` static musl busybox 1.38.0, `zstd -19` :32; `live/init:85-103` finds `BULBAOS` medium, loop-mounts squashfs, tmpfs overlay, `switch_root`.
+- Installed: Booster 0.13 (`patches/buildroot/0001-booster-static-baseline.patch:42`, `GOAMD64=v1` :53), `/etc/booster.yaml` modules `btrfs,ext4,virtio_blk,virtio_pci,nvme,ahci,sd_mod,usb_storage,dm_crypt,tpm_tis,tpm_crb` (:76) — no EROFS, no NVIDIA. Installer aborts on empty image (`bulba-install.sh:196-197`).
+- Split defensible today (live squashfs discovery vs installed btrfs/LUKS/resume) but two init codebases to secure. Evaluate one Booster generator with live profile.
+
+## Sleep / power / hardware
+- Default S3: `mem_sleep_default=deep` (`bulba-install.sh:213`, also `amd_pstate=active`, `resume=PARTUUID=swap`). Lid = suspend-then-hibernate (`overlay/etc/systemd/logind.conf.d/99-bulba.conf:2-3`), delay 3h (`sleep.conf.d/99-bulba.conf:5`), 20m below 20% (`bulba-sleep:28`).
+- **Bug:** `overlay/etc/bulba/sleep.conf:3` sets `MEM_SLEEP=auto`, but `bulba-sleep:6-8` reads lowercase `$mem`/`$delay`. Per-machine quirks ineffective; effective mem_sleep from cmdline. No shipped quirk files (README only).
+- `bulba-power` performance/balanced/powersave (:15-20), AC auto-select (:10-12), platform_profile/EPP/governor/ASPM/GPU-PM/Wi-Fi/HDA (:26-56). `bulba-hwdetect` cpu/isa/gpu/wifi/audio/chassis (laptop types 8,9,10,14,31 :66); `bulba-hw-prune` deletes unused firmware, keeps all when unknown (:31-47).
+- Drain measurement exists: system-sleep hook logs `energy_now` (`overlay/usr/lib/systemd/system-sleep/99-bulba:10,17`), `bulba-sleep report` %/h (:43), `bulba-sleep-test` `rtcwake -m mem` (:11). All hardware-only.
+
+## Gaming / anticheat
+- Absence confirmed: `steam|proton|gamescope|mangohud|EasyAntiCheat|BattlEye|compat32|multilib|lib32` → 0 hits in `config/ overlay/ recipes/`; only `docs/PLAN.md:35` DEFERRED and `docs/MODERN-STACK.md:33` idea. No Steam/Proton/32-bit/gamescope/MangoHud/Xwayland.
+- Kernel-side bits present: NTSYNC, IA32, scx_lavd service, GLX.
+- EAC v2: Epic page unreachable here (redirect loop/timeout); requirements from opened CachyOS wiki (https://wiki.cachyos.org/configuration/easy_anti_cheat/): Secure Boot on + Epic-trusted signed kernel, TPM2 measured boot, lockdown integrity + signed modules only, IOMMU on, kexec disabled, BPF LSM. BulbaOS today: lockdown not forced (`FORCE_NONE`), `KEXEC=y` (config:357), self-signed db key. Not EAC-v2-ready; needs separately signed kernel/boot entry.
+- BattlEye: opened https://www.battleye.com/support/faq/ — Windows-focused, states no Linux/Proton kernel requirement. Per-publisher Proton opt-in; no vendor Linux requirement verified from opened source.
+
+## Ordered tasks
+PC: (1) reconcile `mkconfig.sh` vs `kernel/config` (bbr/BTF); gate: grep matches intent. (2) Fix PLAN vs sign-secureboot NVIDIA contradiction; gate: `--verify-module <nvidia.ko.zst>` passes on built target. (3) Mesa pin decision 25.3.5 vs rebase 26.x; gate: `libvulkan_nouveau.so` in target. (4) Single initramfs generator evaluation; gate: live ISO boots to installer with one generator. (5) Hardware-only: NVIDIA Turing+/pre-Turing boot, `systemd-analyze time`, `/sys/kernel/sched_ext/state` shows lavd.
+Laptop: (1) fix `MEM_SLEEP`/`$mem` mismatch; gate: `bulba-sleep status` reflects conf. (2) Hardware-only: `bulba-sleep-test 3600`, drain <1%/h S3, resume x10. (3) Hardware-only: lid suspend→3h→hibernate→resume. (4) `bulba-power auto` AC vs battery check.
+Gaming (deferred, PLAN.md:35): only after decision — Xwayland + 32-bit harness first, then Proton; EAC-v2 needs signed separate entry per CachyOS model.
+
+## Unverifiable on this host
+No builds/boot tests run: kernel compile, mkconfig regeneration, Booster generation, QEMU/ISO boot, NVIDIA load, NVK ICD, S3/s2idle resume, drain %/h, Steam/Proton/anticheat runtime, Secure Boot firmware enrollment. Epic EAC page unreachable.
+
+Agent: r5
+Status: PASS
+Evidence: read/grep only (no builds): kernel/config greps (PREEMPT:147, HZ:546, NTSYNC:2799, MODULE_SIG:1076, LOCK_DOWN:11477, BTRFS:11048, EROFS:11258); mkconfig.sh:11-28; bulba_defconfig (187 lines); mkinitramfs.sh, live/init, BOOSTER.md, booster/nvidia/mesa patches; hwdetect/hw-prune/power/sleep/sleep-test + services; gaming greps 0 hits config/overlay/recipes, 2 docs; web opened: wiki.cachyos.org/configuration/easy_anti_cheat PASS, battleye.com/support/faq PASS (no Linux req), epicgames.com EAC FAIL redirect/timeout.
+Report: Kernel gaming-ready at syscall level (HZ1000, PREEMPT_DYNAMIC, NTSYNC, SCHED_CLASS_EXT, IA32) but mkconfig diverges from committed config (bbr, BTF). Modules force-signed, empty revocation; lockdown not forced. Two initramfs generators (busybox live vs Booster 0.13 installed, EROFS/NVIDIA excluded). Mesa NVK patch pins 25.3.5; NVIDIA 620.73.04 open modules default, signing contradiction PLAN.md:13 vs sign-secureboot.sh:419-423. PipeWire low-latency present. Sleep S3 default + suspend-then-hibernate 3h, but bulba-sleep conf/quirk vars broken (MEM_SLEEP vs $mem). Gaming stack absent by user decision; EAC v2 needs trusted-key signing, lockdown integrity, TPM2, IOMMU, kexec off — none met; BattlEye Linux requirements unverifiable from opened vendor page. Risks: scx_lavd unreproducible prebuilt, stale docs, empty revocation list.
+
+### r6 - CI release automation repo layout disk website
+# r6 — CI release automation repo layout disk website
+
+## CI today: none
+- No `.github/` (`ls .github` → absent; glob → 0 files). Also absent: `.gitlab-ci.yml`, `Jenkinsfile`, `azure-pipelines.yml`, `.circleci/`.
+- Branch `develop`; remote `git@github.com:bulba-os/bulbaos.git`.
+- Consequence: nothing runs on push/PR. Every gate is a local manual command.
+
+## Makefile gates (`Makefile:1-48`)
+- Targets: `all bulb base de initramfs iso installer test test-uefi clean configure`; `all: bulb base iso` (`Makefile:5`).
+- `bulb`: cargo build in `rust/`, copy to `build/` (`7-11`). `configure`: copy defconfig, apply `patches/buildroot/*.patch`, `bulba_defconfig` (`13-23`). `de`: `host-finalize` + `build-de-target.sh` (`25-27`). `base`: full Buildroot (`29-30`).
+- `iso: bulb base initramfs` then `mkiso.sh` (`35-36`). UEFI ISO script in no target — manual second step.
+- `installer: de` only (`38`). `test`: `cargo test --release` + `./test/e2e.sh` (`40-42`). `test-uefi`: `python3 test/uefi-install.py` no args (`44-45`), defaults `build/bulbaos.iso`, systemd-boot (`test/uefi-install.py:116,119`).
+- `clean` removes only `build/` (`47-48`), frees ≤3.9G of ~92G.
+- `.bulba/verify.md:5-9` records manual systemd-boot gate PASS with inner checks; rEFInd recorded failing/not release-ready (`22-23`); hashes pasted text (`25-31`). Lab notebook, not automated gate.
+
+## Release flow
+`scripts/mkiso.sh` (110 lines): preflight target+bzImage, `build-uki.sh --check` (`11-13`), initramfs if missing (`14`), `sudo -n chown -R` target (`17-19`, CI-hostile). Stages live tree, installs bulb/installer/DE (`29-48`), strips dev files (`50-53`), `build-uki.sh` (`59`), `sign-secureboot.sh --check-release` + sign (`60-61`), squashfs zstd22 (`73-75`), GRUB entries hardcoded "BulbaOS 0.2.0" (`83,87,91`), `grub-mkrescue` (`101`), `--sign-iso` (`106`), atomic rename (`107`). Neither script emits checksum file.
+`scripts/mkiso-uefi.sh` (52 lines): requires mkiso stage (`11`), builds bulba-boot if missing (`15-18`), ukify UKI (`24-28`), signs only if `keys/db.key` exists (`30-35`) — silently unsigned otherwise. 96M ESP (`39-43`), xorriso UEFI ISO (`47-50`).
+
+Test inventory (5 files, 965 lines):
+| File | Lines | Wired? |
+|---|---|---|
+| `test/e2e.sh` | 206 bulb pack/sign/sync/resolve/install/verify/remove + conversion | yes `make test` |
+| `test/mkiso-rootfs.sh` | 119 staging, stubs sign-secureboot (`:40`) | no |
+| `test/secureboot.sh` | 187 sbverify counts, `--check-release`/`--check-kernel` (`95-96`) | no |
+| `test/uefi-install.py` | 219 QEMU UEFI install+NVRAM boot, `PASS:` at `:198` | yes `make test-uefi` |
+| `test/ventoy-boot.py` | 234 Ventoy BIOS+UEFI, `PASS:` at `:229` | no |
+Unwired tests hardcode OVMF `/usr/share/edk2/x64/` and Ventoy `$VENTOY` default `/opt/ventoy`.
+
+## Org, layout, website
+- Only org repo discoverable: `bulba-os/bulbaos` (remote; `README.md:11` release v0.2.0).
+- Recipes in-tree: `README.md:125` 43 recipes (9 official, 34 community), `recipes/INDEX.toml`, `recipes/<pkg>/recipe.toml`. No second bulba-os repo reference found.
+- Top-level: `abi assets boot build buildroot config de dl docs installer kernel keys live nvidia overlay packages patches recipes research rust scripts test`. `.gitignore:1-28` correctly excludes `/build/ /buildroot/ /dl/ /kernel/linux-*/ /keys/ /de/target/ *.iso *.img *.qcow2`.
+- Website: no site source in repo. No `site/`; only `.html` are kernel Sphinx templates (gitignored). Sole reference `HOME_URL="https://bulbaos.org"` (`scripts/post-build.sh:16`). Existence elsewhere unprovable from repo.
+
+## Disk budget (verified once)
+`du -sh buildroot/output build de/target` → 85G / 3.9G / 3.0G (`linux-custom` line missing, stderr suppressed; ~29G subtotal NOT confirmed by r6's own du). `df`: 464G total, 436G used, **22G free (96%)**.
+Guard proposal: `scripts/check-free-space.sh` asserting ≥110G available (85G Buildroot + 4G build + ISO headroom), wired as first prerequisite of `make iso` and CI step. Cleanup list = regenerable paths in `.gitignore`: `build/ buildroot/output/ dl/ de/target/ rust/target/ boot/bulba-boot/target/ kernel/linux-*/ *.iso/*.img/*.qcow2` in build/. Never clean: `keys/ config/ patches/ recipes/ overlay/`. Add `distclean` naming only those.
+
+## AnomalyCo reference (pages actually opened)
+Correct org/repo `anomalyco/opencode` (`github.com/anomalco` does not exist; root fetch timed out once, recovered via search+direct pages):
+- `https://github.com/anomalyco/opencode/releases` — releases by `github-actions`, "Immutable release", verified GPG signature, `v2.5.1` 30 assets each with own `sha256:` digest + size, "Release attestation (json)" asset, structured notes with PR numbers, separate pre-release tags.
+- `https://github.com/anomalyco/opencode/tree/dev/.github/workflows` — inventory: `check.yml`, `check-test.yml`, `check-docs.yml`, `check-nix.yml`, `check-cli-rs.yml`, `deploy-site.yml`, `nightly-beta.yml`, `release.yml`, `release-cli-rs.yml`, `release-process-daemon.yml`, `triage-*.yml`, `bot-*.yml`. Checks/site/nightly/release are separate workflows.
+- `https://github.com/anomalyco/opencode/blob/dev/.github/workflows/release.yml` (899 lines) — security model: build jobs run repo code with no env/secrets/id-token; sign/publish in `release` environment, checkout only `.github/release/`, artifacts as data; secrets from AWS Secrets Manager via OIDC. Triggers: push `beta`, cron `17 */6 * * *`, `workflow_dispatch` with `bump`/`version`/`release_notes`. Default `permissions: contents: read`. `plan` job decides version/channel; `verify` gate reuses `check-test.yml` with `release_gate: true` before tag; `tag` needs plan+verify. Actions SHA-pinned with version comments. Sigstore provenance, per-channel publish, `publish-version-pr` brings release commit back to dev by PR (direct pushes ruleset-blocked).
+Borrow at BulbaOS scale: split check vs release workflows; verify gate before tagging; dispatch inputs bump+notes; SHA-pinned actions; `contents: read` default; per-asset sha256 (here: one `SHA256SUMS`); release commit returns via PR.
+
+## Ordered task list (sized to this repo)
+Constraint: hosted `ubuntu-24.04` ~14G free ≪ 85G Buildroot working set. Full ISO cannot run on hosted runners. Split: hosted = cheap checks; ISO build/sign/QEMU = self-hosted runner ≥110G free, KVM, `keys/db.key` as secret file, OVMF/Ventoy paths present.
+1. `scripts/check-free-space.sh` + Makefile `distclean` + `uefi-iso` target; `iso` depends on disk check. Proof: `sh scripts/check-free-space.sh 110` exits 1 correctly on this 22G-free disk (gate fires).
+2. Parameterize version/checksums: `$VERSION` replaces hardcoded `0.2.0` (`mkiso.sh:83,87,91`); append `sha256sum build/bulbaos.iso build/bulbaos-uefi.iso > build/SHA256SUMS`. `mkiso-uefi.sh:30` fail-closed when keys absent in release mode. Proof: `sha256sum -c build/SHA256SUMS`.
+3. `.github/workflows/check.yml`: push/PR to `develop`, `contents: read`, SHA-pinned checkout. Steps: disk report, `make bulb`, `./test/e2e.sh`, `sh test/mkiso-rootfs.sh`, `sh test/secureboot.sh`, `cargo test --release --manifest-path rust/Cargo.toml`. No QEMU/Buildroot. Proof: green Actions run URL on PR.
+4. `.github/workflows/release.yml`: `workflow_dispatch` (`bump`/`version`/`release_notes`); `verify` reuses check; `tag` needs verify; build on `[self-hosted, bulba]`: disk preflight, `make iso uefi-iso`, uefi-install systemd-boot, ventoy-boot, `sha256sum -c`; publish release with both ISOs + `SHA256SUMS`. Proof: release asset sha256 == local.
+5. Branch ruleset `develop`: require check green, block direct push (release opens version PR back). Manual GH settings; proof = rejected direct push.
+6. Website: create `bulba-os/site` (or `site/` here) + `deploy-site.yml`, or remove `bulbaos.org` claim from `post-build.sh:16`. Proof: deploy run URL or claim removed.
+
+Risks: hosted-runner disk; signing keys only as ignored local files (`.gitignore:11`) — CI needs secrets-injection design before task 4; `mkiso.sh:17-19` sudo chown breaks rootless runners; QEMU tests hardcode paths; GRUB version hardcoded; rEFInd not release-ready.
+
+Agent: r6
+Status: PASS
+Evidence: Read-only. `ls .github` absent; glob 0 files; same for other CI configs. Branch develop; remote git@github.com:bulba-os/bulbaos.git. `wc -l` Makefile/.bulba/verify.md/mkiso.sh/mkiso-uefi.sh/test/* = 48/35/110/52/206/119/187/219/234. du: buildroot/output 85G, build 3.9G, de/target 3.0G (linux-custom line missing — ~29G NOT confirmed by r6); df 22G free 96%. Grep bulba-os|bulbaos.org|recipes = 124 matches/16 files, first page inspected. *.html outside buildroot/.git only kernel sphinx templates. Tests/builds run: 0/0/0 (forbidden). Web opened: anomalyco/opencode/releases, /tree/dev/.github/workflows, /blob/dev/.github/workflows/release.yml. Repo root timed out once (recovered via search + direct pages).
+Report: No CI (.github absent); all gates manual Makefile + pasted verify.md log (systemd-boot PASS, rEFInd not ready). ISO flow mkiso.sh (sudo chown, hardcoded 0.2.0, signed) + manual mkiso-uefi.sh (silently unsigned without keys, no checksum step). 5 test files; only e2e.sh + uefi-install.py wired; others manual w/ hardcoded paths. Org footprint: bulba-os/bulbaos only; recipes in-tree 43. Website absent from repo (only HOME_URL claim). Disk: output 85G, build 3.9G, de/target 3.0G, 22G free. AnomalyCo practices borrowed in ordered 6-task plan (disk preflight+distclean, version/checksum, hosted check.yml, self-hosted release.yml w/ QEMU gates+SHA256SUMS, develop ruleset, website decision).
+
+### r7 - settings pages inventory Adwaita completeness dead rows
+# r7 — settings pages inventory Adwaita completeness dead rows
+
+`de/bulba-settings/src/main.rs` (313 lines, 1 test). Counts: `ActionRow::new` 12 (1 sidebar factory + 11 content rows), `connect_` 6, `Command::new` **0**, `Search` 0, `Shortcut` 0, `StyleManager` 0, `#[test]` 1 (`:302-312` pure theme/dock_selection map tests). Matches `docs/TASKS-100.md` D01 and r2.
+
+**Functional (4/15), atomic `write_user()` to `~/.config/bulba/*` (`:8-23`), verified shell consumers:** `bulba-shell:378` user_config, `:390` blur, `:396` topbar, `:402` theme (7–19h auto), `:1061` dock, directory monitor live-reload (`:1520`). Style ComboRow `:53-68` → `theme` (caveat: never calls `StyleManager::set_color_scheme` — Settings/other Adwaita apps don't re-theme live, only shell follows). Blur SwitchRow `:70-79`, Top bar `:100-110`, Dock ComboRow `:112-130`.
+
+**Dead static ActionRows (11):** no signal/suffix/activatable. Accent `:81-84`, Font `:86-89`, Overview row `:132-136`, Overview page Four workspaces `:146-151` + Spotlight `:153-156`, Devices: Resolution/refresh `:165-168`, PipeWire `:173-176`, Wi-Fi/Ethernet `:181-184`, Power `:189-192`, About hardcoded `BulbaOS 0.1` `:201-204` + `Bulba DE` `:205-208` (not read from os-release).
+
+**Missing entirely vs GNOME Control Center:** Bluetooth, Keyboard, Language/Date&Time, Accounts, Updates, Accessibility. Sidebar only 5 categories (`:249-255`): Appearance, Top bar and Dock, Overview, Devices, About.
+
+**Implementable now (backend in image):** Network — `BR2_PACKAGE_NETWORK_MANAGER=y` (defconfig:150), reuse shell nmcli radio (`bulba-shell:497-504,759`) + OOBE scan pattern. Bluetooth — `BLUEZ5_UTILS=y` (defconfig:117), shell bluetoothctl (`:663-669,766`). Sound — PipeWire/WirePlumber (defconfig:112-114), wpctl (`bulba-shell:420-495`). Accent — shell reads `~/.config/bulba/palette` first (`:1395`), picker rewriting hex works today. Font — user `~/.config/gtk-4.0/settings.ini` (bulba-theme:246 pattern system-wide). About — center `os_version()` pattern (`bulba-center:29-38`). Keyboard — `/etc/bulba/keyboard.conf` (oobe-apply:290-293) consumed by `bulba-session:13-16`, comp `XkbConfig::default()` (`state.rs:802`); needs user-level path or helper.
+
+**Gated:** privileged writes — **no polkit anywhere in image** (defconfig/overlay grep 0), same blocker for Power switching, timedatectl-set, Accounts (useradd pattern only in root-running oobe-apply:124-237). `localectl` not packed (grep split-systemd 0; `timedatectl` packed :92). Displays — no wlr-randr (0), comp preferred-mode only at init (`udev.rs:1038-1066`), IPC workspace-only (`ipc.rs:12,27`); needs IPC mode-set. Workspace count — `WORKSPACE_COUNT=4` const (`workspace.rs:16-17`). Accessibility — no backend; don't add page until magnifier/OSK/text-scaling exist.
+
+**Adwaita fidelity:** good (real PreferencesPage/Group, Combo/Switch/ActionRow, NavigationSplitView `:269-273`, HeaderBar+WindowTitle, `:minimize,close`). Gaps: single global headerbar vs per-NavigationPage headerbars (content title stuck "Appearance" `:271`); sidebar raw `gtk::ListBox` (`:245`) index-match (`:276-286`); **no search / no Ctrl+F**; no shortcuts/actions; Style not live-applied (correct pattern `bulba-installer:206`). `write_user` errors swallowed (`let _ =` :66,77,108,128) — rows can lie.
+
+## Tasks S1–S12 (implement or delete every row)
+S1 Appearance: Accent picker→user palette; Font→user gtk settings.ini; Style also calls StyleManager. Test: `cargo test --manifest-path de/Cargo.toml -p bulba-settings`. Gate ≤2 clicks, live re-theme.
+S2 Delete dead shell rows (Overview row :132-136 + page :141-159) or implement dynamic count. Gate: dead ActionRow count = 0.
+S3 Network page split from Devices: nmcli radio/devices/connections. Gate ≤2 clicks sidebar→Wi-Fi, readback matches.
+S4 Bluetooth page: bluetoothctl show/power, paired list. Gate: toggle live; pairing needs real device.
+S5 Sound page: wpctl volume/mute + sinks. Gate ≤2 clicks, readback audible/matches.
+S6 Keyboard/Language/Date&Time: user keyboard.conf path before /etc; timedatectl read; optionally pack localectl. Gate ≤3 clicks, layout applies after comp restart (stated in UI).
+S7 Privilege mechanism (polkit vs root helper like oobe-apply) + Power/Accounts writes; until decided read-only real state. Gate ≤2 clicks, no silent failures.
+S8 Displays: comp IPC mode-set + settings page. Gate: HW mode switch; don't ship row before works.
+S9 Updates: button into bulba-center flow now, native page after T2/E15. Gate ≤2 clicks to Check.
+S10 About real data: os-release PRETTY_NAME, kernel, DE version. Gate strings match target os-release.
+S11 Accessibility: no page until backend (documented deferral).
+S12 Adwaita/search: per-page headerbars, SearchBar+Ctrl+F, panel filtering, title sync, named stack children. Gate: Ctrl+F focuses; typing panel name lands ≤2 actions.
+
+Risks: privileged writes mechanism missing (gates S6-set/Power/Accounts); swallowed write errors; Displays/Workspaces need comp changes not settings-only.
+
+Agent: r7
+Status: PASS
+Evidence: read r7 prompt block + plan Q3; full read bulba-settings/main.rs 1-313; python counts ActionRow::new=12, connect_=6, Command::new=0, Search/Shortcut/StyleManager=0, #[test]=1; consumer greps shell:378,390,396,402,1061,1395,1520; backends nmcli (shell:497-504,759; oobe:476,543), bluetoothctl (shell:663-669,766), wpctl (shell:420-495), timedatectl packed split-systemd:92, localectl/polkit/wlr-randr grep=0; defconfig:112-117,150; branch develop clean; builds 0 (forbidden).
+Report: 5 pages/15 rows: 4 functional (Style/Blur/Topbar/Dock via ~/.config/bulba writes with verified shell consumers; Style never live-applies), 11 dead rows. Missing: Bluetooth, Keyboard, Language/Date&Time, Accounts, Updates, Accessibility. Implementable now: Network, Bluetooth, Sound, Accent, Font, About, Keyboard(user path). Gated: privileged writes (no polkit), Displays (no IPC mode-set), dynamic workspaces, Accessibility backend. Adwaita gaps: single headerbar, raw ListBox sidebar, no search/Ctrl+F, static title. S1–S12 close every row implemented or deleted with cargo test + clicks gates.
+
+### r8 - pixel screenshot defect hunt spacing typography icon alignment
+# r8 — pixel screenshot defect hunt spacing typography icon alignment
+
+**Host/harness facts (verified):** Xvfb, import (ImageMagick), xdotool, grim, xwininfo present; scrot/maim/wmctrl/gnome-screenshot absent. Prebuilt binaries exist (`de/target/release/bulba-{installer,oobe,shell,settings,center,splash}`). All apps GTK4+libadwaita, zero `.css` files; CSS inline Rust strings. Counts over 7 UI files: `ellipsize`=0 everywhere, `:focus` CSS=0, `grab_focus` installer 9 + OOBE 1, shell `set_size_request`=7. `grim` unusable under Xvfb — use `import`.
+
+**Harness design:** fixture `$FIX=/tmp/bulba-fixture` with stub `bin/{bulb,nmcli,lsblk,wpctl,bluetoothctl}` (installer disk data `bulba-installer:708`; center lines with ` -> ` per `bulba-center:132`; OOBE `nmcli -t -f SSID,SIGNAL` per `bulba-oobe:603`), fixture `.desktop` with `Icon=` in `$FIX/home/.local/share/applications`, `$FIX/home/.config/bulba/{theme,dock,blur,topbar}`. Template: `Xvfb :99 -screen 0 1280x800x24 &`, run binary with `DISPLAY=:99 HOME=$FIX/home PATH=$FIX/bin:$PATH`, pin window via xdotool, `import -window root out.png`. Pass per screen: 1280x800 PNG, stddev > threshold (not blank), per-screen pixel probe + golden `compare -metric AE -fuzz 5%` tolerance (mask clock in shell shots). Existing hooks: `BULBA_INSTALLER_PAGE` (installer:666), shell `BULBA_OVERVIEW/BULBA_CONTROL_CENTER/BULBA_THEME/BLUR/TOPBAR/DOCK` (shell:1561,1742,390). Missing hooks to add: spotlight, calendar, CC tab, `BULBA_SETTINGS_PAGE`, `BULBA_CENTER_PAGE`, `BULBA_OOBE_PAGE`, installer Advanced. Run shell as `bulba-shell --worker` (:1538) to bypass respawn loop masking crashes (:1542).
+
+**Per-screen defects (file:line, severity):**
+1. Boot splash: UEFI "logo" orange rect at top edge not centered (`bulba-boot/main.rs:112`, w/3 clamp480 × h/20 clamp40, y=0); Plymouth aligns .72 (`bulba.plymouth:8`), DRM centers (`bulba-splash:213`) — position jump [H]. Nearest-neighbor scaling jagged (`:168`), cap 520px tiny on 4K (`:213`). `rounded_bar` square, no track, invisible 0% (`:182`); accent mismatch (255,106,0) vs UEFI (255,140,0) vs installer #ff7a18 [M]. Black pixels skipped (`:174`). Capture: PPM unit test (`bulba-splash:326`) + QEMU screendump. Pass: centered ±2px, track visible 0%, same accent hex all stages.
+2. Installer: fixed 820x620 no minimum (`:199`); smaller sizes disk labels never ellipsize/wrap (`:361`) overflow [M]. CSS kills headerbar button backgrounds, no `:focus` replacement (`:215`); Back lacks primary padding/min-width (`:226,331`) [M]. Error below checkbox detached from footer, shifts layout (`:427`) [M]. Advanced separate 520x320, no env hook (`:287`). Hook page starts no disk selected; logs hard-wrap 64 chars (`:451,465`). Pass: 1280x800+820x620 captures, no edge touch, equal footer heights, error adjacent Install.
+3. OOBE: no page env hook (pages `main.rs:124`). Double headings wizard+group title every page (`:198,255,275`) [M]. Errors/status appended **below action row** (`:281,822`) under buttons [H]. Keyboard page one ComboRow in fill-height body, mostly empty (`:324,209`) [M]. Network list fixed height 220 (`:414`), no lock icon for secured SSIDs (`:664`). No icons welcome/keyboard/account/finish; only Wi-Fi dialog grabs focus (`:722`). Pass: `BULBA_OOBE_PAGE=0..4`, fixture SSIDs incl secured + 4-char; single heading, error above buttons, no clipping 920x640+1280x800.
+4. Shell top bar: dots 10px `●` text glyphs baseline-misaligned vs 24px logo, active color-only (`:68,986`) [M]. Icon ladder incoherent: logo 24px (`:1045`), volume 16px (`:458`), text 12–14px. Two identical logo buttons (`:973,1012`) duplication; `.brand/.metric` dead CSS (`:27`). No network/battery indicators [M]. Fake blur rgba(10,10,10,0.88)/dock 0.42, Blur toggle swaps alpha→opaque only (`:1479`) [H]. `@keyframes scale` ignored by GTK (`:41`).
+5. Control center: fixed 356px centered not anchored under top-right button (`:568`); nested overflow sidebar58+content298=356 but stack 286 inside 298−16=282 (`:583,645`), user card 286 in 4px-padded page (`:721`) [H]. Sidebar logo created never appended — empty gap (`:578`). Tab labels 8px (`:47`), "Performance" can't fit 58px [H]. Home grid 3 toggles/2 cols third full-width alone (`:775`); volume no %/end icons (`:784`). Performance raw `free -m` mono dump (`:795`) [M]; Overview tab text-only rows (`:817`); Settings tab undefined `.cc-action` class unstyled (`:842`) [M]; close `✕` glyph (`:584`).
+6. Calendar: standalone 300px centered margin-top56 (`:848`) + duplicate in CC (`:591`) different sizing; cells compress at 300px.
+7. Spotlight: fixed margins `120px 200px` (`:94`) width=screen−400 clips <500px [H]. Text-only rows, `Icon=` discarded (`:222`, rows `:1134`); `SelectionMode::None` breaks arrows (`:1108`); max 8 no scroll (`:1130`). Entry border permanently orange (`:100`); `box-shadow` ignored (`:95`); hint #777 on near-black contrast fail (`:113`).
+8. Overview: cards fixed 320x330 (`:1191`) vs CSS min 300x150 (`:1294`); 4×320+48=1370px > shell 1280x720 default (`:1571`) → hscrollbar 720p [H]. Empty cards, `.window-chip` dead (`:1192,1298`) [H]. Pinned row same generic icon every app (`:1259`), first-10-alphabetical nondeterministic without fixture.
+9. Dock: duplicate `padding` rule second wins ~52px pills from 24px icons (`:79`). Only 4 hardcoded apps; "Files" launches terminal (`:1075`). No running indicators. Fake blur. Hidden unless `BULBA_DOCK=always`/overview (`:1609`).
+10. Settings: 980x720 sidebar fixed 240 (`:235,248`). Dead interactive-looking rows Accent/Font (`:81,86`), Overview (`:132`), Devices×4 (`:165`) [M]. Sidebar rows icons no chevron (`:213`); content rows no icons. Long subtitles wrap 2 lines irregular heights (`:72`). No page hook, initial page hardcoded (`:271`).
+11. Bulba Center: updates log label added directly to group breaks boxed card (`:119`); Install hidden→row jumps (`:105`); subtitle multiline unbounded (`:147`). Apps tab custom 18px margins vs Updates Adwaita → layout shift (`:180`). Rows text-only subtitle duplicates raw line incl name (`:225`); Install stays insensitive after (`:235`); errors full bulb output bottom dim label no wrap clips (`:199,216`) [H]. Search synchronous UI thread (`:214`).
+
+**Ordered tasks:** (1) env hooks (OOBE page, panel/CC page, settings page, center page, installer Advanced); (2) fixture stubs + screenshot script; (3) golden set all screens 1280x800 (+720p overview/dock); (4) boot alignment/accent unification; (5) OOBE error placement + double headings; (6) CC width overflow/sidebar logo/8px labels/dead class; (7) Spotlight responsive width/icons/kbd selection; (8) overview sizing/empty cards; (9) dock tiles/indicators; (10) settings dead rows + installer footer/error; (11) Center tab jump/log-in-group/unwrapped errors; (12) real blur or remove claim; re-capture goldens.
+
+Agent: r8
+Status: PASS
+Evidence: all 7 UI sources read in full (splash 341, installer 787, OOBE 942, shell 1807, settings 314, center 254, bulba-boot 491 lines); counts ellipsize=0 all files, :focus=0, grab_focus=10; host tools Xvfb/import/xdotool/grim present, scrot/maim/wmctrl absent; prebuilt binaries in de/target/release; 0 builds, 0 screenshots this wave (constraints).
+Report: Per-screen defect checklist with file:line for boot (3-stage jump, square bar), installer (no min size, error below checkbox), OOBE (errors below buttons main.rs:281,822; double headings; no hooks), top bar (glyph dots, fake blur, dead CSS), control center (356px nested overflow, unappended sidebar logo, 8px labels, dead .cc-action), calendar (duplicates), Spotlight (200px margins, text-only, no-selection), overview (1370px cards overflow, empty, generic icons), dock (duplicate padding, fake Files), settings (dead rows), Center (group-breaking log, clipped errors). Harness: Xvfb+import with fixture stubs; missing env hooks = fix-wave task 1. Risks: host tool leak without stubs; respawn loop masks crashes (use --worker); grim unusable under Xvfb.
+
+### r9 - frame pacing damage scanout tearing VRR input latency
+# r9 — frame pacing, damage, scanout, tearing/VRR, input latency
+
+**Smithay version/surface.** `de/bulba-comp/Cargo.toml:24-25` git smithay **no rev pin**; `de/Cargo.lock:2824-2826` pins 0.7.0@46643d2 (second registry 0.7.0 entry at 2772 for other crates). Checkout exposes wp-fifo, wp-commit-timing, presentation-time; bulba-comp creates all three (`state.rs:767,771,772`). **Tearing absent:** grep tearing_control over Smithay src = 0 files. **VRR backend-only:** `DrmCompositor::vrr_supported/use_vrr/vrr_enabled` exist (atomic), no wl_output adaptive-sync; bulba-comp calls none (grep vrr in bulba-comp/src = 0).
+
+**Damage.** Per-output `OutputDamageTracker`: `render.rs:215-237` delegates; DRM path tracker inside `DrmCompositor::render_frame` (`udev.rs:1772-1780`), empty = nothing submitted. Element list built fresh every attempt (`render.rs:140-212`); cursor/DnD in `udev.rs:1687-1750` only when pointer inside. Commit path forwards (`shell/mod.rs:156-226`), pre-commit installs dmabuf/syncobj blockers (`:98-153`); damage derived by Smithay from counters at render.
+
+**Direct scanout defeated for shipped shell.** Attempted via `FrameFlags::DEFAULT` unless `ANVIL_DISABLE_DIRECT_SCANOUT` (`udev.rs:1767-1771`, `:1127`); DEFAULT = primary+overlay+cursor. But `render.rs:154-190`: fullscreen exists → elements = custom + **all space elements** (fullscreen unmapped `:170-182`) + fullscreen window, clear transparent (`drawing.rs:27`). Shell requests fullscreen xdg (`xdg.rs:353-356` unmaps, `:366-373` registers). Every frame composites space behind transparent shell; scanout impossible. NVIDIA overlay planes cleared (`udev.rs:1093-1106`). dmabuf feedback wired (`udev.rs:763-809`, `state.rs:1052-1064`).
+
+**Cursor plane.** `Kind::Cursor` elements (`drawing.rs:98,116`), planes to initialize_output (`udev.rs:1116,1085-1091`). Caveats: composited whenever frame composites; `SKIP_CURSOR_ONLY_UPDATES` **not** in DEFAULT → cursor-only move submits frame.
+
+**Pacing/feedback.** VBlank loop `frame_finish` (`udev.rs:1332-1494`): duration from mode (`:1334`), DRM timestamps (`:1339-1358`), throttle (`:1360-1394`), `Refresh::fixed(frame_duration)` (`:1405`). Repaint delay 0.6×duration (`:1467`, rationale :1439-1466), skipped on cross-GPU copy (`:1469-1485`). Frame callbacks `state.rs:1006-1067` (throttle 1s), presentation feedback (`state.rs:1259-1297`, `udev.rs:1794-1799`), fifo barriers (`state.rs:1035-1047`). Fixed-refresh baked in (`:1405`, `:1647` 1e6/refresh, 0.6 split).
+
+**Idle cost (worst issue).** Self-perpetuating loop: every vblank schedules render; no damage → reschedule +1 frame (`udev.rs:1402-1492,1637-1660`). No idle stop. Input never schedules render (grep render in input_handler.rs = comment only :1342) — poll IS the input path (≤1 frame added latency by design). At 60Hz: 60 timer fires + element builds/s doing nothing; fullscreen shell re-derives space elements each poll. No renderer_sync wait in default build (behind feature, Cargo.toml).
+
+**Multi-GPU.** primary_gpu from ANVIL_DRM_DEVICE/seat/first, panic none (`udev.rs:243-262`). Per-device render node EGL (`:851-875`), software accepted (`:856-861`). Cross-GPU renderer copy path (`:1554-1564`). Memory #802 sync **partial**: `backend_data.primary_gpu=renderer_node` (`:420-434`) but local var still used for dmabuf feedback (`:492,512-513`) — stale dev_id on software path. Residual bug, not runtime-verified.
+
+**Gamescope:** deferred in repo (PLAN.md:35, README:261; r5 grep 0). TASKS C20/G05 nested-vs-standalone open. research doc gamescope claims cite unopened ref — unverified. bulba-comp today: no tearing protocol in rev, vsync always on.
+
+## Tasks (ordered)
+1. Idle stop/damage-driven wake (`udev.rs:1436-1492,1637-1660`): sleep until commit/input, align vblank. Measure trace reschedule count/min + voluntary_ctxt_switches 60s. Gate idle wakeups ≤2/min, 0 frames submitted. QEMU-measurable.
+2. Fullscreen shell→layer-shell/opaque (`render.rs:169-190`, `xdg.rs:353-373`): enables scanout. Gate fullscreen copies=0 (scanout logged ≥99%). HW final; QEMU log partial.
+3. Cursor-only fast path: add `SKIP_CURSOR_ONLY_UPDATES` (`udev.rs:1767-1771`). Gate pointer-only frames submit 0 swapchain. HW confirm.
+4. VRR backend + `Refresh::variable` (`udev.rs:1405,1467,1050-1066`): gate presented refresh ±10% of actual. HW-only.
+5. Tearing: blocked on Smithay (no protocol in 46643d2) — bump or custom wp_tearing_control. Gate global advertised + allow-tearing present no vblank wait. HW.
+6. Fix stale primary_gpu feedback (`udev.rs:492,512-513` → backend_data.primary_gpu). Gate software-boot feedback dev_id == renderer node. QEMU.
+7. Input-to-photon budget target ≤1 frame @60Hz (≤16.7ms) comp-side; measure evt→presented delta logs. True photon HW-only.
+QEMU limits: timers/logs meaningful; plane/VRR/tearing verdicts not.
+
+Agent: r9
+Status: PASS
+Evidence: read render.rs/drawing.rs/udev.rs/shell mod+xdg/state/input_handler/cursor, Cargo.toml+lock, Smithay checkout 46643d2; greps vrr=0 in bulba-comp, tearing=0 Smithay src, render=input comment only; builds 0 (forbidden, 22GiB free).
+Report: Damage via OutputDamageTracker in render_frame (udev.rs:1772); scanout attempted DEFAULT (udev.rs:1767) but defeated by fullscreen transparent shell compositing space every frame (render.rs:169-190). Cursor plane attempted, SKIP_CURSOR_ONLY_UPDATES unset. No VRR calls though Smithay exposes backend; no tearing protocol in rev. Presentation/fifo/commit-timing wired but Refresh::fixed assumes fixed refresh. Worst: perpetual +1-frame reschedule idle (udev.rs:1637-1660), input never schedules renders. Partial primary_gpu sync stale at udev.rs:492,512-513. Gamescope deferred/unverified claims. Risks: idle wakeups/battery, fullscreen compositing, VRR/tearing blocked.
+
+### r10 - bulb profiling unpack speed fsync cost index mmap
+# r10 — bulb profiling (unpack / fsync / index)
+
+Read-only audit of rust/src/{pkg,install,util,repo,recipe,db,search,resolve,model}.rs, bin/bulb.rs, Cargo.toml. No builds/benchmarks (constraints); timings are code-derived predictions to measure later, not claims.
+
+**Where time goes (install):**
+1. **Three decompression passes per package before payload moves.** `Installer::prepare` (`install.rs:171-192`) calls `read_meta` then `read_manifest`; each reopens, new zstd Decoder, scans tar (`pkg.rs:141-169`, early-exit entry 0/1, two setups). `commit` re-extracts fully (`install.rs:417` → `pkg.rs:545-668`). Local installs add 4th pass `sha256_file(&native)` (`install.rs:335`). `validate_manifest` O(N·depth) (`pkg.rs:184-225`) runs prepare + commit (`install.rs:368-369`) + extract (`pkg.rs:587`).
+2. Extraction well-streamed: 64KiB buffer (`pkg.rs:616`), BLAKE3 per chunk (`:624`), write to NamedTempFile in dest dir (`:614`), hash compared **before** persist (`:631-636`). Cost/file = decode+hash+write serial CPU.
+3. **Per-file journal rewrite — dominant many-small cost.** `prepare_inner` persists after *every* file/dir/link (`pkg.rs:351-359`); each re-serializes full created/backups (`:268-313`), write+rename (`:310-311`). Journal bytes O(N²) (≈½N²·pathlen); 10k files ⇒ ~1.5GB page-cache writes + 10k create/write/rename cycles, zero fsyncs.
+4. Backups rename old aside (`:384-393`), each journaled before next mutation.
+
+**fsync inventory (r4 tradeoff predictability>size>speed):** production `sync_all` = **2 sites only**: `util.rs:80` (atomic_write_mode: db save, cache download, key/sign writes), `recipe.rs:435` (source download temp). Journal: write+rename **no file/dir sync** (`pkg.rs:310-311`), clear likewise (`:315-318`). Payload temps: no sync before persist (`:614-636`). atomic_write syncs file **not parent dir** after rename (`util.rs:70-83`). `db::save` one atomic_write whole pretty state (`db.rs:18-21`, install.rs:440/530/491) — single mandatory sync already, after extracts before tx.commit (`install.rs:443-447`).
+**Design:** mandatory = one durable journal record/txn + one db sync (+2 dir syncs). Wasteful = sync inside per-file persist (N fsyncs 0.3–1ms NVMe/5–15ms HDD ⇒ 1k files 0.3–15s) and per-payload sync. Fix: **pre-plan transaction** (commit knows manifests `install.rs:360-382`) — write complete journal once, sync temp, rename, sync dir, *then* mutate; `recover()` (`pkg.rs:476-526`) idempotent for not-created paths (`remove_path` tolerates NotFound `:401-408`). Payload durability: one `syncfs(root_fd)` after renames vs N syncs — measure variant, note syncfs flushes unrelated dirty data (predictability risk).
+
+**.bulb writing:** **zstd level 22** max + checksum (`pkg.rs:104-105`), single-threaded ultra (test helper level 1 `:711`). Largest build-time cost; gain over 7/19 typically few % at 10–50× CPU. Two passes: hash per file (`:86` via util:52-57 BLAKE3 misnamed sha256_file), reopen+append (`:131-133`). emit_package re-reads written package (`recipe.rs:593`) + re-hashes whole .bulb for lockfile (`:624`). SBOM/lock/meta bare fs::write (`:586/620/633`). Determinism headers mtime/uid/gid 0 (`pkg.rs:13-24`) must preserve.
+
+**Index/db/search:** no index cache, no mmap (grep 0 mmap/memmap/rayon). `repo::all` serial fetch (`repo.rs:305-321`); `load_index` ≤16MiB Vec (`:219-240`), .sig fetch (`:242-250`), full serde parse, validate all, arch filter (`:274-287`). Per CLI invocation incl. commands not needing entries: catch-all loads before dispatch (`bulb.rs:493-494`) so `list` (state-only `:546-550`) pays full cost. Download buffers whole package RAM then hash then atomic_write (`repo.rs:357-362`) peak RSS≈size (500MiB pkg⇒500MiB+); cache-hit streams (`:351-355`). db load/save whole state per command; save pretty-prints (`db.rs:19`) vs journal compact (`pkg.rs:304`). Search linear expensive: norm+translit allocs, Damerau+Jaro-Winkler unconditional (`search.rs:87-108`), sort with vercmp comparator (`:144-154`). Solver candidates linear filter+sort per lookup, clones selected map per backtrack (`resolve.rs:45-67,103-122`); upgrade O(installed×entries) (`install.rs:117-144`); owners() rebuild per commit (`model.rs:162-170`), owned_by_other quadratic-ish (`:172-176`).
+
+**Parallelism:** none in bulb (Cargo.toml no rayon); only --jobs→MAKEFLAGS for recipe scripts (`bulb.rs:165-167`, `recipe.rs:502`) + external rpm2cpio (`convert.rs:312`). Downloads/hashing/extraction/build_all serial.
+
+## Tasks T1–T8 (gates targets, measure later; median-5, /usr/bin/time -v, host class recorded)
+T1 Lazy index load (`bulb.rs:492-592`, `install.rs:74-104`): load repos only for entry-needing commands. Bench 5k-entry file:// repo `bulb list`. Gate <200ms median, 0 opens of index.json (strace).
+T2 Pre-planned single durable journal + db dir-sync; compact db JSON (`pkg.rs:245-359,476-526`, `install.rs:360-447`, `db.rs:18-21`, `util.rs:70-83` dir-sync helper). Bench 2000×4KiB overwrite strace -c fsync/rename/write. Gates journal bytes <5× final, fsync-class ≤4/txn, recovery tests pass (`pkg.rs:675,754`).
+T3 Payload durability variant syncfs vs per-file (fixtures 1×100MiB, 2000×4KiB, 100×1MiB). Gate chosen ≤1.5× no-sync on small-files, surgcalls ≤3, rollback test passes. NVMe/HDD separate.
+T4 zstd level sweep then named constant (`pkg.rs:104-105` via recipe:592, convert:351): levels 1/3/7/19/22 100MiB fixture. Gate size ≤1.03×L22 and time ≤0.5×L22; consecutive builds byte-identical. Multithread fixed workers only (determinism).
+T5 Kill redundant passes (`pkg.rs:27-169`, `recipe.rs:577-637`, `repo.rs:427-446`): Manifest returned from write_package, tee-hash during encode, merge read_meta+manifest. Gate 0 reads of output .bulb after write, ≥10% faster 100MiB.
+T6 Streaming download tee-hash (`repo.rs:219-240,340-364`). Gate 500MiB install peak RSS <128MiB, caps/hash rejection preserved.
+T7 Solver/search indexing (`resolve.rs:8-67`, `search.rs:87-160`, `model.rs:162-176`): name→candidates map once, score-filter before metrics, cached vercmp keys. Gate 20k index search <2s median, upgrade output identical.
+T8 Parallelize safe subsets (bounded, order-preserving): downloads prepare (`install.rs:165-167`), verify (`:548-621`), hashing write_package (`pkg.rs:86`). Extraction after T2. Gate verify 2000 files ≥2× on ≥4 cores, bad-count identical.
+
+**Invariants:** BLAKE3 before rename never after (`pkg.rs:631-636`); size vs manifest (`:606-608`); db only after extracts inside txn (`install.rs:440,443-455`); identity cross-check (`:177-190,417-431`); recovery test (`pkg.rs:675-699`); rollback on mismatch (`:754-780`); deterministic headers (`:13-24`).
+
+Agent: r10
+Status: PASS
+Evidence: read pkg.rs(668), install.rs:100-640, util.rs:1-110, repo.rs:219-525, recipe.rs:164-365/398-640, db.rs, search.rs, resolve.rs:1-300, model.rs, bulb.rs:154-652, Cargo.toml; grep sync_all=2 prod sites, zstd 22 pkg.rs:104 / test 1 :711, 0 rayon/mmap; builds/benchmarks 0 run (forbidden) — gates are targets not measured.
+Report: Dominant costs per-file O(N²) journal rewrites (pkg.rs:351-359), triple decompression install (install.rs:171-175,417), zstd-22 single-thread (pkg.rs:104), whole-package in-RAM download (repo.rs:357-362), uncached full index per command even `list` (bulb.rs:493). Journal/payload zero fsync; db save only txn sync (util.rs:80) without dir sync. Order T1 lazy index, T2 pre-planned durable journal ≤4 fsyncs/txn, T3 syncfs-vs-perfile measurement, T4 zstd sweep+determinism, T5 redundant passes, T6 streaming download, T7 solver indexing, T8 safe parallelism. Risks syncfs unrelated flush; pre-plan idempotent recover; fixed zstd workers.
+
+### r11 - boot sequence logo splash timing black gap recovery
+# r11 — boot sequence, logo, splash, black gap, recovery
+
+**Stage 0 firmware→loader:** nothing in-repo controls vendor logo/POST/duration. Live UEFI ISO: bulba-boot as fallback BOOTX64 (`scripts/mkiso-uefi.sh:42`) beside live UKI in \EFI\Linux (`:8,43`). BIOS/GRUB separate (`mkiso.sh:77-95`, timeout=0).
+**Stage 1 bulba-boot:** prepare_console clears black, cursor off (`main.rs:91-99`). draw_logo is **not a logo**: black fill + orange band top-centre width w/3 clamp480, height h/20 clamp1–40, (255,140,0) (`:101-119`) — the deliberate fallback (`docs/BOOT-SPLASH.md:77-78`). Launches only after discover_entries scans \EFI\Linux (`:26,121-135`) — band delay includes FS scan. Menu hidden default `visible=message.is_some()` keypress/error only (`:148-153,209-220`). Auto-boot 1200ms (logic.rs:4) poll 10ms; any keypress cancels (`main.rs:188`). Errors: load fail prints text, disables timeout, shows menu (`:67-86`); top error prints + 5s stall (`:45-49`); no GOP → error ignored, firmware/black stays (`:56`).
+Recovery loader-only: hold-R 1500ms auto-repeat gaps ≤750ms → bulbaos-recovery.efi (logic.rs:3,5,19-41; main.rs:239-241) or Recovery scan code instant (`:247-251`). Fragile (repeat-fabricated, no release event); **no producer exists** for recovery UKI (B06; only manual note README:49-50,70).
+**Stage 2 systemd-boot installed:** loader.conf default bulba, `timeout 0`, `editor no` (`bulba-install.sh:223-232`) — no timed menu, single entry, no recovery. Image-side post-build timeout 1 (`post-build.sh:93-97`, installer overwrites). rEFInd timeout 5 (`:240-249`). **No hold-R on installed systemd-boot path.**
+**Stage 3 kernel logo:** CONFIG_LOGO=y stock penguin clut224 (config:7332-7336) not Bulba art. `FRAMEBUFFER_CONSOLE_DEFERRED_TAKEOVER=y` (:7329). Cmdlines GRUB (mkiso.sh:84 duplicated fbcon=), live UKI (mkiso-uefi:20), installer (:213): `quiet loglevel=0 splash plymouth.ignore-serial-consoles systemd.show_status=0 vt.global_cursor_default=0 fbcon=logo-pos:center fbcon=nodefer`, dual console tty0+ttyS0. **Divergence:** installed UKI build-uki.sh:57 only `quiet loglevel=3 … fbcon=logo-pos:center` — no splash/nodefer. Failures: penguin, late fbcon text, GOP→DRM mode re-sync blank.
+**Stage 4 Plymouth:** BR2_PACKAGE_PLYMOUTH=y (bulba_defconfig:187), patch DRM renderer + systemd, boot-tty=/dev/tty7, logo 128px, black bg (patches 0005:35-48). Theme bulba (plymouthd.conf:1-4 ShowDelay=0 DeviceTimeout=8; duplicate stale copy overlay/usr/share/etc/). 90 asset files. **Proven broken:** zero frames uniform #000000 secs, spinner identical, bg change no effect (BOOT-SPLASH.md:14-29). `splash` buys black CRTC takeover not pixels.
+**Stage 5 bulba-splash:** shipped binary (post-build:79-82, mkiso:39-42) but unit WantedBy sysinit, Conflicts plymouth-start **no enable symlink** (no sysinit.target.wants in overlay/post-build; docs "installed not enabled" BOOT-SPLASH:77-78). Opens /dev/dri/card0 10s wait (main.rs:89-102), preferred mode (`:104-118`), dumb XRGB8888+set_crtc (`:223-237`), embedded BMP 1280x660x24 (2,534,538B; bar removed 592e213 ex 2,764,854B double-bar), black pixels skipped→black bg (`:168-180`), single orange bar (`:182-190`), dirty_framebuffer (`:271-272`), kmsg probe (`:273-291`). Progress **fake** elapsed/6s capped (`:252`) not systemctl list-jobs (planned BOOT-SPLASH:41-44 unimplemented). Exit Wayland socket appears (`:18,193-201,294-296`) or 20s cap (`:248`); mem::forget FB/buffer avoid CRTC-drop flash (`:300-308`). Failure documented: QEMU virtio+std VGA dumb pixels never scan out (same Plymouth symptom) while GBM/EGL comp presents (BOOT-SPLASH:56-67,71-78). Depth 24 not 32 (`:66-67`).
+**Stage 6 compositor:** bulba-session.service (XDG_RUNTIME_DIR=/run/bulba-session, multi-user+graphical, post-build:121-122). bulba-session:20 starts comp --tty-udev, blind retry 30×0.5s master race (`:25-39`), socket poll (`:40-49`), OOBE/shell (`:55-62`). Comp preferred mode (`udev.rs:1065`). Black-gap causes: (a) splash/Plymouth release/mode mismatch re-sync; (b) master-race retry delay up to ~15s; (c) socket-appears exit **before first frame presented**. Open: state.md:37 black gap unresolved; B11 QEMU-limited.
+
+**Ideal sequence (single CRTC owner):** 1) bulba-boot full logo via GOP Blt embedded BMP (first frame ≈ loader entry), hold-R ≥3s window. 2) Bulba kernel logo custom clut224, unify 4 cmdlines (shared build-uki B14), fix build-uki:57, same preferred mode everywhere. 3) **Splash = early bulba-comp in splash mode** (BOOT-SPLASH:62-64): one process DRM first-frame→desktop GBM/EGL (presents QEMU), real progress (/run/bulba-splash-progress from units, 50ms poll), exit=first desktop frame not socket. Plymouth+dumb splash off critical path. 4) Recovery UKI staged \EFI\Linux + systemd-boot entry on installed too; text only recovery/error.
+
+**Frame-capture test plan:** QEMU screendump (bench.py:175-190 pattern) every 250ms power→desktop+2s (~80 frames), per-frame pure-black fraction, orange-pixel count, text heuristic. Serial anchors t0 power t1 loader t2 kernel t3 fbcon t4 splash unit t5 socket t6 first frame t7 shell. Runs live GRUB/live UKI/installed systemd-boot cold+warm. HW must confirm firmware logo, panel blanking, real GPU presentation, hold-R repeat, SB timing.
+
+**Tasks+gates:** 1 unify cmdlines+shared UKI (4 sites byte-identical except root=). 2 Bulba kernel logo + GOP full logo: first non-black <1.0s after loader entry QEMU (<2s excl POST, HW <3s incl). 3 Early-comp splash real progress, Plymouth/dumb off critical: **max continuous pure-black ≤0.5s QEMU/≤1.0s HW; zero text frames after first logo (recovery excepted); progress monotonic 100% only at desktop.** 4 Recovery UKI+entry+hold-R: sbverify OK, boot ≤2s press QEMU+HW. 5 Timed screendump harness in test/: per-stage timestamps + worst black-gap, fail >gate.
+
+Agent: r11
+Status: PASS
+Evidence: reads boot/bulba-boot main+logic, de/bulba-splash main, scripts mkiso/mkiso-uefi/build-uki/post-build/measure-boot, installer, overlay units/plymouth, kernel/config:7329-7336, defconfig:187 + plymouth patch; BMP header 1280x660 2534538B; git show 592e213; symlink audit no sysinit.target.wants; 0 builds/tests (disk), QEMU/HW timing unverified flagged as gates.
+Report: Full path firmware→comp file:line. bulba-boot draws orange band only (main.rs:101-119); Plymouth themed but black on QEMU (BOOT-SPLASH:14-29); bulba-splash implemented not enabled, dumb scanout never presents QEMU, progress fake (main.rs:252), exit socket-not-first-frame (main.rs:294) causing black gap (state.md:37, B11). Ideal single-owner early-comp splash, unified cmdlines (build-uki:57 diverges), Bulba kernel logo, recovery UKI all paths. Risks mode re-sync, retry storm bulba-session:25-39, hold-R repeat + missing producer.
+
+### r12 - keyboard navigation focus accessibility localization coverage
+# r12 — keyboard navigation focus accessibility localization coverage
+
+## (1) Keyboard-only flows
+Installer is the model: `grab_focus` on entry + every transition — Welcome/Disk/Confirm 687/691/695, Back 535/539/543, forward 579/597, checkbox→primary 502-504 (`de/bulba-installer/src/main.rs`). Disk rows activatable (354) + `row_activated→primary.emit_clicked()` (384) = Enter/Space works. Gaps: finish callback 641-659 never grab_focus Close (stranded on insensitive "Installing..." 614-615); Advanced present() 312-315 no focus; zero Escape handlers (Esc = GTK default only).
+OOBE: only one grab_focus — Wi-Fi dialog 722. Page pushes (310,375,452/458,873) delegate no focus; language rebuild (`nav.replace` 124 via 285-294) destroys focus. Completable via native Tab/Space/Enter + activatable network rows (667/674), Adw dialogs Esc defaults (175-176/708-709). **No back affordance** in wizard_shell 183-229 — wrong forward step unrecoverable keyboard or mouse.
+Settings: sidebar activatable (216) + row_activated (276) Enter works; native rows work; no initial grab_focus/key controller/mnemonics (0/0/0). 11 ActionRows info-only skipped by Tab. Center: native buttons/SearchEntry work (`connect_search_changed` 206); dynamic Install Tabbable; no grab_focus/key controller; ListBox SelectionMode::None (191).
+Shell: grab_focus count 0. `Panels::toggle/show` 943-954 never focus panel; Spotlight entry 1103-1104 no focus on Super+Space toggle though activate launches first row (1146-1151), hint "Esc to close" (1112). Overview cards Box+GestureClick 1200-1224 not focusable; drag-to-workspace DragSource 1261 mouse-only. Keyboard launch into selected workspace impossible (card selection click-only, button uses selected 1273-1277). Volume mute GestureClick released 533-542 no connect_clicked → Space/Enter doesn't mute; wheel volume EventControllerScroll 516-530 mouse-only (alt: CC GtkScale 784-789 if Tab reaches). Dock auto-reveal pointer-motion 1639-1648. Swipe 1691-1699 duplicates Super+Left/Right 1667-1674.
+**Shortcut split-brain (verified):** shell window key controller Capture 1653-1686: Super+Space Spotlight 1657, Super+Tab/F1 Overview 1661-1664, Super+Left/Right 1667, Esc hide-all 1676, Super+Q close 1680. Comp `process_keyboard_shortcut` (input_handler.rs:1456-1492): Ctrl+Alt+Backspace Quit, Super+Q CloseFocused 1459-1460, Super+Return foot, Super+1–4 1469-1473, Super+Shift+1–9 screens, M/P/W/R/T/D, VT-switch — **no Super+Space, no Alt+Tab/Super+Tab**. Spotlight works only when shell fullscreen window (1568-1576) holds focus; comp forwards rest to focused client (181-227 unless inhibited 174-179/exclusive 154-172). Super+Q intercepted by comp before shell. No window-cycle key exists.
+
+## (2) Accessibility
+`accessible_label/description/role` grep = **0 in all six crates**. Tooltips: installer 1 (Advanced 246), shell 9, others 0. Icon-only buttons tooltip-only: installer gear, shell logo 975/control 1014/dock 1082/volume 511-512; workspace dots text "●" 986 (SR name=bullet); clock no label (1001-1005). Text-labelled Adw rows get implicit AT names (basics partial); no Orca/AT-SPI/dogtail harness in de/ (0). High contrast: installer+OOBE `ForceDark` (installer:206, oobe:72) override system HC/light; shell duplicate hand-rolled light/dark CSS (16/116, switch 1444) no HC variant; settings/center follow Adw. Scalable text: fixed px (8px cc-tab-label shell:47, 9px toggle 65, 10px ws-dot 68, installer hero 32px 216) ignores GTK scaling. Targets: ws-dot `0 1px` (68), volume min-width 24px (42) ≪44px; dock min 30px (80-84); installer primary 120px fine. Comp non-GTK: focus-follows-pointer (358-446), pointer grabs move/resize (grabs.rs:28,340) no keyboard equivalents.
+
+## (3) Localization
+OOBE complete: 5 languages (i18n.rs:3-19), 113 keys macro 79-135 structurally requires all 5, test every_language_covers_every_key 537-560 non-empty+placeholder parity; `Language::format` 107-123; outside i18n.rs 0 hardcoded (counted). oobe-apply reuses via #[path] (main.rs:2-3), writes locale.conf/KEYMAP/keyboard.conf XKB 282-293. All others **no i18n**: no gettext/locale dep any Cargo.toml. Hardcoded counts (API patterns + literal estimate): installer 19/~43, shell 9/~31 (format! tooltips 511,525,538,548), settings 37/~46, center 21/~21. Formatting: shell clock `%H:%M` 1705 + `%H` 414 hardcoded 24h; GtkCalendar (856) locale-aware default. Installer size raw lsblk (364); center `"{count} result(s)"` literal (247); no ICU formatter anywhere.
+Keyboard in comp: `XkbConfig::default()` state.rs:802 → XKB_DEFAULT_* env; bulba-session:13-20 sources /etc/bulba/keyboard.conf before comp so OOBE choice lands **only at session start**; first-boot OOBE runs inside already-started comp (55-58) → applies after post-OOBE restart. Virtual-keyboard keymaps override seat, never restored (admitted input_handler.rs:1499-1510; libei.rs:35 also default). No layout-switch shortcut.
+
+## Tasks
+1. Focus delegation: grab_focus OOBE page push (language Combo 258, layout 329, Wi-Fi radio 393, full-name 790, Finish 909), restore focus after language rebuild; Panels::show focus Spotlight entry/first control; installer grab Close on finish 652-659 + Advanced Combo on present 312.
+2. Keyboard equivalents: overview cards focusable buttons (Enter select, Ctrl+Enter launch there); volume connect_clicked=mute; Spotlight Down-arrow selectable rows (SelectionMode::None 1108 → selectable).
+3. Move Super+Space/Tab/F1/arrows/Esc-hide from shell window into comp process_keyboard_shortcut (1456); add Alt+Tab cycle; delete shell duplicates 1680-1682.
+4. A11y: accessible_label every icon-only button (gear 245, shell logo/bulba/dock/volume/dots 973-1022); labelled dot buttons; stop ForceDark under HC request; relative font units; targets ≥44px (68/42).
+5. i18n: port OOBE mechanism to installer/settings/center/shell per crate; coverage test pattern (i18n.rs:537) each crate + grep gate zero with_label/Label::new(Some)/set_title literals outside catalog; locale clock + plural keys.
+6. Layout lifecycle: comp reads keyboard.conf itself (or session re-exec post-OOBE pre-shell); restore physical keymap after virtual override (1503-1510); layout toggle shortcut only if not conflicting Spotlight.
+
+## Tests/gates
+Keyboard walkthrough (xdotool/dogtail): installer Tab-only Welcome→Disk(arrows+Space)→Confirm→Install→Close focused; OOBE Tab-only 5 pages incl Wi-Fi Enter/Esc, back-step; shell Super+Space from focused terminal opens+focuses, Down+Enter launches 2nd, Esc closes; Super+1–4/arrows switch; overview launch into ws3 keyboard-only; volume mute+arrows; Super+Q close, Alt+Tab cycle. i18n: coverage test per crate (5 langs) + grep gate 0; screenshots en/ru/de/fr/es first pages. Gates: every flow keyboard-only exit 0 no pointer events; zero hardcoded strings listed crates; 5-lang screenshots archived; AT-SPI name non-empty ≥1 control/panel.
+
+Agent: r12
+Status: PASS
+Evidence: read-only greps/reads (no cargo/QEMU/builds). python counts: accessible_*=0 all crates; tooltips installer=1 shell=9 others=0; grab_focus installer=9 oobe=1 shell/settings/center=0; Escape handlers installer/settings/center=0; hardcoded installer 19/~43 shell 9/~31 settings 37/~46 center 21 oobe-excl-i18n=0; OOBE 113 keys test i18n.rs:537-560; shortcuts input_handler.rs:1456-1492 vs bulba-shell:1653-1686; keyboard chain oobe-apply:291-292 → bulba-session:13-20 → state.rs:802. Tests present installer3 oobe10 apply7 shell5 settings1 center0 comp4 — none keyboard/i18n-coverage except OOBE i18n (not executed, builds prohibited).
+Report: Installer exemplary focus, no i18n, ForceDark, stranded finish focus, no Esc. OOBE full 5-lang macro i18n perfect zero-hardcoded, but one grab_focus, focus destroyed on language change, no back nav, ForceDark. Shell shortcuts exist but in shell window → fail when other client focused; comp Super+Q/1-4/Return, no Super+Space/Alt+Tab; overview/drag/wheel/click-mute mouse-only; zero a11y labels, sub-44px targets, px fonts, %H:%M clock. Settings/center native-completable, dead rows, no a11y/i18n (37/21 hardcoded). Layout only via env at session start; virtual keymap never restored. Risks: shortcut split-brain highest severity; ForceDark defeats HC for first-run users.
+
+### r13 - shared i18n framework every language fonts packs
+# r13 — shared i18n framework, every language, fonts packs
+
+**OOBE (only i18n today).** `de/bulba-oobe/src/i18n.rs:3-19` Language enum 5 variants (en/ru/de/fr/es). Macro translations! :79-133, invocation :135-531, **113 keys** (python count). format() :107-123 sequential {} substitution, debug_assert missing arg; test :562-568 {} in argument not re-substituted. Coverage test every_language_covers_every_key :537-560 non-empty all 5 + placeholder parity. Detection from_system_locale() :27-37 LC_ALL→LC_MESSAGES→LANG; from_locale() :39-46 strips _/.@ lowercases exact match (pt_BR→pt only once pt variant; C.UTF-8→None :583). locale() :58-66 → xx_YY.UTF-8. Reuse: bulba-oobe-apply pulls via #[path] (main.rs:2-3), writes /etc/locale.conf LANG= at :282.
+
+**Persistence gap (new finding).** Nothing reads locale.conf: grep de/+overlay/+scripts/ = writer only (oobe-apply:282). bulba-session:13-18 sources only /etc/bulba/keyboard.conf. OOBE language reaches next session only if external honours locale.conf — unproven. Shared crate must read it explicitly.
+
+**Others zero.** No i18n module/gettext/fluent dep any de/*/Cargo.toml (Language:: only oobe+oobe-apply). Recount API sites (with_label/set_title/set_text/set_subtitle/set_placeholder/tooltip/Label::new/Button): installer 31 sites/786 lines, shell 28/1806, settings 40/313, center 21/253, oobe 50 sites 0 literal first-args. r12 estimates consistent (installer ~43, shell ~31, settings ~46, center ~21 user-visible literals). Defects: center `"{count} result(s)"` :247 no plural; shell clock `%H:%M` :1705 + `%H` :414 hardcoded 24h. Tests: installer 3, shell 5, settings 1, center 0.
+
+**Fonts today.** defconfig:96-101 fontconfig/freetype/harfbuzz DejaVu Sans+Mono only; :142 Cantarell; :139-140 locales whitelist C+en_US,ru_RU,de_DE,fr_FR,es_ES only. No overlay fontconfig (no fonts.conf). Buildroot: no noto package; available dejavu/liberation/googlefontdirectory/font-awesome/python-fonttools. googlefontdirectory takes google/fonts paths — Noto reachable without new recipe. Disk 22G free, no measurement possible this stage.
+
+## Design de/bulba-i18n (K01)
+Workspace member (de/Cargo.toml:5), no GTK dep.
+- `Language(pub String)` BCP47-ish pt/zh-Hans/ar; detect(): LC_ALL>LC_MESSAGES>LANG>/etc/locale.conf step>en (adds missing read); fallback_chain ["pt-BR","pt","en"], ["zh-Hant","zh","en"]; locale() → pt_BR.UTF-8; native_name() from catalog.
+- `Catalog`: load(app, dirs) from /usr/share/bulba-i18n/<app>/*.toml; t() chain walk final en never key/panic; format() existing {} semantics (i18n.rs:107-123); plural() key+CLDR suffix fallback _other→en.
+- `plural_category()`: static CLDR table shipped locales, default Other. Mostly one/other; ru/uk/pl/cs/sk/hr/sl one/few/many; ar six zero/one/two/few/many/other; ja/ko/zh/th/id/vi other-only. Not full ICU.
+- Locale formats K14: glib DateTime wrappers in apps; catalog values may be pattern data (shell.clock="%H:%M" per locale) so 12h/24h is translation not code. Grep gate bans literal formats outside catalog.
+- persist(): writes /etc/locale.conf (oobe-apply:282 format).
+
+**Format decision: keyed TOML files/app/locale** (de/bulba-i18n/catalogs/<app>/<locale>.toml, flat key="value", {} placeholders) over OOBE macro. Macro makes language = code change (113 arms today; ~250 keys×33 ≈8250 edits, conflict-prone) → K23 one-file impossible; kills en-fallback and pruning. Files ~0.5MB/app waves, ×5 apps ≈2.5MB worst pre-prune. No new dep: ~120-line TOML-subset parser (ponytail stdlib rung). Fluent rejected now (named args churn, plural machinery unneeded). Open item: no bulba-shell.mk / de install recipe located (Makefile:8 builds rust/ only, packages/ only systemd) — task 0 finds it, adds catalog install.
+
+**Coverage gate:** de/bulba-i18n/tests/coverage.rs + per-app: (1) key parity union==en.toml, shipped locale missing/empty = fail; (2) placeholder {} count parity + format dummy leaves no {}; (3) plural completeness per CLDR category or _other alias; (4) runtime fallback missing-key→English never key/panic; (5) literal gate scanning src/**/*.rs zero user-visible literals outside catalog (patterns with_label/set_title/.../format!("%H) — whitelist reviewed in extraction, not pre-built.
+
+**Migration inventory:** installer ~43 [31 sites], shell ~31 [28], settings ~46 [40], center ~21 [21], oobe 113 keys transpile macro→tomls (Key enum→string consts, drop #[path] include, crate dep). Wave1 load ≈254 keys×8 new ≈2032 strings; waves 2/3 ≈2540/wave. Honest scope: framework any BCP47 via fallback; ships 13/23/33 per K07-K09, no 7000 claim. bulba-hello nonexistent (grep 0) greenfield consumer.
+
+**Fonts waves:** W1 (pt,it,pl,uk,nl,tr,sv,cs): Latin+Cyrillic covered DejaVu ≈0MB fonts; cost glibc locales defconfig:139-140 5→13, each compiled ~0.5–2MB measure. W2 (ja,ko,zh-Hans/zh-Hant,ar,hi,id,vi,th,fa): googlefontdirectory Noto CJK×4 faces est 16–23MB ea (~65–90MB), Noto Sans Arabic, Devanagari, Thai; subset via python-fonttools 30–50%. Estimate 40–110MB added, replaced by measurement. W3 (hu,ro,el,he,da,fi,nb,hr,sk,sl): Greek DejaVu ok, Hebrew notosanshebrew ~1MB, rest ~0MB fonts.
+**Measure method:** du -sb output/target/usr/share/fonts + locale dirs per package after build (I05 budget); gate missing-glyph probe fc-match per script =0 .notdef. **Pruning K12:** installer/oobe-apply deletes non-chosen (and not en) catalogs/locales + unchosen-script fonts keep Latin/Cyrillic+chosen+en; gate du before/after recorded. Catalog prune ≤2.5MB; font+locale prune recovers wave2 bulk.
+
+## Tasks 0–9 (de/ commands; none run this stage)
+0 Locate de/ install recipe (Makefile:8 rust only) + catalog install rule /usr/share/bulba-i18n/. Gate files in built tree (build stage later).
+1 Create de/bulba-i18n crate, register de/Cargo.toml:5. Test cargo test -p bulba-i18n: detect precedence, fallback chains, plurals ru 1/2/5 ar 0/1/2/3/11/100, missing→en. Gate green 0 skipped.
+2 Migrate OOBE (113 keys, drop #[path] apply:2-3, crate reads locale.conf). Test cargo test -p bulba-oobe -p bulba-oobe-apply -p bulba-i18n. Gate counts preserved (i18n3+lib7+apply7), strings identical 5 locales.
+3 Extract center (21): cargo test -p bulba-center (0→coverage+plural for :247). Gate literal grep 0.
+4 Extract installer (~43): cargo test -p bulba-installer (3+coverage). Gate literal 0; Welcome language selector persist() (K19).
+5 Extract settings (~46): cargo test -p bulba-settings (1+coverage). Gate literal 0.
+6 Extract shell (~31): cargo test -p bulba-shell (5+coverage+clock). Gate literal 0 no "%H:%M"/"%H".
+7 Wave1 K07: 8 catalogs×5 apps, defconfig:139-140→13 locales. cargo test all five+crate. Gate coverage100% shipped.
+8 Waves2-3+fonts K08/K09/K11 as table. Gate MB recorded glyph=0.
+9 Pruning K12 installer/apply beside hw-prune. Gate measured MB saved installed tree.
+
+Risks: locale.conf no reader (idempotent read-only crate read safe); TOML-subset escapes mitigated CI parse-all test; googlefontdirectory build-time fetch needs vendoring/dl cache verify task8; RTL/bidi r16 scope not claimed; hello API shape unknown.
+
+Agent: r13
+Status: PASS
+Evidence: read-only. i18n.rs full; TASKS:188-230; defconfig:90-145; de/Cargo.toml; bulba-session:1-60. python: 113 macro keys; API sites installer31 shell28 settings40 center21 oobe50/0 literals; grep Language:: oobe+apply only; locale.conf writer-only oobe-apply:282; bulba-hello grep 0; buildroot fonts dejavu/liberation/googlefontdirectory/font-awesome/python-fonttools no noto; df 22G free. Tests present not executed: installer3 shell5 settings1 center0 oobe-i18n3.
+Report: de/bulba-i18n designed (detect env>locale.conf>en, fallback chains, {} format from i18n.rs:107-123, CLDR suffix plurals). Format keyed TOML/app/locale beats macro (macro blocks K23 one-file + K12 prune + en fallback; files ~0.5MB/app). Coverage = parity tests generalising i18n.rs:537-560 + zero-literal grep gate. Inventory ~254 keys (43/31/46/21/113). Fonts wave1 ~0MB (cost glibc locales), wave2 Noto via googlefontdirectory est 40-110MB subsetted unmeasured, wave3 ~1MB. Risks: locale.conf unread today (crate must read; bulba-session:13-18 keyboard only), de/ install recipe unlocated (Makefile rust only), hello nonexistent. No 7000-language claim: framework any locale, waves 13/23/33.
+
+### r14 - OOBE illustration pictures motion pages visuals
+# r14 — OOBE illustration, pictures, motion, pages, visuals
+
+Verified against r8 defect list, r3 flow facts, TASKS-100 §L (:220-243 unimplemented — checked vs source).
+
+## Current facts (file:line)
+**OOBE** (`de/bulba-oobe/src/main.rs`, 942 lines): 5 pages eager `nav.replace(&[welcome,keyboard,network,account,finish])` :124; language change rebuilds all pages :96-128 (account typed fields not in OobeState, lost on rebuild — art rebuild must not reuse path). wizard_shell :183-229 single column, 32px margins, spacing24, title-1 :198, body hexpand/vexpand/fill :209-213, actions right :215-227. No art slot/breakpoint/min size. Window 920x640 :73-77, ForceDark :72, CSS only 5 accent lines :20-28 (#ff8a1f). Counts include_bytes=0, set_size_request=0, :focus=0, transitions=0. Only images: Wi-Fi signal/go-next symbolic :668-669.
+Double headings: wizard+PreferencesGroup welcome (:275 vs :255), keyboard (:354 vs :326), account (:816 vs :787); network third heading label :401. Errors below buttons: welcome appends after wizard_shell :281; account error+status below :822-823. Network status inside body :419-422 correct, scan errors modal show_error on entry :518,555,582,635. Keyboard one ComboRow :329-349 fill-height mostly empty :324, no preview. Network nmcli -t -f SSID,SIGNAL :605-611; WifiNetwork{ssid,signal} only (lib.rs:89-92, parse :102-124) — **secured detection impossible, needs SECURITY field**. Signal icons Adwaita correct 80/60/40/20 :647-655, suffix go-next no lock. List fixed 220 :414. Account 4 rows :790-806 no avatar/derived username/strength/caps code. Finish static FinishSummary :899 takes only language :893-897 — no chosen values, no art.
+
+**Installer:** only picture logo() include_bytes!("../../assets/icons/logo.png") 96px :154-161 welcome only :271. Disk rows generic drive-harddisk-symbolic :345,357; Disk{device,model,size} :15-19 from lsblk NAME,MODEL,SIZE,TYPE :103-104 — **no TRAN/RM**, per-type icons no data. dialog-warning-symbolic :416. Fixed 820x620 :202-203 ForceDark :206 custom CSS :211-230 kills headerbar bg :215 no :focus.
+
+**Assets measured:** bulba-owned non-Adwaita = 100 files 1,035,009B, ~90 Plymouth frames. de/assets/wallpapers/bulbaos.png 422,441B byte-identical overlay duplicate (9a67df330f6c). de/assets/icons/logo.png 827B identical plymouth bulba-logo (268a30c60be4); installer 96px + shell 24px (bulba-shell:1037,1045); **OOBE uses zero**. de/assets/icons/{app,files,overview,settings,spotlight,terminal}.png 293-478B shell-only include_bytes :1032-1038. de/bulba-oobe/assets/, de/assets/illustrations/, de/bulba-hello/ do not exist. No gresource; pattern include_bytes! relative de/assets/.
+
+**Palette:** bulba-palette quantizes wallpaper (default /usr/share/backgrounds/bulbaos.png :230-233), writes [dark]/[light] /etc/bulba/palette :244-249, fallback (255,166,43)=#ffa62b :121. Shell consumes ~/.config/bulba/palette then /etc/bulba/palette, validates 6-hex, string-replaces CSS (bulba-shell:1350-1494). **OOBE+installer never read it** — 3 accents: OOBE #ff8a1f, installer #ff7a18, palette #ffa62b.
+
+**Motion:** no tokens. Shell @keyframes cc-in 160ms duplicated dark+light :41-52,141-152 (GTK ignores keyframes per r8, unverified running), dock Revealer SlideUp 180ms :1606-1607 only explicit duration. Installer Stack SlideLeftRight :252 + Crossfade :469 defaults. OOBE NavigationView defaults. Counts 160ms×4, 180ms×1, set_transition_duration×1.
+
+**Icon stock present (overlay Adwaita):** network-wireless-encrypted-symbolic (lock needed), -acquiring/-disabled/-offline/-no-route, drive-harddisk-solidstate/-usb/-system, drive-removable-media, avatar-default, network-wired(-disconnected), input-keyboard, preferences-system-time. Absent *-globe-*, emblem-ok, system-lock-symbolic.
+
+**Harness:** scripts/screenshot-gui.sh absent, no .github, BULBA_INSTALLER_PAGE exists (installer:666), BULBA_OOBE_PAGE does not. Host Xvfb/import/xdotool/rsvg-convert/convert/identify/compare/xmllint present; optipng/oxipng/pngquant/svgo/cwebp absent.
+
+## Design (one system)
+Style: flat Adwaita-adjacent SVG, no embedded raster, no <text> (except generated keyboard labels), canonical potato #ffa62b, ink #201000, dark #141417/light #faf8f3. Baked dark/light pairs only hero (librsvg no GTK CSS inheritance); rest symbolic names 0 bytes auto-recolor. Avatar initials code-generated.
+Inventory: welcome hero-dark/light.svg (wallpaper composition), finish-dark/light (potato+check), keyboard-{qwerty,qwertz,azerty,dvorak,ru}.svg generated one script (today layouts us/ru/de/fr/es/dvorak/colemak → 5 files), account-avatar fallback only. Network/wired/lock/disk/hello: existing symbolic, zero files. Installer hero reused, warning dialog-warning 48px. Hello heroes reuse welcome pair + user-home/view-refresh/system-run.
+Layout: wizard_shell (:183) accept art:Option<Paintable> + error widget above actions (kills :281/:822 at shared path), 5-step indicator header. ≥1024 horizontal controls 480-560 left art 360-420 right; <1024 stacked art 96-176 banner. Move same body widget between containers on width-notify — never rebuild (account input loss :96-128). Default 1152x720 min 720x520. Installer same shell 1024.
+Motion tokens (3-line block/crate, grep-audited, no shared crate): page 200ms, popover/CC 160ms, dock 180ms exception. Via Gtk set_transition_duration not CSS keyframes. 0ms when enable-animations=false (gio read fallback on).
+Theme L17: drop ForceDark (oobe:72 installer:206), read accent /etc/bulba/palette shell parser pattern fallback #ffa62b (pre-account may absent). Hero pair by StyleManager dark.
+Pipeline: source SVG git; include_bytes! (installer:155 pattern), no gresource. Gates du <2MiB new art, total bulba-owned <15MiB (today 1.04MB L16 already passes, dedupe optional 423KB). xmllint --noout, rsvg-convert -w512 smoke each.
+Screenshot matrix after BULBA_OOBE_PAGE + r8 stubs: 5 pages×2 themes×3 sizes (30) + network states off/scanning/list-secured+open/connected/error (5) + account empty/mismatch (2) + keyboard us/de/ru (3) + welcome en/ru (2) + installer welcome/disk-nvme/sata/usb/confirm/no-disk (6) + hello 4×2 (8) ≈56. Per shot exact size, >10KiB, stddev>0.02 non-blank, sha distinct/state, art-crop stddev>0.02, compare AE fuzz5% golden tolerance, contrast ≥4.5:1 Rust unit test from CSS hex (deterministic).
+
+## Refined tasks (replaces L order)
+1. L09+L01: motion tokens + accent unify #ffa62b (oobe:21 installer:226); style doc de/assets/illustrations/README.md. Gate grep audit no ms/hex outside token lines.
+2. L15 harness before art: BULBA_OOBE_PAGE hook (installer:666 mirror), scripts/screenshot-gui.sh Xvfb+import+xdotool r8 stubs. Gate planted blank fails stddev. (CI .github decision not assumed.)
+3. L02+L11+L10: wizard_shell two-col + steps + error-above; hero SVGs. Gate 3 sizes no clipped bottom-40px probe, contrast test.
+4. L04: SECURITY lib.rs:89 + nmcli :608; lock suffix network-wireless-encrypted-symbolic secured; state icons -offline/-acquiring/-disabled. Gate fixture secured82/open41 lock only secured.
+5. L05: initials avatar (avatar-default fallback), error above via task3. Gate mismatch shot error above Create.
+6. L03/L14 (needs K17): generated keyboard SVGs match selected. Gate de crop-hash ≠ us.
+7. L06: finish takes OobeState, summary actual values. Gate summary == request JSON.
+8. L08: lsblk +TRAN,RM; icon map solidstate/removable/harddisk fallback. Gate 3 fixtures 3 icons.
+9. L12/L13 (needs K15): Region page reuses hero; clock preview text no new art.
+10. L17: palette read + theme pairs. Gate light+dark probes, accent == palette file when present.
+11. L16 budget in harness du recorded. L18 :focus-visible ring + grab_focus/page (today wifi only :722). L19 empty states 48px symbolic+text above actions. L07 hello after I13 exists. L20 QEMU screendump only defer e2e.
+Later commands (not run): cargo test --release -p bulba-oobe -p bulba-installer -p bulba-palette (expect 10/3/3); xvfb-run BULBA_OOBE_PAGE=2 ... bulba-oobe + import; identify/convert stddev probes.
+
+Risks: rebuild :96-128 discards typed fields — art work must fix/avoid; librsvg ignores CSS vars (hero pairs mandatory); no .github so L15 CI needs repo decision; keyboard SVG Cyrillic tofu caught by hash/crop gate.
+
+Agent: r14
+Status: PASS
+Evidence: prompts3:23-43, r8.md, r3.md, TASKS:220-243, oobe main 1-942 3 windows, installer 1-440, palette main 1-290, shell palette/motion/icon; python asset walk bulba-owned 100 files/1,035,009B de/assets 8/425,680B dup wallpaper 9a67df330f6c logo 268a30c60be4; icon walk 11 OK 4 MISS; tools Xvfb/import/xdotool/rsvg-convert/convert/identify/compare/xmllint present optimizers absent; dirs hello/oobe-assets/screenshot-gui/.github absent confirmed; 0 builds/screenshots/edits.
+Report: OOBE zero illustrations (include_bytes=0, wifi symbolic :668 only), fixed 920x640 single-col wizard :183-229, double headings + below-button errors :255/:275/:281 :787/:816/:822, ForceDark + 3-way accent split (#ff8a1f/#ff7a18/#ffa62b palette shell-only consumption), motion untokenized (160ms CSS shell, 180ms dock :1607, defaults elsewhere), assets 1.04MB total L16 already met, secured/per-disk icons blocked on data (nmcli no SECURITY lib.rs:89, lsblk no TRAN/RM installer:104) but symbolic names verified present. Design shared SVG de/assets/illustrations + de/bulba-oobe/assets (hero pairs, 5 generated keyboard SVGs, symbolic reuse, initials avatar), two-col ≥1024 move-not-rebuild, 200/160/180ms API tokens, palette accent, ~56-shot matrix stddev/hash/contrast gates; refined L order dependencies L09/L01→L15→L02/L11/L10→L04/L05/L03/L06/L08→L12/L13 after K15/K17→L17/L16/L18/L19→L07 after I13→L20 QEMU.
+
+### r15 - timezone region keyboard pickers search preview UX
+# r15 — timezone / region / keyboard pickers
+
+**Current OOBE.** Timezone free-text EntryRow (`de/bulba-oobe/src/main.rs:266-269`), validated on Continue (`:298-312`) via validate_welcome (`lib.rs:59-61`) → validate_timezone (`validation.rs:54-66`): shape (41-52, no / . .., [A-Za-z0-9_+-] segments) + canonicalize under hardcoded /usr/share/zoneinfo starts_with+is_file. Default /etc/timezone or Etc/UTC (`main.rs:41-45`). Keyboard 7-entry ComboRow (`:317-380`, entries :331-339, hardcoded index maps :340-348,:364-373). State two plain strings (`:33-37`).
+
+**Apply chain.** bulba-oobe-apply re-validates tz (:212), whitelists keyboard 7 strings (:206-211), writes /etc/locale.conf, /etc/vconsole.conf KEYMAP={keymap}, maps dvorak|colemak→us+variant else (keymap,""), writes /etc/bulba/keyboard.conf XKB_DEFAULT_LAYOUT/VARIANT, symlink /etc/localtime, /etc/timezone (:282-298). Includes validation.rs by path (:4-5) — one validator both sides. Consumption: bulba-session:13-20 sources keyboard.conf once at startup then starts comp — layout change needs session restart. Restart already happens after OOBE apply (:55-59; sudoers allows restart, 50-bulba-oobe:1) so OOBE pick auto-applies; Settings pick does not.
+
+**Image data (target counts).** Zoneinfo BR2_PACKAGE_TZDATA=y (.config, not explicit defconfig): 68 top entries, 1246 files recursively (posix/+right/ dup trees), zone.tab present 448 lines/418 entries (CC coords TZ comments), zone1970.tab 312, zone1979.tab absent. zone.tab header deprecated — use as popular/city index union walk.
+timedatectl binary present target (47K), systemd-timedated binary+unit present, BUT split-systemd.sh:91-94 packs timedatectl into timesyncd; grep timedated split-systemd = 0; core loop (:62-70) copies systemd-timedated.service, daemon binary packed nowhere — split .bulb unit without binary. grep timedatectl de/overlay = 0 today. **Do not build picker on timedatectl.**
+XKB: defconfig:71-72 xkbcommon+y. Target evdev.lst: 98 layouts, ~484 variants, symbols/ 137 files. No xkbcli/setxkbmap/gkbd.
+Locales: defconfig:139-140 whitelist+generate only C en_US ru_RU de_DE fr_FR es_ES. Target locale-archive 5.8M, no i18n sources, gschemas.compiled present. oobe deps glib/gtk4/adw only (Cargo.toml:15-18); Language::locale() exactly those 5 (i18n.rs:54-60).
+Settings: 5 pages (:249-267), grep tz/locale/keyboard = 0. No region page; reuse = shared widget/data from oobe lib (settings Cargo.toml no bulba_oobe dep yet).
+Preview clock: glib 0.18.5 TimeZone::from_identifier (auto/time_zone.rs:30) already dep. date binary fallback exists. Tests baseline oobe7 apply7 settings1 (not run).
+
+## Design
+**1 Timezone picker.** Pure fns in validation.rs (re-export lib.rs:23-26): list_zones(root) parse zone.tab (418, country+coords kept) ∪ walk excluding posix/,right/,*.tab,leap-seconds.list,iso3166.tab. Grouping Popular=zone.tab then continent. Refactor hardcoded root validation.rs:58 → validate_timezone_in(root,…) wrapper unchanged (tempdir tests, prod identical). Filter lowercase _/-→space substring name+city+CC; ≥3 chars matches first preselected. UI replaces EntryRow main.rs:266-269 with SearchEntry+ListBox welcome page; kbd: Tab search(1), type3, ↓/Enter select ≤3 actions after typing, Esc clears. Preview glib TimeZone::from_identifier + DateTime::now formatted HH:MM·UTC±HH:MM·abbrev 1s timeout while visible; no new dep. Persistence unchanged: picker writes same OobeState.timezone (:35), same validators both sides — accepted identically. Optional later: timedatectl show autodetect fallback only after packing systemd-timedated (split-systemd.sh:36-60).
+**2 Region formats.** Only 5 locales → derive from selected language locale. Static table keyed Language::locale(): first-weekday (en_US Sun; ru/de/fr/es Mon), date sample, time sample — constants+tests (no nl_langinfo/locale sources). Read-only summary rows under tz picker; zone.tab CC matching supported locale region suggests (not forces) language. Beyond 5 = BR2_GENERATE_LOCALE change + size, v2. Settings Region page reuses builders (add bulba_oobe dep next to stack :263-267); Settings persistence crosses privilege boundary (/etc/timezone) — route via apply request or defer v2.
+**3 Keyboard picker.** parse_evdev(text)->Vec<Layout{id,desc,variants}> from ! layout (98) + ! variant (~484). UI FlowBox chips current 7 + searchable ListBox all 98 (variant sublist); replaces ComboRow :329-373, preselect by id not indices. Encoding state.keyboard="layout" or "layout:variant". Apply: replace 7-whitelist (:206-211) evdev validation; keep mapping dvorak/colemak→us+variant and existing 7 KEYMAP values (:283-288); no console keymap → KEYMAP=us + XKB_LAYOUT/VARIANT carry real (keyboard.conf :290-293) — verify vs /usr/share/kbd/keymaps per layout. Preview v1 honest: desc + sample sentence + fixed keycap grid parsing symbols/<layout> AE/AD/AB rows; ~40-entry glyph table ASCII keysyms, exotic = name text; full fidelity needs xkbcommon Rust binding (C lib in image defconfig:71, no Rust dep). Consumption caveat: session:13-20 env at start only; Settings changes need restart (sudoers permits); OOBE auto-restarts.
+
+## Tasks/tests/gates
+1. validation.rs list_zones + validate_timezone_in refactor. Tests: zone.tab fixture; every walked file (minus exclusions) listed; every listed passes validator; ../UTC,/etc/passwd rejected (lib.rs:502-506 preserved).
+2. filter_zones + region table. Tests: "mos"→Europe/Moscow first; 3-char query non-empty every top group; 5 locales first-weekday correct.
+3. parse_evdev. Tests: fixture 2 layouts/variants; live ≥98 (skip if absent).
+4. main.rs welcome/keyboard UI. Gate keyboard-only Tab+type3+↓+Enter ≤4 actions; preview matches TZ=<zone> date.
+5. bulba-oobe-apply evdev validation+KEYMAP fallback. Tests accepts ja,ara,us:dvorak rejects ../../etc; existing 7 unchanged.
+6. split-systemd.sh pack systemd-timedated (only if autodetect approved). Gate grep ≥1.
+7. bulba-settings Region page. Tests table round-trip 5 locales.
+
+HW-only: physical keycap legends/dead keys beyond QEMU emulated; Dvorak/Colemak real typing; timedatectl on RTC-less HW; session-restart real GPU. Risks: timedated binary missing in split packs; zone.tab deprecated (walk-union mitigates); evdev descs English-only (98 names localization separate); exotic console KEYMAP missing; Settings privilege boundary.
+
+Agent: r15
+Status: PASS
+Evidence: read-only read/grep/ls/find/python counts branch develop no edits no cargo/make/QEMU (tests skipped disk rule; baselines oobe7 apply7 settings1); target zoneinfo 1246 files/418 zone.tab, evdev.lst 98 layouts/~484 variants/137 symbols, locale-archive 5.8M 5 locales; timedatectl present target 0 refs de/overlay 0 timedated split-systemd.
+Report: Picker reads zone.tab(418) ∪ walk(1246 excl posix/right/*.tab), Popular-then-region, 3-char filter, glib TimeZone live clock (0.18.5 already dep) — no timedatectl until split-systemd packs missing timedated binary. Region formats only from 5 generated locales (defconfig:139-140) static table; beyond 5 needs defconfig+size. Keyboard parses evdev.lst (98/~484) chips for current 7; apply replaces 7-whitelist (:206-211) with evdev validation, keeps 7 KEYMAP mappings, fallback KEYMAP=us + XKB vars; session consumes at start (bulba-session:13-20) restart outside OOBE. Persistence unchanged (shared validation.rs by path). Touch order validation.rs → lib.rs → main.rs:266-380 → apply:206-293 → split-systemd:36-94 optional → settings Region. Risks deprecated zone.tab, English layout names, exotic keymaps, privilege boundary, HW glyph verification.
+
+### r16 - RTL mirroring plurals bidi pseudo localization length
+# r16 — RTL / plurals / bidi / pseudo-localization / length
+
+## 1. Plurals — exactly 2 count strings exist
+Grep `(s)` in de/*/src = 2 hits, both Center wrong for most locales: `bulba-center:146` "{} update(s) available", `:247` "{count} result(s)". No minutes/hours/days/files strings today (shell %H :412-417 internal theme logic). Percent locale-shaped not plural: `Volume {v}%` (shell:512,526,539,549), `{}% signal` (oobe i18n.rs:274). `Workspace {}` (shell:988,1192) ordinal later.
+Mechanism: OOBE macro i18n.rs:79-135, 113×5 counted, format :107-123 positional {} only, parity test :537-560.
+CLDR cardinal for 33 wave locales (TASKS K07-K09) grouped: other-only (8) tr,ja,ko,zh-Hans,zh-Hant,id,vi,th; one/other (11) en,de,nl,sv,hi,fa,hu,el,da,fi,nb (hi/fa one=0–1); one/many/other (4) fr,es,it,pt (many=millions); one/few/many/other (6) ru,uk,pl,cs,sk,hr; one/few/other (1) ro; one/two/many/other (1) he; one/two/few/other (1) sl; zero/one/two/few/many/other (6) ar only.
+API (shared bulba-i18n, not wider macro): `plural_category(code,n)` pure fn integer CLDR, fractions→other initially; keyed forms per locale e.g. UpdatesAvailable{one,other,few,many}; missing fallback other→en other (TASKS:190-192); format_plural reuses {} + grouped count. Coverage: every plural key×locale every producible category sampled n∈{0,1,2,3,4,5,11,21,22,25,101,111,1000000} non-empty parity vs en other. No ICU/gettext dep any Cargo.toml — hand table ponytail, ICU4X upgrade >33 locales.
+
+## 2. Bidi — zero code today
+Grep 2066|2068|2069|FSI|PDI|set_direction|TextDirection = 0.
+Automatic: standalone labels SSID title (oobe:665), disk model (installer:361) Pango auto.
+Isolates FSI U+2068…PDI U+2069 needed at interpolation boundaries: SSID into sentences WifiPasswordBody (oobe:706), ConnectingTo/ConnectedTo/ConnectFailed (:735,759,764); paths installer "{size} {device}" (:364), "All data on {device} ({size})…" (:393-396); OOBE path args CouldNotWriteRequest/CouldNotRemoveRequest (i18n.rs:442,487; lib.rs:221, apply:108); literal /usr/share/zoneinfo in RTL sentence (i18n.rs:395); user@host (shell:726) @ neutral-weak flips; username ASCII-only validator (validation.rs:5-12) risk embedding not content; full name unrestricted (:14-19) Arabic names occur; disk model "Erase {}?" (installer:392).
+Design: isolate(&str) helper shared crate at external-token call sites or format_bidi marked args. Unit test FSI/PDI around token. Fixtures SSID בית WiFi-42, مقهى (Home) 5G; path /home/مستخدم/file-2.txt; model سامسونج 970 PRO in ar/he screenshots K22.
+
+## 3. RTL layout — already logical, direction never set
+Breaks: grep margin_left/right|padding-left/right = **0** (all margin_start/end: center:183-184, installer:260-261,479-480, oobe wizard:195-196). Align::Start/End 12×+1× (shell:1011 end), oobe actions End (:218), installer footer End (:481), Adw start/center/end (shell:1024-1026) ActionRow prefix/suffix mirror.
+1. **No direction ever set:** grep set_direction/set_default_direction = 0, though gtk4 0.7 exposes Widget::set_default_direction/TextDirection. from_system_locale (oobe:47) picks language only; in-app switch (:285-294) rebuilds strings direction stays system default. Framework must call set_default_direction(Rtl) ar/fa/he init+change.
+2. Physical CSS shell both themes: `.cc-sidebar{border-right; border-radius:16px 0 0 16px}` shell:44 and :144 won't flip — :dir(rtl) override.
+3. xalign(0.0) physical-left: oobe headings/desc/error (:200,206,241; 8 sites), installer disk labels (:363,366,422; 6 sites) probe replace halign-Start.
+4. Probes: go-next suffix (oobe:669); swipe sign shell:1692-1695 velocity_x>0→+3 RTL inverts?
+Screenshot K10 set ar+fa+he × {installer 3, OOBE 5, shell topbar+CC+calendar+Spotlight+overview, settings, Center} r8 harness mixed fixtures. Gate no clipped/mirrored-wrong.
+
+## 4. Pseudo-localization — +30% underestimates
+Measured 113 OOBE keys python: DE aggregate **+37.5%** (2842→3909), median +30%, p90 +79% (≥10-char); FR +32.9%, ES +24.5%, RU +15.3%. Use **+40%**: transform EN (accent vowels pad 140% wrap ⟦…⟧ preserve {} isolates) env/pseudo switch, same screenshot set.
+Truncation risks (ellipsize=0 all UI files; set_wrap center1/installer7/oobe5/shell2): Shell CC panel356 (:568) sidebar58 (:577) stack286 (:583) content298 (:645) usercard286×62 (:721) calendar300 (:854). Sidebar labels 8px (:47) 58px "Performance" already doesn't fit (r8); pseudo guarantees clip → icon-only tabs+tooltips or widen+ellipsize. Settings sidebar240 (settings:248); Spotlight margins200 (shell:94) starve small; installer min-width120 (:226) safe.
+
+## 5. Locale formatting
+Deps glib 0.18+gtk4 0.7 all 5 apps, adw 0.5 except shell. Usable: glib DateTime::now_local().format (shell:1704-1705), glib::format_size (0.18.5 functions.rs:317) installer sizes vs raw lsblk (:364).
+Gaps: clock "%H:%M" shell:1705 always 24h; g_date_time_format honours LC_TIME only after setlocale — **nothing calls setlocale** (grep 0); glib no wrapper; libc direct dep only oobe-apply Cargo.toml:7. No grouped-int formatter (format_int grep 0): counts ASCII 1234. GtkCalendar (shell:595,856) locale-aware once locale set.
+Design shared init_locale(lang): libc setlocale (add dep, in lockfile) or ponytail per-locale clock pattern table (en %I:%M %p, most %H:%M) AM/PM strings translations, grouping helper (en 1,234 de 1.234 ru 1 234; Arabic-digit decision recorded), percent placement in translation strings (DE "{} % Signalstärke" i18n.rs:274 exists).
+
+## Tasks 1-6
+1 Plural core shared crate/new in oobe i18n.rs:79-135: plural_category, format_plural, grouped count. Tests cargo test -p bulba-oobe plural_category samples + extend coverage :538 plural forms.
+2 Migrate 2 (s) strings center:146,247 plural keys. Gate grep "(s)" de/*/src =0; cargo test -p bulba-center.
+3 Bidi isolate() + sites (oobe:665-764, installer:361-396, shell:722-728, i18n.rs:395,442,487). Test cargo test -p bulba-oobe bidi + visual task6.
+4 RTL wiring set_default_direction init/change (oobe:47,285), :dir(rtl) CC sidebar shell:44,144, xalign audit. Gate grep set_direction ≥1; physical margins stay 0.
+5 Locale formats clock table + grouped + format_size installer. Gate grep '%H:%M' only locale table; cargo test -p bulba-shell clock (en AM/PM, de/ru 24h).
+6 Pseudo +40% + screenshot matrix ar/fa/he+pseudo ×5 apps r8 harness. Gates plural tests/locale; RTL passes r8 probes; pseudo zero clipped (fix CC sidebar first).
+
+Agent: r16
+Status: PASS
+Evidence: branch develop clean; python 113×5 keys + DE expansion +37.5%/+30% median/+79% p90; greps (s)=2 center:146,247, physical margins=0, set_direction/FSI=0, ellipsize=0 all UI; glib-0.18.5/gtk4-0.7.3 sources DateTime::format/format_size/set_default_direction inspected; reads r8/r12, TASKS:188-218; 0 builds/tests (prohibited).
+Report: Only 2 count strings; CLDR fn for 33 locales grouped (ar sole 6-form) + keyed plural forms in shared crate not wider macro. Bidi isolates needed SSID/path/device/model/user@host sites listed, zero code today. RTL margins already logical 0 physical, but direction never set, CC sidebar border-right CSS shell:44,144 breaks, xalign probes. Pseudo +30% under-measured DE +37.5% use +40%; fixed widths CC356/sidebar58 settings240 Spotlight200 ellipsize=0 clip. Locale: glib present DateTime/format_size available but no setlocale anywhere, no grouped-int; clock "%H:%M" shell:1705 needs pattern table/libc setlocale in shared init. Tasks1-6 gates plural/locale, (s)=0, RTL+pseudo sets pass r8.
+
+### r17 - MacBook boot timeline zero black fastest critical chain
+# r17 — MacBook boot timeline, zero-black, fastest critical chain
+
+Builds on r11, re-verified on develop (77b6509). **Correction:** 2.709s is NOT in repo — grep .bulba/+docs/+git log -S 2.709 = 0 hits. Nearest recorded: BOOT_TIME.md numbers below. Treat 2.709s unverified until M08 rerun.
+
+## Timeline stage by stage
+0 Firmware POST/logo: no in-repo control/measurement. TASKS:252-257 excludes. HW-only.
+1a bulba-boot entry→first frame: prepare_console black clear cursor off (main.rs:91-99), draw_logo (:101-119) black fill + orange band w/3 clamp480×h/20 clamp40 (255,140,0). First frame ~95%+ black. Draw before scan — preserve. (Band ≠ uniform #000000 so passes pure-black tests while looking black; harness must report black fraction.)
+1b \EFI\Linux scan discover_entries read_dir+filter+sort (main.rs:121-135, logic.rs:107-131) listing only cheap hidden behind band. No repo measurement.
+1c Auto-boot timeout 1200ms (logic.rs:4) poll10ms (main.rs:27,226) tick :223-225. Budget starts select_entry not loader entry. **Any keypress cancels forever** (main.rs:188 + logic.rs:78-79): stray R no repeat strands text menu indefinitely.
+1d Kernel load dead wait: after timeout validate (main.rs:369), initrd metadata (:371-374), LoadImage (:381-387), StartImage (:397) serial boot_entry :367-406. M10 target.
+1e Installed divergent: systemd-boot timeout0 editor no single entry (bulba-install.sh:223-232) zero delay but no bulba-boot/logo/hold-R installed (M16 gap). rEFInd timeout5 (:241).
+2 Kernel decompress→fbcon logo: QEMU 800–838ms (BOOT_TIME.md:36 no-initramfs serial). Stock penguin CONFIG_LOGO_LINUX_CLUT224=y logo_linux_clut224.ppm (config:7332-7336); FRAMEBUFFER_CONSOLE_DEFERRED_TAKEOVER=y (:7329). GOP frame survival unmeasured.
+2b Cmdline divergence: live GRUB/UKI+installer splash…fbcon=nodefer (mkiso.sh:84 mkiso-uefi:20 bulba-install:213). Installed UKI build-uki.sh:57 only loglevel=3…fbcon=logo-pos:center — no splash/nodefer. Late fbcon text possible. 4 sites no shared source (B14).
+3 Plymouth proven black uniform #000000 secs spinner identical bg no effect (BOOT-SPLASH:18-26), switches 1280x800. splash flag buys CRTC/VT takeover zero pixels = black gap if runs.
+4 bulba-splash shipped not enabled: no sysinit.target.wants overlay/post-build (grep only binary post-build:79-82); unit WantedBy sysinit Conflicts plymouth-start (bulba-splash.service:3-17). If enabled: card wait ≤10s poll100ms (main.rs:89-102), preferred mode (:104-118), dumb XRGB+set_crtc (:223-237), fake progress elapsed/6s (:252), exits socket-appears (:193-201,294-296) or 20s (:248), mem::forget FB (:306-308). Dumb never presents QEMU (BOOT-SPLASH:71-75).
+5 Userspace→graphical: final median **2.397s** p95 2.405, userspace 2.660, total 3.472, serial prompt 5.137 (BOOT_TIME:32-35; 5 interleaved KVM 2vCPU/2GiB no-initramfs serial only excludes firmware/loader/graphics). Separate 3-boot graphical 2.459 (:38-42). Chain graphical→multi-user→getty→serial-getty→user-sessions→network.target→NM→dbus→basic→sockets→logind-varlink→sysinit→vconsole→journald.socket (:52-58). Blame dev-vda.device 854ms, bulba-zram 464, dbus 397, udev-trigger 384, NM 293 (:44-48). Reaches graphical via getty not session.
+5b Wait-units already opt-in 0ms: ConditionPathExists /etc/bulba/use-udev-settle|use-network-online (BOOT_TIME:95-116). Future Wants=network-online would re-add secs; drop-ins guard (M11).
+6 Session: bulba-session.service After=user-sessions seatd udev-trigger Requires=seatd WantedBy=multi-user+graphical (unit:3-24; post-build:121). Ordering minimal; cost inside script.
+7 Comp→first frame: bulba-session:20 comp --tty-udev; blind retry **30×0.5s≈15s worst** master race (:28-49 ponytail :28-29); socket poll 0.2s (:47). Socket in AnvilState::init (state.rs:721-734) **before** GPU/output; first frame after preferred-mode map (udev.rs:1041-1067)+render/queue_frame (:1798). Shell/OOBE after socket (:55-62). Socket≪first frame; splash-exit+shell-start key wrong signal (M07). Gap unmeasured.
+measure-boot.sh 30 lines systemd-analyze/blame/critical-chain/--failed manual /var/log/bulba-boot.txt. No anchors/screendumps/clock alignment — insufficient M08; M11 tool only.
+
+## Black/text risks (11)
+1 Firmware POST HW. 2 Loader black clear main:91-99 brief flash. 3 Band black-dominant (report fraction). 4 Kernel decompress GOP survival unverified. 5 Stock penguin config:7336 discontinuity; installed UKI build-uki:57 no nodefer late text. 6 Plymouth black BOOT-SPLASH:18-26. 7 Dumb-splash black + CRTC flash mem::forget :306-308 not helping. 8 Mode re-sync: Plymouth forces 1280x800, comp connector-preferred udev:1041-1045, loader firmware GOP = 3 modes 2 re-syncs (M04). 9 Socket-before-frame. 10 Retry storm 30×0.5 dwarfs stages (state.md:9-10 race). 11 Text: keypress menu (main:209-220,275-365), load fail timeout disabled forever (:82-85), top error text+5s stall (:45-49), no-GOP firmware/black (:56).
+
+## Fastest legal sequence
+1 Loader M02+M10: draw-before-scan keep; full-logo GOP Blt first frame (main:101-119). Split boot_entry (:367-398) preload (validate+initrd+LoadImage) vs start; preload default immediately after scan, poll keys remainder 1200ms (UEFI queues keys during blocking load, hold-R survives), StartImage at tick. Load inside timeout (gate power→kernel-start anchor delta). Helps live/fallback only; installed systemd-boot timeout0 needs M02-equivalent UKI --splash (build-uki:70 already wired).
+2 Kernel M03+M04+B14: custom clut224 Bulba logo config:7336; generate 4 cmdlines one shared script (fix build-uki:57 add nodefer unify loglevel drop splash if M05); pin one preferred mode: loader keeps firmware GOP mode never sets new, comp connector-preferred (udev:1041-1045) splash/kernel match.
+3 Single owner M01+M05+M07: early comp splash GBM/EGL only QEMU-proven presents (BOOT-SPLASH:62-64) owns DRM first frame→desktop. Retire dumb+Plymouth critical (delete fake progress :252 socket-exit :294). Comp writes first-frame marker /run/bulba-session/first-frame after queue_frame (udev:1798); shell starts on that never socket.
+4 Session M11: replace blind retry (bulba-session:28-49) event-driven seatd/logind VT/DRM acquire (own ponytail :28-29). Keep opt-in wait drop-ins.
+5 Progress M06: /run/bulba-splash-progress from unit states (list-jobs design BOOT-SPLASH:41-44 unimplemented), comp splash renders, 100% first desktop frame.
+6 Installed fast path M12 feasible unmeasured: BTRFS_FS=y config:11048 EXT4=y :11012 NVME=y :2744 VIRTIO_BLK=y :2730 SCSI=y :2849 built-in; BOOT_TIME:6-11 already no-initramfs QEMU root=vda. Blockers policy: installer always Booster (bulba-install:188-197,214,230) + always resume= (:213); DM_CRYPT=m (:3133) LUKS genuinely needs initramfs. Variant btrfs+noLUKS+noResume omit initrd root=PARTUUID direct; Booster only LUKS/resume. **B12 boot-counting absent** no counter logic.rs no fallback beyond recovery; M20 depends building it.
+
+## M08 harness refined
+(a) cadence 100ms power→first-non-black then 250ms→desktop+2s (uniform 250ms ±250ms vs 0.5s gate only 2 frames margin); extend bench.py:175-190 loop timestamped PPMs native (avoid ffmpeg :182-188/frame). (b) anchors one host monotonic screendump filenames + tee serial: t0 power t1 first loader frame t2 kernel first serial t3 fbcon logo t4 splash/comp start t5 socket t6 first-frame marker t7 shell. New markers loader serial print + comp first-frame file. (c) metrics pure-black fraction==1.0, non-black count orange-proximity, text heuristic white edge density top/bottom bands, resolution/mode-change detect. (d) longest pure-black run×cadence split before-first-logo (excluded firmware) vs first-logo→desktop (gated). (e) thresholds max pure-black ≤0.5s QEMU/≤1.0s HW first-logo→desktop; zero text after first logo (recovery/error excepted); first logo <1.0s after loader entry QEMU (M09); desktop ≤3s live≤5s. (f) matrix live GRUB/live UKI/installed systemd-boot cold+warm 5 runs median+p95 interleaved (BOOT_TIME:20-22).
+HW-only: firmware POST/logo; panel blanking modeset real panel+EDID; hold-R repeat native keyboard firmware; real-GPU dumb/Plymouth fallback presentation; QEMU mode lists ≠ MacBook panel.
+
+Agent: r17
+Status: PASS
+Evidence: reads bulba-boot main(490)+logic(192), measure-boot(30), splash main(340), bulba-session(62), BOOT_TIME(232), build-uki(87), BOOT-SPLASH(81), TASKS M:252-278, installer:185-255, kernel logo/btrfs/dm-crypt, state:710-745 udev:1040-1090; greps fbcon 4 sites, wait/getty/session 27 hits/21 files, 2.709 in .bulba+docs+git-S =0; git develop 1 pre-existing modified TASKS not mine; 0 builds/tests/QEMU (disk 22G) 0 edits.
+Report: Only recorded timeline BOOT_TIME: graphical 2.397s median/userspace2.660/kernel0.81 no-initramfs QEMU serial; dispatch 2.709 absent repo+history flagged needs M08 rerun. 11 black/text risks (worst Plymouth/dumb proven-black BOOT-SPLASH:18-26,71-75; 15s retry bulba-session:30-39; socket-before-frame state:722 vs udev:1798). Fastest: full-logo GOP + preload-during-timeout (main:101-119,367-398), custom kernel logo+unified cmdline fix build-uki:57, single-owner early-comp splash first-frame exit M01/M07, real progress M06, event-driven seat acquire, no-initramfs variant feasible (BTRFS=y :11048; blockers installer policy :188-213 + DM_CRYPT=m :3133; B12 absent). M08: 100→250ms cadence, t0-t7 anchors, gate ≤0.5s QEMU/≤1.0s HW zero-text. HW-only POST/panel/hold-R/real-GPU.
+
+### r18 - recovery environment hold R reinstall rollback offline bundle
+# r18 — recovery environment: hold-R, reinstall, rollback, offline bundle
+
+**bulba-boot selection fragile, not on installed.** Hold-R: HOLD_MS=1500 repeat-gap≤750ms (logic.rs:3,5); RecoveryHold::update resets release/gap>750/other key (logic.rs:19-41, main.rs:268-270); R/r printable (main:239-241) or ScanCode::RECOVERY instant (:247-251) selects bulbaos-recovery.efi (exact logic:145-147, sorted last :123-131). Menu hidden until keypress/error (main:148-153), auto-boot 1200ms (logic:4; README says 5s), first repeat cancels timeout (main:188) reveals footer Hold R (main:345). Press must sustain firmware auto-repeat; no release event fabricated repeats (r11). 11 host tests logic.rs (hold :70-92) 0 run. Load fail prints disables timeout loops (main:82-86). Critical: boot_entry passes initrd= when .initrd sidecar exists (main:371-396), code notes initrd= replaces UKI cmdline (main:440) — recovery UKI must embed initrd **no sidecar** or cmdline discarded.
+
+**No producer, no installed entry.** bulbaos-recovery 0 hits scripts/. Only bulba-boot installer live mkiso-uefi:42-43 BOOTX64 beside bulbaos-live. Installed systemd-boot timeout0 editor no single bulba.conf (bulba-install:223-232); rEFInd one entry timeout5 (:241-245). No hold-R systemd-boot path. ESP 512MiB (:129-134); btrfs BULBAOS-ROOT (:148) @root/@home/@var/@snapshots (:150-160) fstab PARTUUID (:177-184). Both branches raw kernel+initrd never signed UKI (:212-214 r1); secureboot ESP (:208-210); NVRAM BulbaOS efibootmgr (:373-378). Root locked (:313); wheel SHA512 shadow (:309) only credential gate can check.
+
+**UKI construction.** build-uki.sh:57 root=LABEL=BULBAOS-ROOT…resume=LABEL=BULBAOS-SWAP (no subvol/splash divergence r11), ukify+sign+double verify (:63-83). mkiso-uefi:20,24-35 reinvents ukify live, silently skips signing no db.key/sbsign. Sign list sign-secureboot:404-417 bzImage, systemd-boot, rEFInd+drivers, bulba.efi target+images, efi-part bootx64 — neither recovery nor bulba-boot (unsigned r1). --sign-efi exists (:357-362,144-170).
+
+**Rescue assets today.** Live initramfs static busybox ~19 applets (mkinitramfs:23 no btrfs/network), init →/bin/sh failures (live/init:65-81). Installed tty2 getty (:342-345)+serial presuppose bootable kernel. defconfig BR2_PACKAGE_BTRFS_PROGS + FOOT (:137,141); NetworkManager enabled install (:326). No disk-utility/terminal app under de/ (10 mains splash/center/shell/installer/settings/palette/oobe/oobe-apply/comp/comp-lite).
+
+**A/B designed not built.** AB-UPDATES:8-16 @root-next+@snapshots; update snapshot→unpack @root-next→BLAKE3/kernel check→bulbaos-next.conf/UKI→boot rename success loader fallback fail (:20-28); rollback one command (:30). sysupdate rejected experimental 262 HTTPS SHA256SUMS feed conflicts bulb journal (:34-41). Enablement (:43-51) unimplemented: rust/src/os.rs absent (glob0), bulb only package upgrade (bulb.rs:470-482). Package BLAKE3 per-file vs manifests (install.rs:335,601) reusable bundle verify. Acceptance AB:53-58 power loss any step bootable; rollback exact prior manifest; @home/@var unchanged slots.
+
+## Design macOS-Recovery-grade
+**Entry two paths.** (a) bulba-boot: install BOOTX64.EFI discovery scans \EFI\Linux (main:26,121-135); stage bulbaos.efi, bulbaos-next.efi, bulbaos-recovery.efi. Extend timeout while R-repeat alive instead of cancel-first-key (main:188), hint on logo not hidden footer only (main:345). (b) systemd-boot ship first: loader/entries/recovery.conf→/EFI/Linux/bulbaos-recovery.efi + boot counting main bulba+3.conf next bulba-next+3.conf decrement/boot health rename first good login exhausted→recovery auto. Zero loader code auto-recovery. rEFInd mirror recovery entry (:241-245 pattern). Fact: systemd-boot no hold-R; affordance there automatic counting + firmware menu; hold-R only bulba-boot primary.
+**Recovery UKI.** Producer cloned build-uki:63-83 hard-fail missing sign tool (unlike mkiso-uefi:30-35), add sign list (:404-417). Cmdline root=LABEL=BULBAOS-ROOT rootflags=subvol=@root — LABEL build-time UKI can't know PARTUUID (:213), @root ro just to read shadow+locate payload; subvol fixes build-uki:57 gap. Payload: full squashfs ~1.8GB (state.md:31) can't fit 512MiB ESP beside 2 UKIs (:131). Initrd small busybox live/init pattern + btrfs-progs; recovery squashfs file on btrfs fs-root outside @root/@home survives swaps via subvol=/ mount BLAKE3 vs hash embedded signed UKI cmdline before loop+switch_root. Rescue shell tty0+ttyS0 (live/init:66) verify/mount fail. Network recovery rootfs NM (install :326); offline-first optional online.
+**Password gate.** Mount @root ro extract wheel salt+SHA512 /mnt/root/etc/shadow (root locked :313) verify recovery rootfs crypt-compatible, 3 attempts then shell-only. Covers reinstall/rollback/factory/enroll; disk info+terminal same gate.
+**GUI tools** new de/bulba-recovery on bulba-session/comp foot terminal: Reinstall preserve home, Rollback previous slot, Disk Utility btrfs list/scrub (btrfs-progs defconfig:137), Terminal foot (:141), Network NM, Enroll keys PK/KEK/db .auth ESP (:208-210) via efivars no mokutil code (r1).
+**Reinstall/rollback/reset mechanics** reuse installer: snapshot @root→@snapshots/<ts>, build @root-next, verify bundle BLAKE3/file (install:601), kernel+initramfs present (AB:22), regen fstab/initramfs (:177-196), next entry reboot; @home/@var untouched. Rollback slot rename+entry (AB:25-30). Factory preserve deletes @root+@var contents only; full reformats btrfs partition; typed confirm both. Offline bundle signed manifest+rootfs.squashfs+prebuilt signed bulba.efi (target ukify disabled r1 → next UKI ships bundle /usr/share/bulba/bulba.efi build-uki:58 recovery copies \EFI\Linux\bulbaos-next.efi); USB/on-disk no network.
+
+## Tasks/tests/gates
+1 Recovery UKI producer+sign list new scripts/build-recovery.sh sign-secureboot:404-417. Test sbverify --cert keys/db.crt → OK 1 sig; size ≤60MiB; cmdline subvol=@root. Gate verify pass 0 unsigned ESP.
+2 Installer staging bulba-install:199-250,373-378 copy recovery UKI \EFI\Linux, entries systemd+rEFInd, counting suffix. Test QEMU make test-uefi both. Gate install_done=1 recovery boots shell QEMU.
+3 Hold-R window main:148-153,188 logic:3-5. Test cargo test 11+new extension + QEMU sendkey r ×N >1.5s (ventoy-boot:134 pattern currently ret only). Gate ≥1.5s selectable recovery ≤2s after threshold; tap normal boot.
+4 Password gate+text shell new init+verifier. Test QEMU wrong×3 locked shell correct UI. Gate 0 destructive pre-auth.
+5 Preserve-home reinstall offline bundle AB:53-58. Test marker @home/@var reinstall USB reboot. Gate markers byte-identical @root manifest==bundle 0 network.
+6 Rollback+auto-recovery corrupt next cmdline 3 failed boots→recovery auto; rollback manifest-equal. Gate power-cut mid-apply test/os-update.sh (AB:51) boots good slot.
+7 Factory both+enroll page. Gates preserve marker / full empty @home; QEMU OVMF enroll idempotent.
+HW-only: firmware key-repeat delay/rate USB keyboards hold-R, firmware boot-menu keys, SB enrollment physical firmware, panel/logo timing (state:37).
+
+Agent: r18
+Status: PASS
+Evidence: 0 builds/tests (disk). Reads r1/r11, bulba-boot logic/main:1-470/tests:65-120, build-uki, mkiso-uefi, mkiso:55-100, mkinitramfs, live/init grep, AB-UPDATES, bulba-install:1-390, sign-secureboot:395-435, state:30-37. Counts recovery producers scripts/=0, rust/src/os* glob 0, ESP512M (:131), hold1500/750 logic:3,5, 11 tests not run. sbverify inherited r1 flagged gates.
+Report: Selection real fragile (1200ms repeat-fabricated hidden menu initrd= clobbers UKI main:440), installed neither bulba-boot nor recovery entry (single timeout0 bulba.conf :223-232). A/B unbuilt no @root-next/os.rs sysupdate rejected experimental/feed/journal. Design small signed recovery UKI LABEL+subvol=@root no sidecar squashfs on btrfs fs-root (512M ESP too small), systemd-boot counting auto-recovery + bulba-boot window extension, shadow password gate, preserve-home reuse installer+BLAKE3, offline bundle prebuilt next UKI. 7 tasks QEMU sendkey/sbverify/walkthrough gates; HW key-repeat/firmware-menu/enroll flagged.
+
+### r19 - PipeWire defaults quality latency quantum resampler bluetooth
+# r19 — PipeWire defaults: quality, latency, quantum, resampler, Bluetooth
+
+Pinned: PipeWire 1.6.6 (pipewire.mk:7), WirePlumber 0.5.14 (wireplumber.mk:7) from local tarballs. No QEMU/build/measurement (read-only); upstream semantics from tarballs.
+
+## Already correct
+- Quantum seed: overlay/etc/pipewire/pipewire.conf.d/99-bulba-lowlatency.conf:1-6 rate48000 quantum128 min32 max2048 = **2.67ms** period (N02 target met as seed).
+- RT (N09): pipewire.service.d/rt.conf LimitRTPRIO95 LimitMEMLOCK infinity; user@.service.d/limits.conf same + LimitNICE-19; PAM limits.d/99-bulba-audio.conf rtprio95 memlock unlimited nice-19; modprobe power_save=0 autoclock=1; udev cpu_dma_latency audio 0660.
+- Packages defconfig:108-117 ALSA/JACK2/PIPEWIRE+V4L2/WIREPLUMBER/LUA_5_4/BLUEZ5_UTILS. PipeWire selects ALSA UCM+SEQ+BlueZ plugin (Config.in:7-9).
+- Services default: wireplumber.service + pipewire/pipewire-pulse sockets (ls verified). Pulse socket-activated; WP session manager.
+- JACK: pipewire.mk:103-108 -Dpipewire-jack=enabled -Djack=enabled when JACK2+non-uClibc (glibc defconfig:3). ALSA plugin :83-93.
+- WP Lua upstream exists (monitors alsa/bluez, select-profile, autoswitch-bt, suspend-node). No overlay Lua not itself defect.
+
+## Wrong/missing vs N01-N10 (TASKS:294-303)
+1. **No WirePlumber overlay:** glob overlay/etc/wireplumber/** = 0; post-build grep pipewire = 0 staging. No session.suspend-timeout, ALSA/UCM rules, BT codec keys shipped. N05/N06/N08 unimplemented as config.
+2. **Allowed rates missing:** overlay only rate/quantum. Upstream default allowed=[48000] (pipewire.conf.in:45); opt-in 10-rates.conf.in [44100 48000 88200 96000] neither symlinked nor replicated. 44.1k music always resamples to 48k graph; 96/192k pro never native rate. Doc pipewire.conf.5.md:220-225 graph switches when idle.
+3. **Resampler unset:** zero resample.quality overlay. Upstream commented default 4 (client.conf.in:96, pulse:82); keys window/cutoff/n-taps, dither.noise/method, channelmix.* (client.conf.5.md:61-85). Ship implicit 4 unmeasured.
+4. **Bluetooth codecs likely absent (biggest defect):** defconfig grep SBC|FDK_AAC|LIBLC3|OPUS|PULSEAUDIO|LIBSNDFILE = **0**. pipewire.mk:110-139 SPA bluez5 only if BLUEZ5_UTILS+SBC+GLIB2=yyy; nothing sets SBC (only bluez-alsa/gst-bad select, absent). AAC/LC3/Opus off (:119-136). pipewire.mk never -Dbluez5-codec-aptx/-ldac; SPA meson.build:127-150 aptX/LDAC if deps found (options auto meson_options:124-133) unverified cross. WP keys exist upstream (bluetooth.conf examples: bluez5.codecs all, enable-sbc-xq, enable-msbc, ldac.quality auto, aac.bitratemode) none shipped. Net A2DP-over-PipeWire may not exist; if does only SBC guaranteed.
+5. **Suspend unset:** no session.suspend-timeout-seconds overlay. Upstream ALSA example 5s, 0 disables (alsa.conf:126). Pro USB idle-suspends wake clicks/xruns; no AC/battery distinction, no bulba-power audio hook.
+6. **Pulse/JACK latency misalignment (N07 partial):** pulse socket on, no pipewire-pulse.conf.d; upstream pulse.min.quantum=256/48000 (5.3ms, :117) vs native 128. JACK node.lock-quantum / jack.global-buffer-size (jack.conf.in:69-72,120) never set; DAW gets graph default not locked pro quantum.
+7. **quantum-fps does NOT exist in 1.6.6:** grep quantum-fps/fps in conf.5+daemon = 0. Do not ship invented key. Verified levers: default quantum, clock.power-of-two-quantum=true (doc :148-151), settings.check-quantum=false default, quantum-floor/limit (doc :236-242), runtime pw-metadata -n settings. Probe on target before any use.
+8. **Measure harness missing (N10):** scripts/measure-audio.sh absent (only measure-boot). pw-cat disabled unless LIBSNDFILE=y (pipewire.mk:200-205) absent defconfig — pwcat harness wouldn't build.
+9. **ALSA tsched red herring:** no tsched key pinned pulse conf (PulseAudio concept). Relevant SPA/WP: api.alsa.period-size/period-num/headroom/disable-mmap/disable-batch/use-chmap/multirate (alsa.conf examples :113-122).
+
+## Needs measurement (HW-only gates)
+Period/xruns real HW. **QEMU:** upstream pipewire.conf.in:62-68 forces min-quantum=1024 when cpu.vm.name!=null → 21.3ms in VM regardless Bulba min32. QEMU proves plumbing only, never 2.67ms gate. Also resampler CPU quality>4, aptX/LDAC .so presence, BT codec negotiated, JACK RT applied check, ALSA period built-in vs USB pro.
+
+## Ordered tasks
+1. Defconfig codecs/tools (bulba_defconfig): SBC=y FDK_AAC=y (check symbol) LIBLC3=y OPUS=y LIBSNDFILE=y → flips bluez5 yyy + AAC/LC3/Opus. Verify find $TARGET spa-codec-bluez5-*.so lists sbc,aac,aptx,ldac (investigate meson aptX/LDAC deps, maybe pipewire.mk patch -Dbluez5-codec-aptx/ldac=enabled).
+2. Rates+quantum (N01-N03): extend 99-bulba-lowlatency allowed-rates=[44100 48000 88200 96000 176400 192000], clock.power-of-two-quantum=true, quantum-limit=8192 keep 128/32/2048. Settings Latency ladder writes pw-metadata -n settings clock.quantum; probe quantum-fps target only if present.
+3. Resampler (N04): new client.conf.d/99-bulba.conf + pipewire-pulse.conf.d/99-bulba.conf stream.properties resample.quality=10 candidate (fallback 6 CPU gate), dither.noise=0 explicit. Pulse also pulse.min.quantum=128/48000.
+4. Bluetooth (N06): new wireplumber.conf.d/51-bluetooth.conf monitor.bluez.properties codecs=[ldac aptx_hd aptx aptx_ll aac sbc_xq sbc], enable-sbc-xq=true enable-msbc=true, ldac.quality="auto" initial (measure ABR vs HQ), autoswitch-to-headset=true. Validate order vs SPA media-codecs.c HW.
+5. ALSA/pro+suspend (N05/N08): new 50-alsa.conf monitor.alsa.rules pro/USB session.suspend-timeout-seconds=0 use-ucm=true use-acp=true multirate=true; builtins via hwdetect fixtures. Battery 5s later via bulba-power runtime metadata; AC never suspend.
+6. JACK lock (N07): jack.conf.d/99-bulba.conf node.lock-quantum=true JACK clients deterministic period; document tradeoff.
+
+## Gates (target HW; QEMU plumbing only)
+pw-metadata settings rate/allowed/quantum; pw-top period 2.67ms±10% @128/48k %DSP q10 vs q4; xrun gate 10min play+record loopback xruns=0 at 64/128/256 (1.33/2.67/5.33ms); BT wpctl/bluetoothctlinfo/journal codec LDAC/aptX-HD where supported mSBC HFP; simultaneous Pulse+JACK(jack_lsp)+ALSA(aplay) streams; AC idle10min sink RUNNING battery suspends recorded; ulimit -r95 -l unlimited pw-top RT applied; 96k interface graph 96000 no forced resample; measure-audio.sh created beside measure-boot post-build:84 numbers PERFORMANCE.md xrun>0 or drift>10% release fail.
+
+Agent: r19
+Status: PASS
+Evidence: overlay 99-bulba-lowlatency:1-6 (4 keys), rt.conf:1-3, limits.d:2-4, modprobe:1-2, udev audio-dma:2; glob wireplumber overlay=0, pipewire overlay=1 file; defconfig PIPEWIRE/JACK/BLUEZ 8 matches :108-117, codecs SBC/FDK_AAC/LIBLC3/OPUS/LIBSNDFILE=0; post-build pipewire grep=0; sockets/wireplumber symlinks present; tarballs pipewire-1.6.6 + wireplumber-0.5.14 inspected (confs, examples, meson); measure-audio.sh missing; quantum-fps grep pinned docs=0. No builds/QEMU — gates pending.
+Report: Correct 6-line quantum seed 128@48k=2.67ms + RT95/memlock + sockets/WP on, but rest upstream/absent: no allowed-rates (48k-only graph), no resampler quality, no WP BT/ALSA/suspend overlay, defconfig lacks SBC/FDK-AAC/LC3/Opus/libsndfile so SPA bluez5 yyy-gate + most A2DP codecs likely not built. quantum-fps nonexistent in 1.6.6 — use power-of-two-quantum+pw-metadata, probe first. Fix order defconfig codecs→allowed-rates→resample.quality=10+pulse.min.quantum→51-bluetooth ldac>aptx>aac>sbc_xq msbc→50-alsa suspend0 AC/pro UCM→jack lock-quantum→measure-audio xruns0/10min 2.67ms gates. Risks QEMU min-quantum1024 forces 21ms HW-only gates; aptX/LDAC .so unverified; resampler10 CPU unmeasured.
+
+### r20 - Wayland defaults VRR tearing HDR color depth scanout
+# r20 — Wayland defaults: VRR, tearing, HDR/depth, scanout, fractional scale, output, libinput
+
+Baseline Smithay git 0.7.0@46643d2 (Cargo.lock:2824-2826), no rev pin (bulba-comp/Cargo.toml:24-27). Builds 0 (forbidden), edits 0. Addendum (max-refresh N21/N22) in r20-addendum.md.
+
+**1. VRR (N11) needs-code; backend exists, client discovery is Smithay gap.** DrmCompositor::{vrr_supported:2734, vrr_enabled:2739, use_vrr:2748} (compositor/mod.rs) → surface/mod.rs:313-326, atomic.rs:558-615: needs CRTC VRR_ENABLED + connector vrr_capable; HDMI RequiresModeset (atomic:604-605); legacy NotSupported (mod:316). Bulba-comp calls none (grep use_vrr|vrr_supported = 0). No wl_output adaptive-sync (grep adaptive Smithay wayland+drm = 0): clients can't discover VRR range, wl_output refresh only rate seen. One variable signal presentation-time Refresh::Variable(min) (presentation/mod.rs:204-225); v2+ min duration, older zero (:264-273). Rework points: Refresh::fixed udev:1405; duration mode refresh :1332-1336; throttle :1360-1394; next frame clock+duration :1437; 0.6 delay :1467 (:1439-1466); fallback 1e6/refresh :1647. With VRR: Refresh::variable(max-rate duration), throttle not assume period, delay last actual interval. Clients: gamescope deferred repo (PLAN:35, README:261, TASKS G05) no in-tree VRR consumer; frame-callback clients fine, fixed-refresh-assuming blind. Backend+rework needs-code; adaptive advertisement blocked Smithay.
+
+**2. Tearing (N12) protocol absent, blocked Smithay, custom feasible.** Grep tearing Smithay src = 1 comment egl/context.rs:557; no wayland/tearing_control/. No allow_tearing/ASYNC flag (only page_flip compositor:749,757,2559). XML available: wayland-protocols 0.32.13 staging/tearing-control/tearing-control-v1.xml in registry checkout. Options (a) targeted Smithay upgrade re-grep first; (b) custom bulba-comp global + per-surface state shell/mod.rs commit path + present without vblank bypass frame_finish udev:1332-1494 dropping Vsync feedback. Protocol small, present-path medium/risky. Upgrade check first.
+
+**3. HDR/color/depth (N16/N17): HDR blocked Smithay; 10bpc default formats, bpc never set.** color_management grep Smithay src = 0 files/dir; hdr all src = 0; renderer/color.rs only Color32F 77 lines no ColorSpace/primaries/transfer. XML exists staging/color-management in 0.32.13, but HDR needs renderer spaces + metadata blob modeset absent. Depth better than r9: 10-bit first SUPPORTED_FORMATS=[Abgr2101010,Argb2101010,Abgr8888,Argb8888] udev:110-115 unless ANVIL_DISABLE_10BIT (:906-910) → DrmOutputManager::new (:925-932), tested in order, intersect renderer dmabuf (:916-923 linear-only no render node). Gaps: grep bpc|bits_per_color|max_bpc backend/drm = 0 connector BPC never negotiated/set; chosen fourcc (format() compositor:2774) never logged. NVIDIA overlay cleared udev:1093-1106; per-GPU 2101010 primary support undecidable code. Verdict N17 order done + logging + BPC write (likely Smithay patch); N16 blocked upgrade, no custom before check.
+
+**4. Fractional scale (N18) wired, default policy missing.** Smithay fractional_scale/ exists. Bulba-comp FractionalScaleManagerState state:768 + Viewporter :763 stored :835,840, set_preferred_scale commit (:1024-1026,1074,1125,1157), live ±0.25 keys input_handler:696-722 min1.0 (+:899,944), renderer scale fractional udev:1685. But output creation scale=None udev:1066 → 1.0 always despite physical size read :1047-1052. Small needs-code: DPI-class default (~150dpi→1.25, ~220→1.5) connector_connected else-branch :1037 persisted N22 file.
+
+**5. Output (supports N11/N17/N18/D07).** Initial mode connector_connected udev:960 (+hotplug scanner :1219): first PREFERRED else modes()[0] :1038-1045 refresh never compared (addendum fixes). No add_mode, set_preferred one mode (output.rs:294-300) wl_output exactly one mode; refresh mHz output:83-97. Multi: per-connector map_output x accumulates widths :1060-1067; non-desktop leased VR :1022-1036. No Displays IPC grep output|mode|scale|vrr|hdr ipc.rs = permissions line only (:50) → new IPC needed.
+
+**6. Libinput (N19) API unused needs-code.** Smithay backend_libinput wraps input 0.10.0 (Cargo.toml:43 libinput_1_19) forwards events, natural-scroll read backend/libinput/mod.rs:236. Bulba-comp context udev:306-310 closure :317 suspend/resume :344,358, evt.device() tablets input_handler:1289, zero config_* calls. Dep exposes AccelProfile{Flat,Adaptive} device.rs:53 (Custom needs libinput_1_23 not enabled), config_accel_profiles:769 set_profile:794 apply:700, tap/click/scroll/left-handed :1040+,:1352+,:1555+. Keyboard hardcoded add_keyboard(XkbConfig::default,200,25) state:802. Needs-code DeviceAdded Flat gaming profile only; default Adaptive stays.
+
+## Tasks 0-7 (refine N11-N20; N13/N14/N15 = r9 tasks 2/3/1, FrameFlags::DEFAULT udev:1767-1771 re-verified)
+0 N21/N22 addendum first (refresh math derives selected mode). QEMU selector fixtures + logs; HW 144/165/240 first-boot max, manual120 survives reboot/hotplug, delete→auto.
+1 N17/N11 logging prep: log fourcc format() compositor:2774 at with_compositor udev:1129-1139, vrr_supported/connector, mode+scale init. Gate QEMU journal 2101010|vrr_supported|mode selected shows Argb8888+NotSupported virtio.
+2 N11 VRR auto: after initialize_output (:1111-1119) use_vrr(true) Supported/RequiresModeset log fallback err; Refresh::variable when vrr_enabled(); gate throttle :1360-1394 + 0.6 delay :1467 not-VRR; last interval. HW modetest VRR_ENABLED=1 presented ±10%. QEMU fallback logs only.
+3 N12 tearing: A Smithay bump eval scratch grep tearing + cargo test gate; B only if absent custom protocol+present bypass. HW global advertised, allow-tearing interval < vblank frame log.
+4 N16/N17: keep 10bpc order; BPC write only if rev exposes max_bpc (grep check); HDR blocked protocol. HW modetest -c bpc10 -f 2101010 AMD/Intel, NVIDIA separate no claim; HDR after protocol hdr_output_metadata blob set SDR hash unchanged.
+5 N18 DPI default scale udev:1047-1067 display.conf persist. Gate log 1.0 @1280x800 fixture, 1.25 >150dpi; screenshots 100/125/150 no excess blur.
+6 N19 libinput DeviceAdded Flat gaming, log profiles/chosen; keyboard delay/repeat state:802 via settings IPC later. Gate Adaptive default Flat after toggle; input→presented ≤1 frame (16.7ms@60) r9t7 method.
+7 N20 Game Mode last: fullscreen xdg detect flip VRR t2 tearing t3 scanout N13/C03 cursor N14 PipeWire128 N02. HW one game journal all active; off restores desktop defaults exactly (diff logs).
+Blocked honest: tearing protocol+present (upgrade or custom); HDR/color protocol+spaces+blob (Smithay); max_bpc API grep0; adaptive-sync grep0; all VRR/tearing/10bpc verdicts HW-only QEMU logs/plumbing. Gamescope deferred PLAN:35 bulba-comp carries itself.
+
+Agent: r20
+Status: PASS
+Evidence: reads prompts5 r20:155-175, r9.md, TASKS N11-N20:305-317+N21/N22:328-335, udev sections, state:740-870,1024-1159, input_handler:696-722,1289, ipc grep; Smithay presentation:190-285, atomic:550-640, mod:311-326, compositor:2733-2749+2774, output:75-118,290-308, wayland dir, color.rs full, Cargo:43,61; registry input device:53,700,769,794, tearing+color XMLs present. Greps tearing=1 comment, adaptive=0, color_management=0, hdr=0, bpc=0, vrr calls=0, add_mode=0, ipc hits=0. Builds0 edits0 develop untouched 22GiB.
+Report: VRR backend-only zero calls no adaptive-sync; Refresh::variable exists but hardcoded fixed udev:1405 throttle/delay rework needed. Tearing absent XML in pinned protocols try upgrade first custom fallback. HDR absent blocked Smithay. Depth 10bpc-first default udev:110-115,906-910,925-932 but bpc never set/chosen never logged, NVIDIA overlay cleared: logging+possible Smithay bpc patch HW modetest. Fractional wired state:768,1024ff input:696-722 default None/1.0 udev:1066 DPI policy small. Mode pick first-PREFERRED one-mode advertised (addendum selector). Libinput forwards only, zero config calls, Flat API input:53,769,794, keyboard 200/25 state:802. Tasks0-7 HW gates; gamescope deferred comp carries features.
+
+### r21 - auto maximum refresh default user override self configuration
+# r21 — auto max-refresh default, user override, self-configuration
+
+## Facts (file:line)
+**Current pick is the bug.** udev.rs:1038-1045 first PREFERRED else index0. EDID preferred (detailed timing) usually 60Hz on 144/165/240 panels → silently 60Hz though higher modes listed. Only that mode advertised: set_preferred+change_current_state udev:1065-1066, **no add_mode anywhere** (grep only set_preferred udev:1065, x11:253, winit:140). Clients cannot choose 144 never advertised. Modeset failure udev:1121-1124 warns+returns after wl_output created (:1058) — ghost output no surface.
+**Data:** connector.modes() &[drm Mode] (connector.rs:104) size/clock/mode_type/flags INTERLACE/DBLCLK (mod.rs:1255-1310,1345-1372). Smithay Mode{size,refresh mHz} (output.rs:80-88) From<DrmMode> refresh clock/htotal/vtotal interlace correction (:90-108) — compare computed mHz not order. VRR vrr_supported/use_vrr exist (compositor mod:2734,2748) zero bulba-comp callers.
+**Hotplug:** udev events udev:542-562 → device_changed :1210 → DrmScanner → connector_connected :960/disconnected :1167. Init funnels connector_connected (:955) one hook boot+hotplug. Gap DrmScanEvent::Changed=>{} :1242-1245 comment admits re-evaluate/recreate needed; late EDID keeps stale fallback. Position connect-order append (:1060-1067) fixup_positions change (:1251). No lid handling (grep lid only false positives).
+**Persistence pattern:** Settings extensionless one-line atomic tmp+rename ~/.config/bulba/{theme,blur,topbar,dock} (settings:8-23 write_user, callers :66,77,108,128). Shell reads env>file /etc/bulba fallback (shell:376-410). Comp reads no ~/.config/bulba today; runs user session (bulba-session:20 comp --tty-udev) HOME present. EDID display_info::for_connector (smithay-drm-extras display_info.rs:21) make/model/serial; serial Option often absent/dummy (libdisplay-info info.rs:144) udev fallback "Unknown" (:1007-1020).
+**Self-config signals:** hwdetect cpu/isa/gpu/wifi/audio/chassis/vendor/model kv (bulba-hwdetect:72-83) header "used at first boot (refresh)" (:3) but emits no display data, comp never reads it (grep de/ none). Power AC→balanced else powersave (bulba-power:10-12) state /run/bulba-power:58. Audio quantum fixed 128 min32/max2048@48k (99-bulba-lowlatency:2-5). Prune hwdetect→hardware.conf→hw-prune unknown=keep-all. IPC workspace-only (ipc.rs:15-32 socket 0600 :37-50); Settings Devices static rows (settings:161-195). Tasks N21-N24 P01-P04 TASKS:328-347; D07 IPC :76.
+
+## Design
+**(1) Picker pure fixture-testable.** Convert (size,refresh_mHz,type,flags). Drop clock0/refresh≤0 + interlaced when any progressive exists. Native size = first PREFERRED else largest area. Candidates native size refresh desc. Auto = max refresh native (N21; EDID modes link-validated no extra link math trustworthy). Log higher refresh at smaller size ("1920x1080@240 available") visible not silent. Modeset fail (initialize_output Err) walk candidates (same size desc → preferred → ≤60.999kHz native/largest), re-set_preferred/change_current_state retry, fallback reason in user-data+IPC — never invisible 60Hz. Advertise every mode add_mode.
+**(2) Persistence** ~/.config/bulba/display.conf sectioned:
+```
+[output <key>]  # make-model-serial, or make-model-<iface>-<id> if serial absent/dummy
+mode=2560x1440@165
+scale=1.25
+vrr=off
+enabled=true
+```
+Read connector_connected before pick: saved in list → verbatim match size+refresh ±1.5kHz; absent (weaker dock link) → auto, **section untouched**, notice recorded. Auto only no section. Env BULBA_DISPLAY_MODE=WxH@Hz overrides file one boot (BULBA_BLUR precedence mirror). Writes tmp+rename write_user pattern. Missing HOME/parse err → auto+warn never block boot. /etc/bulba/display.conf read-only system default fallback.
+**(3) Self-config inventory N23:** Refresh ← EDID+picker (source EDID/auto) Settings combo+display.conf+bulba display set. Scale ← Smithay default1 (udev:1066 None; volatile +0.25 keys input_handler:696-701) display.conf scale=. VRR ← kernel vrr_supported currently always off display.conf vrr=. Audio quantum ← fixed drop-in user ~/.config/pipewire/. Power ← AC/battery bulba-power CLI+file. Governor ← bulba-performance. Drivers ← hwdetect/prune editable hardware.conf firmware restorable. Each: value+source+override; persists N22/P04.
+**(4) Multi/dock/lid.** Per-connector keys; saved position (connect-order rearranges dock). Same panel DP vs HDMI serial key stable (mode list differs→unavailable fallback); USB-C dock interface-id changes serial outranks iface. Identical twins dummy serials collide suffix iface-id document header. Lid none today; laptop eDP serial usually Unknown keys make-model-eDP-1 stable; lid policy logind scope-out. Changed event re-run pick+recreate surface when mode list changed and no saved applies.
+
+## Tasks
+1. display_mode.rs picker+candidate ordering pure. Tests: 4K60pref+4K144→144; 1440p60pref+1080p240→native60 +note; interlaced deprioritized; empty→None; 60027>60000.
+2. Wire connector_connected (udev:1038-1125): advertise all, step-down loop on initialize_output err before surface insert, fallback reason. HW gate IPC display list max first boot.
+3. display.conf read/write+key builder (udev:1005-1020 identity). Tests roundtrip, serial-fallback key, unavailable→auto+section preserved, malformed→auto.
+4. Hotplug Changed re-eval (udev:1245) saved position/scale/vrr/enabled change_current_state+use_vrr supported. HW dock/lid+external.
+5. IPC D07 display list|set|auto|reset (ipc.rs parse tests :95-108 pattern); comp persists on set.
+6. Settings real Displays + Automatic summary (settings:161-195 source labels override ≤2 clicks). Gate readback==IPC screenshot.
+7. CLI bulba display + help page N24/P04 terminal-only reproduces GUI overrides.
+Measurable: 144/165/240 first-boot max (IPC=mHz list); manual120 survives reboot+hotplug; delete section→auto-max; bogus saved→visible fallback file unchanged; forced modeset fail step-down logged+Settings never silent 60.
+Risks: native-first 1080p240 panel preferred1440p60 boots60 intended N21 must surface; runtime mode-change no path (likely recreate flicker); winit/x11 separate pickers same pure picker or scope-out.
+
+Agent: r21
+Status: PASS
+Evidence: read-only no builds. udev(1803 lines 0 tests), ipc(1 test), settings(1), shell config readers, hwdetect(83), bulba-power(58), smithay output/drm-compositor APIs, drm Mode/flags, TASKS:76,328-347. n/a tests research.
+Report: Picker preferred-only udev:1038-1045 only one mode advertised — max-refresh+add_mode+visible step-down fixes silent 60; display.conf per-EDID-key serial fallback applied connector_connected boot+hotplug; IPC/Settings/CLI override D07/N22-N24; hwdetect doesn't feed refresh (comp owns EDID). Risks native-vs-max surfacing, runtime recreate, dummy-serial collisions, unhandled Changed.
+
+### r22 - binary hosting GitHub limits self hosted repo server cost
+# r22 — binary hosting: GitHub limits vs self-hosted repo server
+
+**Answer: Yes for ISOs, no for packages.** GitHub Releases carries 1.6–1.8GB ISOs today; `.bulb` on plain static HTTPS repo server; recipes in git; never LFS.
+
+## Repo facts (measured)
+- Branch develop, df 22G free (464G/437G used).
+- ISOs state.md:28-31 bulbaos.iso 1,636,366,336B, uefi 1,824,927,744B (1.524/1.700GiB; headroom to 2GiB 487/308MiB 23.8%/15.0%). Live API+HEAD curls v0.2.0 exact sizes, 200 content-length matched. Downloads 0 each.
+- Recipes in-tree 43 recipe.toml 31,927B total (avg742B median686B max1658B); INDEX 43. Separate org repo bulba-os/recipes (README:273): live tree 43 .toml same 31,927B (34 community/9 official), 67,024B blobs. Two sources identical today: drift risk pick canonical Q01/Q02.
+- Bulb contract repo.rs: GET {url}/index.json cap16MiB (:275), verify {url}/index.json.sig if pubkey (:242-250,:276), download {url}/<file> whole RAM size+BLAKE3 (:340-363), recipes.json+.sig cap16MiB (:293-294 pubkey mandatory unless --insecure :289-292), <name>-<version>.toml download_recipe (:385+). Publisher exists signed index repo_add (:459) recipes recipe_add (:516). CLI bulb repo add --kind package|recipe --trust --key (bulb.rs:23).
+- Gaps: no shipped repo URL/pubkey overlay/etc/bulb absent; post-build:20-21 empty repos.conf (E07). No .bulb in tree (*.bulb/*.iso gitignored); .gitattributes no LFS.
+
+## GitHub official limits (opened pages only)
+- about-releases: ≤1000 assets/release; each **under 2GiB**; "no limit total size nor bandwidth".
+- about-large-files: repeats unlimited total/bandwidth BUT each file under plan LFS max (conflict) → treat 2GB safe cap. git blocks >100MiB warns >50MiB; repos ideally <1GB <5GB strongly recommended.
+- about-git-lfs: max file Free/Pro 2GB Team4GB Enterprise5GB; LFS not with Pages.
+- LFS billing: Free/Free-org included **10GiB storage+10GiB bandwidth/mo**; Team/Ent 250GiB ea; metered overage; $0 budget blocks rest month. Calculator opened: $0.07/GiB storage $0.0875/GiB transfer (estimates not binding). Org plan tier unverified assume Free-for-org until Q01 checks billing.
+- Pages limits: published ≤1GB soft 100GB/mo bandwidth source ≤1GB recommended.
+- AUP §9: usage "significantly excessive" → suspension/throttling/deletion. "No bandwidth limit" Releases not guarantee at CDN scale.
+- Failed fetches stated: 2 guessed URLs 404 then corrected; AWS S3 pricing timed out (no S3 numbers cited).
+
+## Alternatives small distro
+- Static HTTPS plain (nginx/Caddy/object public endpoint): exact client GET contract; atomic publish upload swap signed index last. Fixed host/disk/bandwidth no per-GB fee (estimate pick host Q01). Dev disk 22G can't host long-term.
+- S3-compat: R2 pricing opened Standard $0.015/GB-mo (existing subs to 2027-03-15; $0.0185 new from 2027-01-01) egress free free tier 10GB-mo+10M reads/mo. Est 20GB (~(20−10)×0.015≈$0.15/mo egress $0). AWS S3 no numbers fetch timeout.
+- Pages website+tiny index only ≤1GB soft100GB/mo not corpus.
+- GitHub Packages not drop-in (bulb plain signed JSON GET not OCI/npm) skip.
+
+## Matrix + growth
+| Artifact | Home | Why |
+ISOs+SHA256SUMS GitHub Releases one-off <2GiB discovery built-in.
+.bulb own static HTTPS stable URL atomic signed flips no per-release churn.
+Recipes git bulba-os/recipes canonical (in-tree mirror/generated) 100×~0.74KiB≈74KiB trivial.
+index/recipes.json+.sig same origin verify pubkey.
+Debug symbols same origin separate prefix short retention est 2–5× binary never ISO default.
+LFS nothing 10GiB/mo free exhausted ~500 installs 20MiB pkg (est 1000×20MiB≈19.5GiB) clone wrong.
+100-pkg storage estimate (no built .bulb in tree avg unknown): avg1MiB→0.10GiB, 5MiB→0.49, 20MiB→1.95, 50MiB→4.88 per version-set; ×10 versions 1.0/4.9/19.5/48.8GiB. Trivial static/object; fatal LFS free + Pages1GB.
+Triggers hard: ISO ≥1.9GiB or >200MiB growth/release → mirror/split Releases; asset→2GiB; index→16MiB client cap repo.rs:275 shard; single .bulb >~500MiB streaming download first (client RAM repo.rs:357); any throttle/AUP notice move immediately; egress >80% soft quota move own/R2.
+
+## Tasks Q01-Q04 refined (TASKS:356-359)
+1 Q01 docs/HOSTING.md numbers+URLs org tier canonical recipes decision. Gate curl api v0.2.0 sizes == state.md:28-31 every number opened URL.
+2 Q02 static server post-build:20-21 overlay/etc/bulb/repos.json gen layout repo/<channel>/<arch>/. Gates curl -fsSI $REPO/index.json 200; python http.server filled dir; bulb repo add official --trust official --key; sync; install hello clean VM; recipe kind search jq. Pass signed ok corrupted .sig fails.
+3 Q03 publish .github/workflows/publish-repo.yml + scripts/publish-repo.sh self-hosted build upload .bulb first sign+swap index last keep prev failure. Gate sha256 index before/after failing recipe unchanged; good build curl index sha matches new.
+4 Q04 policy .gitignore already *.bulb/*.iso, scripts/check-no-big-blobs.sh CI. Gates planted >100MiB tracked exits1; grep filter=lfs .gitattributes empty; ls-files no .bulb/LFS; ISO ≥1.9GiB release fail (trigger).
+
+Agent: r22
+Status: PASS
+Evidence: branch develop df22G free; state:28-31 sizes live API+HEAD exact PASS bulbaos/downloads0; recipes local43/31,927B remote43 same totals PASS; docs opened about-releases/about-large-files/about-git-lfs/LFS billing/Pages/AUP§9/calculator ($0.07/$0.0875 caveat); R2 pricing opened. Failures 2 guessed 404 corrected AWS timeout no numbers; git-lfs absent noted. Org tier unverified assume Free-org.
+Report: ISOs Releases (<2GiB ≤1000 no stated total/bandwidth but LFS-cap conflict + AUP throttle risk). Packages own static/R2 (GET index/sig/pkg/catalog/toml signed exists); recipes git 74KiB@100; LFS never (10GiB/mo ≈500×20MiB installs); Pages site/index only ≤1GB soft100GB/mo. Risks UEFI headroom308MiB; duplicate recipe sources identical today drift; empty repos.conf no live URL; client RAM whole package +16MiB index cap. Q01-Q04 tasks files/commands/gates §5.
+
+### r23 - recipe ecosystem expansion one hundred apps categories
+# r23 — recipe ecosystem: 43 → ≥100
+
+## Current catalog (verified, no builds)
+recipes/INDEX.toml parsed: **43 packages, 9 official / 34 community**; 43/43 recipe.toml on disk, sets equal, 0 missing. Official = jq, ripgrep, fd, fzf, nano, htop, tmux, zoxide, bat (recipes/README.md:113-117,165-167).
+**No category field anywhere:** [package] only name/version/release/arch/desc/license/deps/provides/conflicts (recipe.rs:41-58); Meta (model.rs:21-38) and RecipeEntry (model.rs:91-106) likewise. Manual groups: Compression 8 (bzip2,gzip,lz4,p7zip,unzip,xz,zip,zstd); Text/data/search/file CLI 11 (bat,delta,fd,file,fzf,jq,ripgrep,sd,tree,which,zoxide); Editors/pagers 4 (ed,less,micro,nano); System/disk/process 9 (bottom,duf,dust,fastfetch,htop,lsof,ncdu,procs,strace); Shell/terminal/multiplexer 4 (starship,tmux,zellij,yazi); Dev/git/bench 3 (hyperfine,just,lazygit); Network 3 (curl,wget,rsync); fixture hello 1.
+Build reality: **23 make/autotools, 1 cmake (fastfetch), 19 prebuilt-binary repackages** (strip+install upstream musl/static tarball e.g. ripgrep/micro recipe.toml), 0 meson, 0 in-sandbox cargo/go. 36/43 check phase; no-check fastfetch,hello,less,lz4,rsync,wget,zstd. **Gap: lazygit deps=["git"] but no git recipe exists.**
+Rules: BLAKE3 64-hex pins (recipe.rs:146-153, RECIPES.md:19-22); bwrap --unshare-all --clearenv whitelisted env+DESTDIR/PREFIX/SRC_DIR/STAGE_DIR/SOURCE_DATE_EPOCH=0 (:101-111,477-540,712-775); remote HTTP(S) only local rejected (:692-710). Official=upstream release offline DESTDIR smoke (README:183-185). Prior "Rust/Go omitted" superseded in practice by prebuilt pattern — see decision §4.
+Opened pages only cited: eza github (EUPL-1.2, Cargo present, 3372 commits); foot codeberg (Wayland terminal meson, 2026-12-04, 71 tags, GH releases 404); mpv.io (active Vulkan/HDR); git GH releases empty (kernel.org tarballs). No upstream sizes visible → none claimed; sizes = .bulb lockfile measurements later.
+
+## Shortlist ≥100 (refined)
+Q05-Q09 proposed +87→130. Refined **+62 landed → 105** (5-failure buffer). Classes plain=offline bwrap today / vendored=§4 tarball / impossible=defer. All proposals, none claimed buildable.
+W1 core +24→67 plain: tar,patch,diffutils,findutils,sed,gawk,dos2unix,progress,stress-ng,sysstat,procps-ng,socat,mtr,aria2; sqlite (amalgamation lib+CLI subpkgs). Vendored: eza(cargo EUPL), lsd(cargo Apache), rga(cargo MIT), yq, glow, dua, gdu(go); pv licence confirm recipe-time.
+W2 dev +14→81 plain: git(make GPL2 kernel.org), ccache,bear,cppcheck,mold(cmake), ninja(cmake), pkgconf(meson), universal-ctags, meson(python tarball needs python toolchain). Vendored: scc,shfmt,gh(go), tokei(cargo). Go toolchain vendored-class gate separately. Defer: rustc/cargo huge, gcc/binutils (TOOLCHAIN_DIR recipe.rs:507-535), nodejs npm, shellcheck/hadolint Haskell, clang/LLVM, python3 recipe until base decision.
+W3 desktop +16→97 Wayland first plain/meson: foot(MIT opened), fuzzel, imv, wf-recorder, grim, slurp, wl-clipboard, swaylock, swayidle, waybar (MIT), zathura(poppler), pavucontrol(GTK), pcmanfm(cmake GTK). Vendored: lf(go), alacritty(cargo), wlogout(meson). Defer/lottery: wezterm huge, ghostty Zig, kitty bundled-python recheck, thunar/loupe/evince GTK4 deps-first plain, feh/nsxiv X11-only label low.
+W4 media +8→105: mpv(meson GPL2 Wayland opened, ffmpeg libs), ffmpeg(configure LGPL/GPL large deps), yt-dlp(zipapp vendored), easyeffects(PipeWire), helvum(cargo vendored), qpwgraph(Qt), carla(vendored JUCE), obs-studio(vendored+Qt/portal size-gated). Explicit no/defer: LibreOffice,GIMP,Inkscape,Krita,Blender,darktable,Shotcut,Kdenlive,Ardour,Firefox,Chromium impossible-offline/size — I05 decision (TASKS:364) before recipe. **Browser gap real:** no feasible offline browser recipe; D16 browser essential (TASKS:85) unfilled by recipes → image package or waiver, not a wave.
+
+## Metadata gate (Q11+D14)
+Today licence only; homepage/categories/icon/screenshot/size nowhere. Schema [package] backward-compat defaults: homepage https, categories 1–3 freedesktop allowlist in code, generic_name, icon (recipe-relative installed /usr/share/icons/hicolor/…), screenshots (paths/URLs; empty only explicit [] + no_screenshot_reason), wayland native|x11|terminal|none, source_kind source|prebuilt|vendored (labels 19 honestly). Validator recipe.rs:load() alongside :146-161: allowlist, https, icon exists, ≥1 shot or explicit-none, SPDX parse (fixes E09 SBOM licence hardcoded empty recipe.rs:604), check mandatory official (7/43 lack). Flow [package]→Meta(+licence,homepage,categories,icon,wayland)→RecipeEntry/bulb --json→Center (D14 TASKS:83); INDEX schema 1→2 generated one tool Q12 never hand-edited.
+
+## Vendoring (Q08) — machinery exists
+Vendor tarball = another [[source]] (recipe.rs:60-73); fetch_source (:398-444) downloads outside sandbox BLAKE3 cached downloads/; extract (:446-457) tar/gz/xz/zst strip. Rules: vendor hosted **repo server https BLAKE3-pinned** (remote rejects local paths validate_remote :700-708; git vendor/*.tar.zst breaks BUR publishing). Local recipes/<pkg>/vendor/ staging-only gitignored never >Q04 100MB blob reject (TASKS:359). Cargo: unpack src/vendor + .cargo/config.toml + CARGO_NET_OFFLINE=true cargo build --locked --offline. Go: GOFLAGS=-mod=vendor GOPROXY=off GOMODCACHE=<stage-empty>. build.env CARGO_HOME/GOFLAGS/GOPROXY not reserved (:101-111) legal. Budget vendor ≤50MB community / ≤20MB official per recipe, pool recorded release notes. **Decision before W1 vendored: source-vendored official path; 19 prebuilt community-only source_kind="prebuilt" retro-labelled** prebuilt≠reproducible. Proof gate: poisoned host ~/.cargo ~/go + network off (bwrap --unshare-all :720-724 no home bind; cache reuse tested :836-855).
+
+## Preinstalled Full (Q15)
+Budget Minimal ≤120MB, Full ISO 1.6–1.8GiB 2GiB headroom (TASKS:162,359). Method measured .bulb lockfile sizes (<pkg>.lock.json size README:77-79) summed not upstream. Preinstall only 9 official + git,tar,patch,diffutils,findutils,sed,gawk,sqlite,foot,imv,mpv,curl/wget already. Cap **preinstalled recipe payload ≤150MB**, per-app 40MB (ffmpeg libs once via mpv dep). Rest repo server Q02/Q16. Browser none preinstalled (gap above).
+
+## Tasks refining Q05-Q16
+1 Q11-first metadata+validator+INDEXv2 (recipe.rs, model.rs, INDEX, generator). Gate fixture missing each field fails validate; 43 pass after backfill (explicit-none allowed).
+2 Q08 vendoring doc docs/VENDORING.md + proof recipe eza/scc. Gate offline poisoned caches, ≤50MB, mismatch abort.
+3 Q05 W1 +24 commands validate+build --out repo/x86_64 --cache .cache (RECIPES:61); vendored adds offline cargo/go flags. Gate validate+sandbox+check+lockfile; smoke ≥95% official 100%.
+4 Q06 W2 +14 cmake fastfetch pattern / meson setup-compile-install DESTDIR. Gate network-off builds; deferrals recorded RECIPES.md reasons.
+5 Q07 W3 +16 + installed launch screenshot I02 D14 render; X11 labelled not Wayland-native count.
+6 Q09 W4 +8 mpv plays test, obs opens (HW capture); size decision before obs/ffmpeg.
+7 Q10 dedupe vs D-group native no foreign duplicate without reason.
+8 Q12 catalog JSON INDEXv2 signed repo index; Center offline D13/D14 fixtures.
+9 Q13/Q14 upstream watch hash PRs never auto-merge + orphan flag bulb recipe search; after W1-W2.
+10 Q15 preinstall list release notes per-app MB ≤150MB ISO recorded I05.
+11 Q16 fresh e2e Spotlight W3 app→install repo server→launch sibling uefi-install.py.
+End gates: tomllib INDEX count ≥100; every new recipe check phase; smoke official100/community≥95%; 0 without BLAKE3 pins; vendor pool MB recorded.
+
+Agent: r23
+Status: PASS
+Evidence: INDEX parse 43 (9/34) 43/43 matched; classes 23 make/1 cmake/19 prebuilt/0 cargo-go; check 36/43; reads INDEX, recipes/README, RECIPES.md, recipe.rs, model.rs, TASKS Q05-Q16/D14/I05; web opened eza GH, foot Codeberg, mpv.io, git GH releases empty; builds/tests skipped read-only 22GiB, none claimed buildable.
+Report: No category/homepage/icon/screenshot fields (recipe.rs:41-58, model.rs:21-38,91-106) — Q11 metadata gate first. 19/43 prebuilt repackages not source builds; Q08 decide source-vendored official vs prebuilt community-only before W1 vendored. Waves +24/+14/+16/+8=105 named candidates plain/vendored/impossible; big suites+browsers impossible-offline — D16 browser gap needs image-package/waiver. Vendoring reuses [[source]]+BLAKE3+repo https (local barred remote :700-708); caps 50/20MB, preinstall ≤150MB lockfile-measured. Risks dep-tree (thunar/loupe/obs) slip — 105 carries 5 buffer; git W2 first (lazygit dep dangling).
+
+Reply: report first (facts, commands, counts), then exactly:
+Agent: f1
+Status: PASS | incomplete
+Evidence: <commands and pass/fail/skip counts, or sources>
+Report: <findings, files, risks>
+
