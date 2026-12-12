@@ -292,10 +292,10 @@ fn main() -> glib::ExitCode {
         let advanced_page = adw::PreferencesPage::new();
         let advanced_group = adw::PreferencesGroup::new();
         advanced_group.set_title("Boot loader");
-        advanced_group.set_description(Some("Default: systemd-boot. Choose rEFInd only if you need its graphical boot menu."));
+        advanced_group.set_description(Some("systemd-boot is the verified recommended default. Warning: rEFInd is EXPERIMENTAL and may not boot the installed system (root= does not reliably reach the kernel, a known issue)."));
         let bootloader_row = adw::ComboRow::new();
         bootloader_row.set_title("Boot loader");
-        bootloader_row.set_model(Some(&gtk::StringList::new(&["systemd-boot", "rEFInd"]))
+        bootloader_row.set_model(Some(&gtk::StringList::new(&["systemd-boot", "rEFInd (EXPERIMENTAL)"]))
         );
         advanced_group.add(&bootloader_row);
         advanced_page.add(&advanced_group);
