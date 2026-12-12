@@ -271,7 +271,10 @@ fn validate_recipe_entry(entry: &RecipeEntry) -> Result<()> {
     Ok(())
 }
 
-pub fn load_index(repo: &Repo) -> Result<RepoIndex> {
+pub fn load_index(repo: &Repo, insecure: bool) -> Result<RepoIndex> {
+    if !insecure && repo.pubkey.is_none() {
+        anyhow::bail!("repo {} has no trusted key (use --insecure)", repo.name);
+    }
     let bytes = read_url_limited(&repo.url, "index.json", 16 * 1024 * 1024)?;
     verify_signature(repo, "index.json", &bytes)?;
     let mut idx: RepoIndex = serde_json::from_slice(&bytes).context("parse index.json")?;
@@ -302,7 +305,7 @@ pub fn load_recipe_catalog(repo: &Repo, insecure: bool) -> Result<RecipeCatalog>
     Ok(catalog)
 }
 
-pub fn all(root: &Path) -> Result<(Vec<Repo>, Vec<RepoEntry>)> {
+pub fn all(root: &Path, insecure: bool) -> Result<(Vec<Repo>, Vec<RepoEntry>)> {
     let repos: Vec<Repo> = repos(root)?
         .into_iter()
         .filter(|r| r.enabled && r.kind == RepoKind::Package)
@@ -310,7 +313,7 @@ pub fn all(root: &Path) -> Result<(Vec<Repo>, Vec<RepoEntry>)> {
     target_arch(&repos)?;
     let mut entries = Vec::new();
     for r in &repos {
-        let mut idx = load_index(r)?;
+        let mut idx = load_index(r, insecure)?;
         for entry in &mut idx.packages {
             entry.repo = r.name.clone();
             entry.trust = Some(r.trust);
@@ -583,7 +586,7 @@ mod tests {
         let mut disabled = config("disabled", RepoTrust::Community);
         disabled.enabled = false;
         save_configs(tmp.path(), &[disabled]).unwrap();
-        let (repos, entries) = all(tmp.path()).unwrap();
+        let (repos, entries) = all(tmp.path(), false).unwrap();
         assert!(repos.is_empty());
         assert!(entries.is_empty());
     }
@@ -600,10 +603,43 @@ mod tests {
         c.key = Some(public.clone());
         c.key_fingerprint = Some(key_fingerprint(&parse_key(&public).unwrap()));
         save_configs(tmp.path(), &[c]).unwrap();
-        assert!(all(tmp.path()).is_ok());
+        // Signed index with a configured key is accepted.
+        assert!(all(tmp.path(), false).is_ok());
         fs::write(dir.join("index.json"), b"{\"version\":2,\"packages\":[]}").unwrap();
-        let err = all(tmp.path()).unwrap_err();
-        assert!(err.to_string().contains("signature mismatch"));
+        let err = all(tmp.path(), false).unwrap_err();
+        assert!(err.to_string().contains("signature mismatch"), "{err}");
+        // --insecure does not bypass a bad signature when a key is configured.
+        let err = all(tmp.path(), true).unwrap_err();
+        assert!(err.to_string().contains("signature mismatch"), "{err}");
+    }
+
+    #[test]
+    fn keyless_index_refused_by_default_allowed_under_insecure() {
+        let tmp = tempfile::tempdir().unwrap();
+        let dir = tmp.path().join("repo");
+        fs::create_dir_all(&dir).unwrap();
+        fs::write(dir.join("index.json"), b"{\"version\":2,\"packages\":[]}").unwrap();
+        let mut c = config("core", RepoTrust::Official);
+        c.url = format!("file://{}", dir.display());
+        assert!(c.key.is_none());
+        save_configs(tmp.path(), &[c]).unwrap();
+        let err = all(tmp.path(), false).unwrap_err();
+        assert!(err.to_string().contains("no trusted key"), "{err}");
+        let (repos, entries) = all(tmp.path(), true).unwrap();
+        assert_eq!(repos.len(), 1);
+        assert!(entries.is_empty());
+    }
+
+    #[test]
+    fn key_fingerprint_mismatch_is_refused() {
+        let tmp = tempfile::tempdir().unwrap();
+        let key_path = tmp.path().join("key");
+        let public = keygen(&key_path).unwrap();
+        let mut c = config("core", RepoTrust::Official);
+        c.key = Some(public);
+        c.key_fingerprint = Some("00".repeat(32));
+        let err = save_configs(tmp.path(), &[c]).unwrap_err();
+        assert!(err.to_string().contains("fingerprint mismatch"), "{err}");
     }
 
     #[test]
@@ -644,7 +680,7 @@ mod tests {
         c.key = Some(public);
         save_configs(tmp.path(), &[c]).unwrap();
 
-        let (_, entries) = all(tmp.path()).unwrap();
+        let (_, entries) = all(tmp.path(), false).unwrap();
         assert_eq!(entries.len(), 1);
         assert_eq!(entries[0].meta.arch, "x86_64");
     }
@@ -686,7 +722,7 @@ mod tests {
         c.url = format!("file://{}", dir.display());
         c.key = Some(public);
         save_configs(tmp.path(), &[c]).unwrap();
-        let (_, entries) = all(tmp.path()).unwrap();
+        let (_, entries) = all(tmp.path(), false).unwrap();
         assert_eq!(entries[0].repo, "bur");
         assert_eq!(entries[0].trust, Some(RepoTrust::Community));
     }

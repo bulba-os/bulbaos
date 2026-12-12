@@ -29,7 +29,7 @@ fn rows(hits: &[Hit]) -> Vec<Row> {
 }
 
 pub fn run(root: &Path, insecure: bool) -> Result<()> {
-    let (repos, entries) = repo::all(root)?;
+    let (repos, entries) = repo::all(root, insecure)?;
     let mut state = crate::db::load(root)?;
     let mut query = String::new();
     let mut status = String::from("type to search · i install · r remove · q quit");
@@ -183,7 +183,7 @@ pub fn pick(
 ) -> Result<Option<RepoEntry>> {
     let mut state = crate::db::load(root)?;
     let mut selected = 0usize;
-    let (repos, _) = repo::all(root)?;
+    let (repos, _) = repo::all(root, insecure)?;
     let mut terminal = ratatui::init();
     let mut chosen = None;
     let result = (|| -> Result<()> {

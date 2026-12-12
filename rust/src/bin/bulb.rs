@@ -353,7 +353,7 @@ fn install_command(
             repository.push(req.clone());
         }
     }
-    let (repos, entries) = repo::all(root)?;
+    let (repos, entries) = repo::all(root, insecure)?;
     let mut inst = Installer::new_with_policy(root, &entries, &repos, insecure, policy)?;
     let mut installed = 0usize;
     let mixed = !local.is_empty() && !repository.is_empty();
@@ -468,7 +468,7 @@ fn main() -> Result<()> {
             install_command(&root, rest, insecure, dry_run, policy.clone())?
         }
         "upgrade" | "-Su" => {
-            let (repos, entries) = repo::all(&root)?;
+            let (repos, entries) = repo::all(&root, insecure)?;
             let mut installer = Installer::new_with_policy(
                 &root,
                 &entries,
@@ -490,7 +490,7 @@ fn main() -> Result<()> {
             }
         }
         _ => {
-            let (repos, entries) = repo::all(&root)?;
+            let (repos, entries) = repo::all(&root, insecure)?;
             let state = db::load(&root)?;
             match cmd {
                 "remove" | "rm" | "-R" => {
