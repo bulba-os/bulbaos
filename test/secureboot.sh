@@ -69,6 +69,8 @@ printf '1.0-test\n' > "$TMP/build/linux-custom/include/config/kernel.release"
 export BULBA_KEYS="$KEYS" SIGN_FILE="$SIGN_FILE" BULBA_KERNEL_DIR="$KERNEL_DIR"
 
 cp "$STUB" "$TMP/fixture.efi"
+cp "$TMP/fixture.efi" "$TMP/bulba-boot.efi"
+export BULBA_BOOT_EFI="$TMP/bulba-boot.efi"
 for file in \
 	"$TARGET/boot/bzImage" \
 	"$TARGET/usr/lib/systemd/boot/efi/systemd-bootx64.efi" \
@@ -98,6 +100,7 @@ UKIFY="$(command -v ukify)" STUB="$TMP/fixture.efi" \
 	"$ROOT/scripts/build-uki.sh" --check "$TARGET" "$IMAGES"
 "$ROOT/scripts/sign-secureboot.sh" "$TARGET" "$IMAGES"
 "$ROOT/scripts/sign-secureboot.sh" "$TARGET" "$IMAGES"
+verify_efi "$TMP/bulba-boot.efi"
 [ "$sudoers_before" = "$(sha256sum "$TARGET/etc/sudoers")" ] || fail "signing changed /etc/sudoers"
 [ "$oobe_before" = "$(sha256sum "$TARGET/etc/sudoers.d/50-bulba-oobe")" ] || fail "signing changed the OOBE sudoers drop-in"
 

@@ -17,6 +17,17 @@ if [ ! -f "$BULBA_BOOT" ]; then
 	(cd "$ROOT/boot/bulba-boot" && cargo build --release --target x86_64-unknown-uefi --features bin)
 fi
 
+# Fail closed: keys/db.key present means signing was requested (there is no
+# release flag/env in this script; mkiso.sh always signs via --check-release).
+# Unsigned dev builds are allowed only when db.key is absent.
+SIGN_EFI=0
+if [ -f "$ROOT/keys/db.key" ]; then
+	SIGN_EFI=1
+	for tool in sbsign sbverify; do
+		command -v "$tool" >/dev/null 2>&1 || { echo "mkiso-uefi: $tool missing but keys/db.key present; refusing unsigned ISO" >&2; exit 1; }
+	done
+fi
+
 CMDLINE="root=LABEL=BULBAOS ro quiet loglevel=0 splash plymouth.ignore-serial-consoles systemd.show_status=0 vt.global_cursor_default=0 fbcon=logo-pos:center fbcon=nodefer zswap.enabled=0 split_lock_detect=off nowatchdog amd_pstate=active console=tty0 console=ttyS0,115200"
 
 echo "building live UKI"
@@ -27,11 +38,14 @@ ukify build \
 	--cmdline "$CMDLINE" \
 	--output "$UKI" >/dev/null
 
-if [ -f "$ROOT/keys/db.key" ] && command -v sbsign >/dev/null 2>&1; then
-	sbsign --key "$ROOT/keys/db.key" --cert "$ROOT/keys/db.crt" --output "$UKI.signed" "$UKI"
-	mv "$UKI.signed" "$UKI"
-	sbverify --cert "$ROOT/keys/db.crt" "$UKI" >/dev/null
-	echo "signed live UKI"
+if [ "$SIGN_EFI" -eq 1 ]; then
+	"$ROOT/scripts/sign-secureboot.sh" --sign-efi "$UKI" || { echo "mkiso-uefi: signing live UKI failed; refusing unsigned ISO" >&2; exit 1; }
+	"$ROOT/scripts/sign-secureboot.sh" --sign-efi "$BULBA_BOOT" || { echo "mkiso-uefi: signing bulba-boot failed; refusing unsigned ISO" >&2; exit 1; }
+	"$ROOT/scripts/sign-secureboot.sh" --verify-efi "$UKI" >/dev/null || { echo "mkiso-uefi: live UKI verification failed; refusing unsigned ISO" >&2; exit 1; }
+	"$ROOT/scripts/sign-secureboot.sh" --verify-efi "$BULBA_BOOT" >/dev/null || { echo "mkiso-uefi: bulba-boot verification failed; refusing unsigned ISO" >&2; exit 1; }
+	echo "signed live UKI and bulba-boot"
+else
+	echo "mkiso-uefi: keys/db.key absent; building unsigned dev ISO" >&2
 fi
 
 echo "creating ESP"

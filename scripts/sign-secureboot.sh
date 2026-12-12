@@ -6,6 +6,7 @@ export LC_ALL
 
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
 KEYS=${BULBA_KEYS:-$ROOT/keys}
+BULBA_BOOT_EFI=${BULBA_BOOT_EFI:-$ROOT/boot/bulba-boot/target/x86_64-unknown-uefi/release/bulba-boot.efi}
 TMP=
 SIGNED=
 WORK=
@@ -412,7 +413,8 @@ case ${1:-} in
 			sign_efi "$efi_file"
 		done
 		for efi_file in "$TARGET/boot/vmlinuz-linux" "$TARGET/boot/Image" \
-			"$TARGET"/usr/lib/refind/drivers_x64/*.efi; do
+			"$TARGET"/usr/lib/refind/drivers_x64/*.efi \
+			"$BULBA_BOOT_EFI"; do
 			[ ! -e "$efi_file" ] || sign_efi "$efi_file"
 		done
 
