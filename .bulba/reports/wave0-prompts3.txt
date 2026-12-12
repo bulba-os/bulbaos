@@ -1,0 +1,88 @@
+===== stage 0 'research' - agent r13 (13 of 16) =====
+Dispatch as: general (fresh context)
+Task total-ideal-wave0 - stage 0 'research' (parallel) - agent r13 (13 of 16)
+
+ANGLE: shared i18n framework every language fonts packs
+You own only this angle. Other agents cover different angles; do not duplicate them.
+
+RULES
+- Read-only for the repository: do not edit source, tests, or config.
+- Answer the angle with evidence: files, commands, measured numbers.
+- Return the full report in your reply; the manager records it.
+- If you cannot answer with evidence, return incomplete.
+
+PREVIOUS STAGE REPORTS (inputs; do not re-derive them)
+none (first stage)
+
+Reply: report first (facts, commands, counts), then exactly:
+Agent: r13
+Status: PASS | incomplete
+Evidence: <commands and pass/fail/skip counts, or sources>
+Report: <findings, files, risks>
+
+===== stage 0 'research' - agent r14 (14 of 16) =====
+Dispatch as: general (fresh context)
+Task total-ideal-wave0 - stage 0 'research' (parallel) - agent r14 (14 of 16)
+
+ANGLE: OOBE illustration pictures motion pages visuals
+You own only this angle. Other agents cover different angles; do not duplicate them.
+
+RULES
+- Read-only for the repository: do not edit source, tests, or config.
+- Answer the angle with evidence: files, commands, measured numbers.
+- Return the full report in your reply; the manager records it.
+- If you cannot answer with evidence, return incomplete.
+
+PREVIOUS STAGE REPORTS (inputs; do not re-derive them)
+none (first stage)
+
+Reply: report first (facts, commands, counts), then exactly:
+Agent: r14
+Status: PASS | incomplete
+Evidence: <commands and pass/fail/skip counts, or sources>
+Report: <findings, files, risks>
+
+===== stage 0 'research' - agent r15 (15 of 16) =====
+Dispatch as: general (fresh context)
+Task total-ideal-wave0 - stage 0 'research' (parallel) - agent r15 (15 of 16)
+
+ANGLE: timezone region keyboard pickers search preview UX
+You own only this angle. Other agents cover different angles; do not duplicate them.
+
+RULES
+- Read-only for the repository: do not edit source, tests, or config.
+- Answer the angle with evidence: files, commands, measured numbers.
+- Return the full report in your reply; the manager records it.
+- If you cannot answer with evidence, return incomplete.
+
+PREVIOUS STAGE REPORTS (inputs; do not re-derive them)
+none (first stage)
+
+Reply: report first (facts, commands, counts), then exactly:
+Agent: r15
+Status: PASS | incomplete
+Evidence: <commands and pass/fail/skip counts, or sources>
+Report: <findings, files, risks>
+
+===== stage 0 'research' - agent r16 (16 of 16) =====
+Dispatch as: general (fresh context)
+Task total-ideal-wave0 - stage 0 'research' (parallel) - agent r16 (16 of 16)
+
+ANGLE: RTL mirroring plurals bidi pseudo localization length
+You own only this angle. Other agents cover different angles; do not duplicate them.
+
+RULES
+- Read-only for the repository: do not edit source, tests, or config.
+- Answer the angle with evidence: files, commands, measured numbers.
+- Return the full report in your reply; the manager records it.
+- If you cannot answer with evidence, return incomplete.
+
+PREVIOUS STAGE REPORTS (inputs; do not re-derive them)
+none (first stage)
+
+Reply: report first (facts, commands, counts), then exactly:
+Agent: r16
+Status: PASS | incomplete
+Evidence: <commands and pass/fail/skip counts, or sources>
+Report: <findings, files, risks>
+

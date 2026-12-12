@@ -52,6 +52,22 @@
         {
           "id": "r12",
           "angle": "keyboard navigation focus accessibility localization coverage"
+        },
+        {
+          "id": "r13",
+          "angle": "shared i18n framework every language fonts packs"
+        },
+        {
+          "id": "r14",
+          "angle": "OOBE illustration pictures motion pages visuals"
+        },
+        {
+          "id": "r15",
+          "angle": "timezone region keyboard pickers search preview UX"
+        },
+        {
+          "id": "r16",
+          "angle": "RTL mirroring plurals bidi pseudo localization length"
         }
       ]
     },

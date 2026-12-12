@@ -1,4 +1,4 @@
-# BulbaOS — task list to ideal (150 tasks)
+# BulbaOS — task list to ideal (195 tasks)
 
 Manager-owned backlog. Every task runs as its own pipeline (research if needed →
 1 implementer → 2 verifiers with different angles) and is ticked only when
@@ -184,3 +184,67 @@ E01–E07 (durability+trust) → E14/E15 (A/B) → I01–I05 + C01 (zero-input i
 deterministic session) → D12/D13 + C05–C10 (store/shell fixes) → C03 (layer-shell) →
 D01–D11 (settings completeness) → I13 hello → F01–F16 kernel/hw → G gaming →
 H CI/site → I/J release polish. Order reshuffles only via pipeline evidence.
+
+## K. Internationalisation — every language, framework first (K01–K25)
+Standing rule: the framework must support *any* language; shipped locales grow
+in waves and every missing string falls back to English — never to a key name
+or a crash. "All languages" is a gate on the framework + coverage tests, not a
+claim of 7000 hand translations on day one.
+
+- [ ] K01 Shared i18n crate for all `de/*` apps: one Language type, system-locale detection, per-key fallback to en. Files: new `de/bulba-i18n/`, consumed by installer/oobe/shell/settings/center/hello. Gate: crate tests green; OOBE migrates without behaviour change.
+- [ ] K02 Extract every hardcoded string: installer GUI (today 0 i18n, `de/bulba-installer/src/main.rs`). Gate: grep for hardcoded user-visible literals = 0 outside the strings table (test-enforced list).
+- [ ] K03 Extract shell strings (top bar, control center, calendar, Spotlight, overview, dock).
+- [ ] K04 Extract settings + Bulba Center strings.
+- [ ] K05 Extract `bulba-hello` strings + apply-helper error messages + session messages (`bulba-session` exit reasons must be localizable).
+- [ ] K06 Translation format chosen once (keyed files per locale, plural-capable), coverage test: every key exists in every *shipped* locale or the build fails in CI. Gate: coverage test in `make test`.
+- [ ] K07 Wave 1 locales (13 total): pt, it, pl, uk, nl, tr, sv, cs added to en/ru/de/fr/es. Gate: all apps render per locale in screenshot harness (I08 extended).
+- [ ] K08 Wave 2 locales (23 total): ja, ko, zh-Hans, zh-Hant, ar (RTL), hi, id, vi, th, fa (RTL).
+- [ ] K09 Wave 3 locales (33 total): hu, ro, el, he (RTL), da, fi, nb, hr, sk, sl.
+- [ ] K10 RTL layout audit: GTK mirroring verified with ar/fa/he screenshots for installer, OOBE, shell, settings, store. Gate: no clipped/mirrored-wrong controls in RTL set.
+- [ ] K11 Fonts for the world: Noto Sans family coverage (CJK, Arabic, Devanagari, Ethiopic…) with subsetting measured in MB. Files: defconfig font packages, fontconfig. Gate: every wave locale renders missing-glyph-free (screenshot probe), added MB recorded in I05 budget.
+- [ ] K12 Language-pack pruning: installed system keeps only fonts/locales for chosen language (+en fallback). Files: `bulba-hw-prune` sibling logic in installer. Gate: measured MB saved vs full set.
+- [ ] K13 Plural forms correct per locale (CLDR plural categories, e.g. ru 3 forms, ar 6). Gate: unit tests per shipped locale for count strings (updates/packages found).
+- [ ] K14 Locale formats everywhere: dates, times, numbers, percentages via GLib locale APIs — zero hardcoded formats. Gate: grep audit + ru/de/ar screenshots.
+- [ ] K15 Timezone picker: full zoneinfo list, searchable, grouped by region, popular-city shortcuts, live clock preview per zone. Files: OOBE welcome + settings region page. Gate: any zone selectable keyboard-only in ≤3 actions after typing 3 chars.
+- [ ] K16 Region formats page: date format, first day of week, number grouping derived from locale, editable. Files: settings + OOBE language page.
+- [ ] K17 Keyboard layouts: full xkb list searchable (today 7), visual keymap preview per layout. Files: OOBE keyboard page, settings, comp xkb loader. Gate: select any of the installed xkb layouts, preview renders.
+- [ ] K18 Input methods for CJK/IME: IBus or Fcitx5 decision measured (image size, latency), package task if adopted. Gate: IME window works in live+installed for ja/ko/zh (HW for real hardware keyboards).
+- [ ] K19 Language first: installer Welcome becomes language selector (system locale autodetect), choice flows into live session, installer text, and OOBE default — one decision, never re-asked cold. Gate: choose ru in installer → OOBE opens in ru preselected.
+- [ ] K20 Live session fully localized from the installer choice (shell/settings/center strings switch without restart where feasible).
+- [ ] K21 Pseudo-localization test mode: +30% length (de-style) and RTL-mirrored builds; no truncation, no clipped buttons in any screen. Gate: pseudo-locale screenshot set passes r8 checklist probes.
+- [ ] K22 Bidirectional text correctness: mixed-direction strings (SSIDs, paths, usernames) render in correct order. Gate: fixture strings in ar/he screenshots.
+- [ ] K23 Translation contribution flow: locale files in repo, coverage CI (K06), translator docs. Gate: a new locale = add one file + fonts check, no code change.
+- [ ] K24 Installer/OOBE timezone+language persistence: chosen values survive into installed `locale.conf`/`localtime` (apply path already; prove for picker values). Gate: e2e asserts files for a non-default combo.
+- [ ] K25 Release locale matrix: screenshots en/ru/ar/ja for installer, OOBE, desktop, settings, store attached to release QA. Gate: matrix in `.bulba/verify.md` per release.
+
+## L. OOBE and first-run visuals — better than Apple, flawless to the pixel (L01–L20)
+Bar (user, 2026-12-13): convenience beyond macOS first-run, zero visual defects
+from the r8 checklist, every picture real repo assets in one illustration style.
+
+- [ ] L01 Illustration system: one flat Adwaita-adjacent SVG set (potato brand, orange/black/white + wallpaper accent) under `de/bulba-oobe/assets/` + shared `de/assets/`. Gate: asset list + style doc; no stock/mismatched art anywhere.
+- [ ] L02 Welcome hero: full-bleed artwork panel (Bulba landscape + potato), language selector overlaid accessibly. Gate: screenshot 1280x800 + 720p, contrast ≥4.5:1 for text over art.
+- [ ] L03 Keyboard page picture: layout illustration + live keymap preview graphic (ties K17). Gate: preview matches selected layout in screenshot.
+- [ ] L04 Network page pictures: signal-strength icons per SSID (real nmcli SIGNAL), lock icon for secured networks, states off/searching/connected/error with matching art. Gate: fixture SSIDs render correct icons (r8 harness).
+- [ ] L05 Account page: avatar picker (initials-generated avatars + picture choice), password visibility toggle, caps-lock warning, strength bar. Gate: screenshot set incl. mismatch/error states above the action row (kills r8 error-placement defect).
+- [ ] L06 Finish page celebration art + summary card (user, language, timezone, keyboard chosen). Gate: summary values equal applied system values (e2e spot-check).
+- [ ] L07 `bulba-hello` illustrations: files-migration, apps, tips pages reuse L01 system. Gate: hello screenshots pass r8 checklist.
+- [ ] L08 Installer pictures: welcome hero (same art family), per-type disk icons (NVMe/SSD/HDD/USB from `lsblk` tran), warning illustration on Erase confirm. Gate: screenshot set.
+- [ ] L09 Motion system: shared 160–200ms fade/slide tokens across installer/OOBE/shell (one motion language). Gate: code audit — no ad-hoc durations outside the token set.
+- [ ] L10 Steps indicator: numbered progress (1·Region 2·Keyboard 3·Network 4·Account 5·Done) with accessible labels, current step visible. Gate: screen-reader label present; screenshot.
+- [ ] L11 Responsive layout: two-column (art right, controls left) ≥1024px, stacked below; no clipped rows at 720p or 4K scaling. Gate: screenshots at 800x600, 1280x800, 1920x1080.
+- [ ] L12 Consolidated Region page: language + timezone + keyboard on one first page (K15/K17 pickers inline), cutting a page from the flow. Gate: OOBE clicks drop; recorded walkthrough after ≤ before.
+- [ ] L13 Timezone visual picker: search-as-you-type list, region groups, popular cities row, analog/digital clock preview per zone. Gate: K15 gate + screenshot.
+- [ ] L14 Keyboard visual picker: layout chips grid, typing test field, live preview. Gate: K17 gate + screenshot.
+- [ ] L15 Screenshot gate wired in CI (hosted, Xvfb): every OOBE/installer page renders non-blank, distinct hashes, goldens compared. Files: `scripts/screenshot-gui.sh` (I14) + workflow. Gate: CI job green/red correctly on a planted blank page.
+- [ ] L16 Asset budget: total illustration/icon payload in image measured (target <15MB), SVG-first, compressed. Gate: du recorded in I05.
+- [ ] L17 Dark/light fidelity: OOBE follows system theme; art variants for both, verified screenshots both modes. Gate: light+dark sets pass probes.
+- [ ] L18 Focus and keyboard order perfection: initial focus correct per page, visible focus ring (r8 found 0 `:focus` rules), Enter advances, Esc backs where safe. Gate: keyboard-only walkthrough recording (I07).
+- [ ] L19 Error/empty-state polish: no-network, no-disk, scan-failure states get art + plain-language fix-it text (never raw command dumps). Gate: fixture screenshots per state.
+- [ ] L20 First desktop reveal: OOBE finish transitions to the real desktop (wallpaper from preferred default, hello launches once), screenshot-verified. Gate: installed-boot screenshot sequence in verify.md.
+
+## Order of execution (updated)
+Wave 0 research (r1–r16) → verify pair → B01/B02 (UKI-first unblocks rEFInd) →
+E01–E07 (durability+trust) → E14/E15 (A/B) → I01–I05 + C01 (zero-input install,
+deterministic session) → D12/D13 + C05–C10 (store/shell fixes) → C03 (layer-shell)
+→ D01–D11 (settings completeness) → I13 + L01–L20 (hello + OOBE visuals) →
+K01–K25 (i18n framework + waves) → F kernel/hw → G gaming → H CI/site → I/J release polish.
