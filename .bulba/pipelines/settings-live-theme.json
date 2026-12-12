@@ -1,12 +1,39 @@
 {
   "task": "settings-live-theme",
   "stages": [
-    {"name": "implement", "parallel": false, "agents": [
-      {"id": "i1", "angle": "settings style row live StyleManager application"}
-    ]},
-    {"name": "verify", "parallel": true, "agents": [
-      {"id": "v1", "angle": "claims against code tests tampering"},
-      {"id": "v2", "angle": "behaviour under light mode restart persistence"}
-    ]}
+    {
+      "name": "implement",
+      "parallel": false,
+      "agents": [
+        {
+          "id": "i1",
+          "angle": "settings style row live StyleManager application"
+        }
+      ]
+    },
+    {
+      "name": "fix",
+      "parallel": false,
+      "agents": [
+        {
+          "id": "f1",
+          "angle": "force light dark scheme mapping write failure"
+        }
+      ]
+    },
+    {
+      "name": "verify",
+      "parallel": true,
+      "agents": [
+        {
+          "id": "v1",
+          "angle": "claims against code tests tampering"
+        },
+        {
+          "id": "v2",
+          "angle": "behaviour under light mode restart persistence"
+        }
+      ]
+    }
   ]
 }

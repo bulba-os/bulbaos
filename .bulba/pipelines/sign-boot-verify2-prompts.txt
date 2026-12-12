@@ -1,0 +1,62 @@
+===== stage 2 'verify' - agent v1 (1 of 2) =====
+Dispatch as: bulba-reviewer (fresh context, read-only)
+Task sign-boot-failclosed - stage 2 'verify' (parallel) - agent v1 (1 of 2)
+
+ANGLE: claims against code tests tampering
+You own only this angle. Other agents cover different angles; do not duplicate them.
+
+RULES
+- Read-only: never edit, fix, or commit.
+- Run every command yourself. No claim counts without fresh output in your reply.
+- Do not weaken, skip, delete, or xfail a test or fixture.
+- A missing acceptance check is ISSUES. If evidence is unavailable, return incomplete.
+- incomplete does not count as a pass; the stage stays open.
+
+PREVIOUS STAGE REPORTS (claims to verify, not truth)
+### f1 - test fixture artifact path env redirect restore
+# sign-boot fix f1 — implementer report
+
+Fixed verifier ISSUE at shared path: scripts/sign-secureboot.sh:9 adds BULBA_BOOT_EFI=${BULBA_BOOT_EFI:-$ROOT/boot/bulba-boot/target/x86_64-unknown-uefi/release/bulba-boot.efi} (same pattern BULBA_KEYS line8); line416 loop now uses "$BULBA_BOOT_EFI". test/secureboot.sh:72-73 copies fixture stub to $TMP/bulba-boot.efi exports BULBA_BOOT_EFI at it, both default-mode sign runs hit temp copy only; line103 verify_efi "$TMP/bulba-boot.efi" (count=1 + cert throwaway keys). Log signed and verified /tmp/.../bulba-boot.efi twice genuine. Caveat: real artifact arrived unsigned (fresh rebuild 01:46 sha f726ef07…, no signature, contrary v1 restored state); signed once repo keys via production --sign-efi baseline (gitignored target/ not in diff), test preserved it.
+
+Agent: f1
+Status: PASS
+Evidence: bash -n both OK (sh -n OK); sh test/secureboot.sh exit0 "secureboot tests passed" 0 fail/0 skip fixture signed x2 log; sha256 real before 63685d9f…e2397 = after 63685d9f…e2397 SHA_UNCHANGED_OK; after sbverify --cert keys/db.crt Signature verification OK exit0, --list count=1 issuer/subject /CN=BulbaOS db; unset-env trace BULBA_BOOT_EFI=<default path> unchanged; git diff --stat sign-secureboot.sh test/secureboot.sh 2 files +6/-1 (includes i1 prior entry vs HEAD; fix delta +1 var, literal→var, test +3). Disk 21G start 58G end (guard held).
+Report: scripts/sign-secureboot.sh, test/secureboot.sh only (+one-time repo-key signing gitignored artifact restore baseline). Pre-existing dirty tree incl i1 mkiso-uefi untouched. Risks: downstream verifier record sha before own test run; cargo rebuild bulba-boot again unsigned until --sign-efi/mkiso-uefi runs. Not done partition: mkiso-uefi still hardcodes BULBA_BOOT path but passes explicitly --sign-efi unaffected.
+
+Reply: findings first (path:line, what breaks, why), then exactly:
+Agent: v1
+Status: PASS | ISSUES | incomplete
+Evidence: <commands and pass/fail/skip counts>
+Issues: <numbered list, or none>
+
+===== stage 2 'verify' - agent v2 (2 of 2) =====
+Dispatch as: bulba-verifier (fresh context, read-only)
+Task sign-boot-failclosed - stage 2 'verify' (parallel) - agent v2 (2 of 2)
+
+ANGLE: behaviour under missing keys unsigned fallback release mode
+You own only this angle. Other agents cover different angles; do not duplicate them.
+
+RULES
+- Read-only: never edit, fix, or commit.
+- Run every command yourself. No claim counts without fresh output in your reply.
+- Do not weaken, skip, delete, or xfail a test or fixture.
+- A missing acceptance check is ISSUES. If evidence is unavailable, return incomplete.
+- incomplete does not count as a pass; the stage stays open.
+
+PREVIOUS STAGE REPORTS (claims to verify, not truth)
+### f1 - test fixture artifact path env redirect restore
+# sign-boot fix f1 — implementer report
+
+Fixed verifier ISSUE at shared path: scripts/sign-secureboot.sh:9 adds BULBA_BOOT_EFI=${BULBA_BOOT_EFI:-$ROOT/boot/bulba-boot/target/x86_64-unknown-uefi/release/bulba-boot.efi} (same pattern BULBA_KEYS line8); line416 loop now uses "$BULBA_BOOT_EFI". test/secureboot.sh:72-73 copies fixture stub to $TMP/bulba-boot.efi exports BULBA_BOOT_EFI at it, both default-mode sign runs hit temp copy only; line103 verify_efi "$TMP/bulba-boot.efi" (count=1 + cert throwaway keys). Log signed and verified /tmp/.../bulba-boot.efi twice genuine. Caveat: real artifact arrived unsigned (fresh rebuild 01:46 sha f726ef07…, no signature, contrary v1 restored state); signed once repo keys via production --sign-efi baseline (gitignored target/ not in diff), test preserved it.
+
+Agent: f1
+Status: PASS
+Evidence: bash -n both OK (sh -n OK); sh test/secureboot.sh exit0 "secureboot tests passed" 0 fail/0 skip fixture signed x2 log; sha256 real before 63685d9f…e2397 = after 63685d9f…e2397 SHA_UNCHANGED_OK; after sbverify --cert keys/db.crt Signature verification OK exit0, --list count=1 issuer/subject /CN=BulbaOS db; unset-env trace BULBA_BOOT_EFI=<default path> unchanged; git diff --stat sign-secureboot.sh test/secureboot.sh 2 files +6/-1 (includes i1 prior entry vs HEAD; fix delta +1 var, literal→var, test +3). Disk 21G start 58G end (guard held).
+Report: scripts/sign-secureboot.sh, test/secureboot.sh only (+one-time repo-key signing gitignored artifact restore baseline). Pre-existing dirty tree incl i1 mkiso-uefi untouched. Risks: downstream verifier record sha before own test run; cargo rebuild bulba-boot again unsigned until --sign-efi/mkiso-uefi runs. Not done partition: mkiso-uefi still hardcodes BULBA_BOOT path but passes explicitly --sign-efi unaffected.
+
+Reply: findings first (path:line, what breaks, why), then exactly:
+Agent: v2
+Status: PASS | ISSUES | incomplete
+Evidence: <commands and pass/fail/skip counts>
+Issues: <numbered list, or none>
+

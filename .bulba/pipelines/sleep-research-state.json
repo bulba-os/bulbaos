@@ -1,16 +1,16 @@
 {
   "task": "sleep-deep-research",
-  "stage": 0,
+  "stage": 1,
   "agents": {
     "r26": {
-      "status": "pending",
-      "verdict": "",
-      "report": ""
+      "status": "done",
+      "verdict": "PASS",
+      "report": ".bulba/pipelines/sleep-research-r26.md"
     },
     "r27": {
-      "status": "pending",
-      "verdict": "",
-      "report": ""
+      "status": "done",
+      "verdict": "PASS",
+      "report": ".bulba/pipelines/sleep-research-r27.md"
     },
     "v1": {
       "status": "pending",

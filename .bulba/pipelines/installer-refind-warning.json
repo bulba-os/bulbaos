@@ -1,0 +1,12 @@
+{
+  "task": "installer-refind-warning",
+  "stages": [
+    {"name": "implement", "parallel": false, "agents": [
+      {"id": "i1", "angle": "installer advanced rEFInd experimental warning text"}
+    ]},
+    {"name": "verify", "parallel": true, "agents": [
+      {"id": "v1", "angle": "claims against code tests tampering"},
+      {"id": "v2", "angle": "behaviour under default choice accidental rEFInd selection"}
+    ]}
+  ]
+}

@@ -1,6 +1,6 @@
 {
   "task": "store-installed-mark",
-  "stage": 1,
+  "stage": 2,
   "agents": {
     "i1": {
       "status": "done",
@@ -8,14 +8,14 @@
       "report": ".bulba/pipelines/store-installed-mark-i1.md"
     },
     "v1": {
-      "status": "pending",
-      "verdict": "",
-      "report": ""
+      "status": "done",
+      "verdict": "PASS",
+      "report": ".bulba/pipelines/store-installed-mark-v1.md"
     },
     "v2": {
-      "status": "pending",
-      "verdict": "",
-      "report": ""
+      "status": "done",
+      "verdict": "PASS",
+      "report": ".bulba/pipelines/store-installed-mark-v2.md"
     }
   }
 }

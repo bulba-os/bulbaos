@@ -1,0 +1,34 @@
+# sleep-research r27 — resume path latency optimisation
+
+## Actual resume path
+Compositor udev.rs: libseat LibSeatSession::new :232 notifier :342; no own VT beyond Smithay change_vt (VT-switch key input_handler:1461). PauseSession :343 libinput suspend, per-GPU drm_output_manager.pause, leases clear/suspend. ActivateSession :355 libinput resume (err logged non-fatal), per backend activate(false).expect :373, lease resume, idle render(node,None) :381 (all CRTCs :1544). First presented observable only frame_finish presented(mm clock) :1443 vblank ts. Nothing logs Activate→presented delta.
+
+## Black-flash
+Comment :367 activate(true) disables connectors known-state at flicker cost; code chooses activate(false) leaves CRTC/plane, assumes survived, resets only failure. Smithay 0.7 docs.rs opened: true=reset_state if inactive, false caller handles conflicts. Failure downstream ContextLost(TestFailed) → reset_state().expect :1657 blanks until next commit. Risks: activate(false) ok but kernel discarded CRTC/FB S3 → first commit TestFailed → reset blanks → next render frame wait = main gap (M14). .expect activate :377, renderer unwrap :1602, panic Rendering loop lost :1669/:1469 ContextLost → recoverable error becomes crash (NVIDIA reachable). Multi-GPU panic one backend aborts before later idle renders.
+
+## Budget lid→presented <1s (M13) currently unmeasured
+Only ts: date +%s 1s in 99-bulba:10,17 + "resuming session" log. Proposed validate per model: EC/lid→kernel entry 0-300ms uncontrolled; kernel resume GPU/input/storage/codec/wifi 0-400ms; logind→Activate 0-50ms; system-sleep post hooks <20ms after slimming; libinput+activate(false) 0-30ms intact (+100-300 reset); first render+pageflip 16-50ms 1-3 frames@60. Total <1000ms at presented callback not entry. Ordering warning: 99-bulba post runs bulba-power auto sync (loops cpufreq/EPP/governor files, DRM power/control, forks iw per iface bulba-power:26) + battery log + awk drain before exit; no declared ordering vs libseat → unknown if first frame pays. Slim post to monotonic ts write, defer power/report or prove journal ordering HW. Hibernate F21 split image-load seconds vs Activate→presented (<1s userspace only).
+
+## Audio
+50-alsa.conf:27 suspend-timeout-seconds=0 WP never idle-suspends ALSA nodes, no teardown/reopen resume; consistent snd_hda_intel power_save=0. Conflict battery post bulba-power auto sets HDA power_save=1 runtime (bulba-power:20,55) codec toggled post-resume mid-stream pop risk. Resolve deliberately (keep HDA off battery + WP hold, or drop timeout=0). No PW/WP system-sleep hook, no fade/ramp overlay. Quantum128 small post clock discontinuity early underruns/clicks flood. BT A2DP renegotiate misses 2s own budget; analog/BT separate budgets.
+
+## Network
+NM conf plugins=keyfile only, no secret agent/gnome-keyring overlay/de grep0. Stored-secret system conns headless ok; user-secret stalls silently resume. No dispatcher.d overlay (NM dir 2 confs only): nothing reasserts preferred/DHCP/logs timing. bulba-power post iw wifi powersave on (:45) races fw load + NM wifi.powersave=2 (00-bulba:3) can delay assoc/DHCP; defer powersave seconds or drop iw NM owns. wait-online gated /etc/bulba/use-network-online off critical default good. Desired parallel: wifi fw kernel resume concurrent first frame; analog audio next; BT last. Unenforced/unmeasured.
+
+## Inhibitors
+Only consumer Caffeine shell CC main.rs:690 systemd-inhibit idle:sleep pidfile $XDG_RUNTIME_DIR/bulba-caffeine.pid; state only pidfile (:683) set only CC page build, Lazy-cached (:886) external changes never resync reopen. No --list consumer. Comp KeyboardShortcutsInhibitor state:394 unrelated protocol. F23 design: CC Performance build_cc_perf :795 (load/free only) "What's keeping awake" parse systemd-inhibit --list who/what/why/mode refresh on_show :879 plain-words mapping; caffeine row real list not pidfile (orphan visible/killable); spawn failure toggle on no pidfile surface.
+
+## Refined tasks
+F22a instrumentation udev:355 log monotonic entry/after-activate/after-first-render/at presented :1443 one "RESUME lid->presented=Xms"; expect :377 → log + activate(true) retry fallback; unwrap :1602 → reschedule. Test VT-switch QEMU Pause/Activate no panic + RESUME line.
+F22b black-flash A/B HW >=120fps capture 3s lid 10 cycles/model activate(false) vs reset-only; gate no pure-black >0.5s after first wake frame M14, lid→presented <1s median+p95.
+F22c NVIDIA A/B modprobe preserve-only vs +S0ix test model record context-lost panics/first-frame/VRAM errors no adopt without numbers.
+F22d audio loopback pw-loopback/gst sine across rtcwake -m mem null-sink record python first-nonsilent/discontinuities/click peak analog+BT separate A/B suspend-timeout=0 vs default + HDA conflict. Files 50-alsa, 99-bulba split, measure-sleep.sh F24.
+F22e NM timing nmcli STATE/CONNECTION timestamps + gateway ping + DHCP 10 resumes autoconnect priority; only if lag dispatcher.d overlay log timing ± nmcli up autoconnect defer powersave. Gate usable <2s after presented p95.
+F13/F21 split hibernate 10/10 resume seconds = image-load + Activate→presented never merged M13. Fix bulba-sleep-test:16 denominator double-count planned sleep understating drain%/h.
+F23 inhibitor list main.rs:690,795 test background systemd-inhibit sleep TestApp render → CC names; caffeine BulbaOS/Caffeine; empty "Nothing keeping awake". QEMU-valid.
+M13/M14 harness M08 250ms too coarse <1s/0.5s gates: resume capture external HW + comp RESUME anchors. QEMU limits plain: no S3/S0ix EC lid NVIDIA wifi fw HDA resume virtio differs rtcwake guest unsupported. QEMU valid: VT Pause/Activate smoke, hook shell logic, NM dispatcher logic, inhibitor UI, PW null-sink VT pause (not suspend test). All lid/frame/click/NM numbers HW-only per model.
+
+Agent: r27
+Status: PASS
+Evidence: read-only 0 builds/edits. Greps resume/suspend/VT/session de/bulba-comp=8 (udev7 input1); systemd-inhibit repo shell:690 only + TASKS:416; NM dispatcher.d overlay none; suspend-timeout overlay/etc 1 hit (50-alsa:27); F21/F22/F23+M13/M14 TASKS:271,272,414,415,416. Opened Smithay 0.7 docs.rs DrmOutputManager::activate + LibSeatSession, backend/drm CRTC docs. HW cycles 0 (budgets allocations not measurements). Dirty tree 10 files untouched.
+Report: Resume libseat Pause/Activate udev:343-383 optimistic activate(false)+idle render; black-flash reset udev:1657 + panics :377,1602,1669. Budget unmeasured (1s date in 99-bulba); stage budget §2 post-hook slimming first opt. Audio WP timeout0+HDA0 avoid reopen clicks conflict bulba-power HDA1 battery resume; no fade/ramp; BT own budget. Network keyfile-only no agent/dispatcher, iw powersave races; timing unmeasured. Inhibitors only caffeine :690 pidfile Lazy pages no --list; F23 §5. Refined F21/F22/F23/M13/M14 files/HW tests/QEMU limits §6.

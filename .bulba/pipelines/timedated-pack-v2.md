@@ -1,0 +1,12 @@
+# timedated-pack v2 — behaviour under split package missing binary unit start
+
+Findings split-package angle:
+- Core co-location passes. split-systemd.sh:46 pack core (:36-61) systemd-timedated; loop :63-69 copies units except 8 excluded (:67 timedated not excluded) same stage-core before final core pack :71. Fixture binary+unit cmp-identical stage-core, dbus-org.freedesktop.timedate1.service -> systemd-timedated.service preserved. Target unit ExecStart=/usr/lib/systemd/systemd-timedated resolves core.
+- Core-only gets both. pack() meta :29 core deps:[] others deps:["systemd-core"], no path unit without binary.
+- Timesyncd rejection sound. pack timesyncd :92-95 own binary/unit+timedatectl; fixture stage-timesyncd no timedated binary. There would recreate unit-without-binary core-only/core+non-timesyncd.
+- D-Bus activation by name broken pure split-bulb, symlink doesn't fix. Target usr/share/dbus-1/system-services/org.freedesktop.timedate1.service registration (Name=org.freedesktop.timedate1 SystemdService=dbus-org.freedesktop.timedate1.service Exec=/bin/false); shipped dbus-daemon (no broker target) <standard_system_servicedirs/> system.conf:24. That file + system.d/org.freedesktop.timedate1.conf + polkit policy in no pack list (only systemd1 companions :57-58); fixture all stages only symlink. BusName= + symlink only after systemd starts unit, don't register name dbus-daemon. systemctl start dbus-org... works, first client org.freedesktop.timedate1 (timedatectl) ServiceUnknown. Same gap pre-exists login1/resolve1 (identical pattern unpacked), diff introduces nothing, core precedent :57-58 packs PID1 companions. Polkit absent moot: no polkitd target/defconfig.
+
+Agent: v2
+Status: ISSUES
+Evidence: bash -n/sh -n exit0 (2 pass); grep timedated 1 hit :46 HEAD0; git diff HEAD split-systemd.sh 1 file 1 insertion; stub fixture exit0 binary+unit cmp stage-core symlink intact stage-timesyncd absent timedate1 files any stage symlink only; target unit/dbus files read ExecStart/BusName/SystemdService; script tests 0 referencing split-systemd test/, real packing 0 skipped 0.
+Issues: 1. split-systemd.sh:57-58 area core omits usr/share/dbus-1/system-services/org.freedesktop.timedate1.service + system.d/org.freedesktop.timedate1.conf breaking on-demand D-Bus activation split installs despite :63-69 symlink; add both pack core (polkit policy too if polkit enabled), audit logind/resolved/hostname1 same pre-existing gap follow-up.
