@@ -1,0 +1,66 @@
+===== stage 1 'verify' - agent v1 (1 of 2) =====
+Dispatch as: bulba-reviewer (fresh context, read-only)
+Task installer-refind-warning - stage 1 'verify' (parallel) - agent v1 (1 of 2)
+
+ANGLE: claims against code tests tampering
+You own only this angle. Other agents cover different angles; do not duplicate them.
+
+RULES
+- Read-only: never edit, fix, or commit.
+- Run every command yourself. No claim counts without fresh output in your reply.
+- Do not weaken, skip, delete, or xfail a test or fixture.
+- A missing acceptance check is ISSUES. If evidence is unavailable, return incomplete.
+- incomplete does not count as a pass; the stage stays open.
+
+PREVIOUS STAGE REPORTS (claims to verify, not truth)
+### i1 - installer advanced rEFInd experimental warning text
+# installer-refind-warning i1 — implementer report
+
+Files changed: de/bulba-installer/src/main.rs only (+2/-2). Advanced description now: "systemd-boot is the verified recommended default. Warning: rEFInd is EXPERIMENTAL and may not boot the installed system (root= does not reliably reach the kernel, a known issue)." Combo choice now "rEFInd (EXPERIMENTAL)". Default Bootloader::SystemdBoot, index/selected mapping, name() and backend argv unchanged. No i18n added.
+Commands: df -h → 73G avail; baseline grep EXPERIMENTAL|may not boot|verified recommended → absent; after edit grep → lines 295,298 present; cargo test -p bulba-installer --release in de/ → 3 passed; 0 failed; 0 ignored; git diff --stat main.rs → 1 file 2+/2-.
+Risks skipped: strings inline GTK UI, no new unit test (kept existing 3 per spec; grep test-first). Other dirty files pre-existing untouched.
+
+Agent: i1
+Status: PASS
+Evidence: cargo test -p bulba-installer --release → 3 passed/0 failed/0 skipped; grep warning strings main.rs:295,298; git diff confined main.rs (1 file +2/-2); df 73G free before/after.
+Report: B09 warning text-only Advanced description + rEFInd choice; systemd-boot verified recommended default; no behaviour/argv/i18n change.
+
+Reply: findings first (path:line, what breaks, why), then exactly:
+Agent: v1
+Status: PASS | ISSUES | incomplete
+Evidence: <commands and pass/fail/skip counts>
+Issues: <numbered list, or none>
+
+===== stage 1 'verify' - agent v2 (2 of 2) =====
+Dispatch as: bulba-verifier (fresh context, read-only)
+Task installer-refind-warning - stage 1 'verify' (parallel) - agent v2 (2 of 2)
+
+ANGLE: behaviour under default choice accidental rEFInd selection
+You own only this angle. Other agents cover different angles; do not duplicate them.
+
+RULES
+- Read-only: never edit, fix, or commit.
+- Run every command yourself. No claim counts without fresh output in your reply.
+- Do not weaken, skip, delete, or xfail a test or fixture.
+- A missing acceptance check is ISSUES. If evidence is unavailable, return incomplete.
+- incomplete does not count as a pass; the stage stays open.
+
+PREVIOUS STAGE REPORTS (claims to verify, not truth)
+### i1 - installer advanced rEFInd experimental warning text
+# installer-refind-warning i1 — implementer report
+
+Files changed: de/bulba-installer/src/main.rs only (+2/-2). Advanced description now: "systemd-boot is the verified recommended default. Warning: rEFInd is EXPERIMENTAL and may not boot the installed system (root= does not reliably reach the kernel, a known issue)." Combo choice now "rEFInd (EXPERIMENTAL)". Default Bootloader::SystemdBoot, index/selected mapping, name() and backend argv unchanged. No i18n added.
+Commands: df -h → 73G avail; baseline grep EXPERIMENTAL|may not boot|verified recommended → absent; after edit grep → lines 295,298 present; cargo test -p bulba-installer --release in de/ → 3 passed; 0 failed; 0 ignored; git diff --stat main.rs → 1 file 2+/2-.
+Risks skipped: strings inline GTK UI, no new unit test (kept existing 3 per spec; grep test-first). Other dirty files pre-existing untouched.
+
+Agent: i1
+Status: PASS
+Evidence: cargo test -p bulba-installer --release → 3 passed/0 failed/0 skipped; grep warning strings main.rs:295,298; git diff confined main.rs (1 file +2/-2); df 73G free before/after.
+Report: B09 warning text-only Advanced description + rEFInd choice; systemd-boot verified recommended default; no behaviour/argv/i18n change.
+
+Reply: findings first (path:line, what breaks, why), then exactly:
+Agent: v2
+Status: PASS | ISSUES | incomplete
+Evidence: <commands and pass/fail/skip counts>
+Issues: <numbered list, or none>
+
