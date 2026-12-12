@@ -1,6 +1,6 @@
 {
   "task": "settings-live-theme",
-  "stage": 1,
+  "stage": 2,
   "agents": {
     "i1": {
       "status": "done",
@@ -18,9 +18,9 @@
       "report": ""
     },
     "f1": {
-      "status": "pending",
-      "verdict": "",
-      "report": ""
+      "status": "done",
+      "verdict": "PASS",
+      "report": ".bulba/pipelines/settings-live-theme-f1.md"
     }
   }
 }
