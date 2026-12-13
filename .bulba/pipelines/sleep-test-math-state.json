@@ -1,11 +1,11 @@
 {
   "task": "sleep-test-math",
-  "stage": 0,
+  "stage": 1,
   "agents": {
     "i1": {
-      "status": "pending",
-      "verdict": "",
-      "report": ""
+      "status": "done",
+      "verdict": "PASS",
+      "report": ".bulba/pipelines/sleep-test-math-i1.md"
     },
     "v1": {
       "status": "pending",
