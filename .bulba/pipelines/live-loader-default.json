@@ -1,12 +1,39 @@
 {
   "task": "live-loader-default",
   "stages": [
-    {"name": "implement", "parallel": false, "agents": [
-      {"id": "i1", "angle": "live image loader default explicit entry id"}
-    ]},
-    {"name": "verify", "parallel": true, "agents": [
-      {"id": "v1", "angle": "claims against code tests tampering"},
-      {"id": "v2", "angle": "behaviour under entry rename glob fallback"}
-    ]}
+    {
+      "name": "implement",
+      "parallel": false,
+      "agents": [
+        {
+          "id": "i1",
+          "angle": "live image loader default explicit entry id"
+        }
+      ]
+    },
+    {
+      "name": "fix",
+      "parallel": false,
+      "agents": [
+        {
+          "id": "f1",
+          "angle": "audit boot loader consumers remove dead post-build file or tie literal with test"
+        }
+      ]
+    },
+    {
+      "name": "verify",
+      "parallel": true,
+      "agents": [
+        {
+          "id": "v1",
+          "angle": "claims against code tests tampering"
+        },
+        {
+          "id": "v2",
+          "angle": "behaviour under entry rename glob fallback"
+        }
+      ]
+    }
   ]
 }
