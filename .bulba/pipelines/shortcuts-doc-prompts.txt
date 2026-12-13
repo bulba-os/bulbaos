@@ -1,0 +1,62 @@
+===== stage 1 'verify' - agent v1 (1 of 2) =====
+Dispatch as: bulba-reviewer (fresh context, read-only)
+Task shortcuts-doc - stage 1 'verify' (parallel) - agent v1 (1 of 2)
+
+ANGLE: claims against code tests tampering
+You own only this angle. Other agents cover different angles; do not duplicate them.
+
+RULES
+- Read-only: never edit, fix, or commit.
+- Run every command yourself. No claim counts without fresh output in your reply.
+- Do not weaken, skip, delete, or xfail a test or fixture.
+- A missing acceptance check is ISSUES. If evidence is unavailable, return incomplete.
+- incomplete does not count as a pass; the stage stays open.
+
+PREVIOUS STAGE REPORTS (claims to verify, not truth)
+### i1 - KEYBINDINGS.md from code verified citations gaps
+# shortcuts-doc i1 (general) — implementer report
+
+Status complete docs/KEYBINDINGS.md created only file touched.
+Evidence Checker python3 /tmp/opencode/check_keybindings.py (kept /tmp partition docs-only) RESULT PASS Markdown7 tables parse render (tables extension) Citations79 checked0 bad (every cited file exists every line in range) Rows42/42 verified (cited line/range contains keysym/token and modifier) Rows per app comp13 shell6 launcher12 installer4 boot5 settings1 OOBE1 marker row (0 bound) Gap checks Alt+Tab absent compositor (no Keysym::Tab) settings no shortcut page OOBE no key controller Launcher file changed mid-task (another process2177→2944 lines) all launcher citations re-read verified current file Lock-screen absence checked search de/*/src overlay packages config scripts.
+Report table App Bound What bulba-comp13 Super+Space launcher Super+Enter terminal Super+Q close Super+1..4 workspaces Super+Shift+1..9 pointer to output Super+Shift+M/P scale W preview R rotate T tint D decorations Ctrl+Alt+F1..F12 VT (udev only) Ctrl+Alt+Backspace quit bulba-shell6 F1+Super+Tab overview Super+Right/Left workspace+overview Escape hide panels Super+Space+Super+Q (both shadowed by compositor in-session) bulba-launcher12 Esc close Up/Down/PgUp/PgDn/Home/End selection Tab autocomplete Enter open Ctrl+L clear Ctrl+P/N selection bulba-installer4 Esc back/close Enter default action Enter repeat guard Up/Down enter disk list bulba-oobe0 no key controller toolkit defaults only bulba-boot5 Hold R or recovery scan code recovery Enter boot Up/Down/Home/End menu bulba-settings1 Ctrl+F focus search (Esc GtkSearchEntry stop-search) Gaps documented Alt+Tab any window cycling lock screen lock shortcut Super+Space+Super+Q duplicated shell shadowed compositor calendar control center pointer-only settings no shortcuts page no shortcut opens Settings OOBE no shortcuts Focus click-based not keyboard-navigable.
+
+Agent: i1
+Status: PASS
+
+Reply: findings first (path:line, what breaks, why), then exactly:
+Agent: v1
+Status: PASS | ISSUES | incomplete
+Evidence: <commands and pass/fail/skip counts>
+Issues: <numbered list, or none>
+
+===== stage 1 'verify' - agent v2 (2 of 2) =====
+Dispatch as: bulba-verifier (fresh context, read-only)
+Task shortcuts-doc - stage 1 'verify' (parallel) - agent v2 (2 of 2)
+
+ANGLE: behaviour under missing binding line drift shadowed
+You own only this angle. Other agents cover different angles; do not duplicate them.
+
+RULES
+- Read-only: never edit, fix, or commit.
+- Run every command yourself. No claim counts without fresh output in your reply.
+- Do not weaken, skip, delete, or xfail a test or fixture.
+- A missing acceptance check is ISSUES. If evidence is unavailable, return incomplete.
+- incomplete does not count as a pass; the stage stays open.
+
+PREVIOUS STAGE REPORTS (claims to verify, not truth)
+### i1 - KEYBINDINGS.md from code verified citations gaps
+# shortcuts-doc i1 (general) — implementer report
+
+Status complete docs/KEYBINDINGS.md created only file touched.
+Evidence Checker python3 /tmp/opencode/check_keybindings.py (kept /tmp partition docs-only) RESULT PASS Markdown7 tables parse render (tables extension) Citations79 checked0 bad (every cited file exists every line in range) Rows42/42 verified (cited line/range contains keysym/token and modifier) Rows per app comp13 shell6 launcher12 installer4 boot5 settings1 OOBE1 marker row (0 bound) Gap checks Alt+Tab absent compositor (no Keysym::Tab) settings no shortcut page OOBE no key controller Launcher file changed mid-task (another process2177→2944 lines) all launcher citations re-read verified current file Lock-screen absence checked search de/*/src overlay packages config scripts.
+Report table App Bound What bulba-comp13 Super+Space launcher Super+Enter terminal Super+Q close Super+1..4 workspaces Super+Shift+1..9 pointer to output Super+Shift+M/P scale W preview R rotate T tint D decorations Ctrl+Alt+F1..F12 VT (udev only) Ctrl+Alt+Backspace quit bulba-shell6 F1+Super+Tab overview Super+Right/Left workspace+overview Escape hide panels Super+Space+Super+Q (both shadowed by compositor in-session) bulba-launcher12 Esc close Up/Down/PgUp/PgDn/Home/End selection Tab autocomplete Enter open Ctrl+L clear Ctrl+P/N selection bulba-installer4 Esc back/close Enter default action Enter repeat guard Up/Down enter disk list bulba-oobe0 no key controller toolkit defaults only bulba-boot5 Hold R or recovery scan code recovery Enter boot Up/Down/Home/End menu bulba-settings1 Ctrl+F focus search (Esc GtkSearchEntry stop-search) Gaps documented Alt+Tab any window cycling lock screen lock shortcut Super+Space+Super+Q duplicated shell shadowed compositor calendar control center pointer-only settings no shortcuts page no shortcut opens Settings OOBE no shortcuts Focus click-based not keyboard-navigable.
+
+Agent: i1
+Status: PASS
+
+Reply: findings first (path:line, what breaks, why), then exactly:
+Agent: v2
+Status: PASS | ISSUES | incomplete
+Evidence: <commands and pass/fail/skip counts>
+Issues: <numbered list, or none>
+
