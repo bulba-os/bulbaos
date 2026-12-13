@@ -1,6 +1,6 @@
 {
   "task": "uki-first-installer",
-  "stage": 2,
+  "stage": 3,
   "agents": {
     "i1": {
       "status": "done",
@@ -8,9 +8,9 @@
       "report": ".bulba/pipelines/uki-first-installer-i1.md"
     },
     "v1": {
-      "status": "pending",
-      "verdict": "",
-      "report": ""
+      "status": "done",
+      "verdict": "PASS",
+      "report": ".bulba/pipelines/uki-first-installer-v1r.md"
     },
     "v2": {
       "status": "done",
