@@ -1,0 +1,12 @@
+{
+  "task": "sleep-test-math",
+  "stages": [
+    {"name": "implement", "parallel": false, "agents": [
+      {"id": "i1", "angle": "sleep test drain formula charge fallback indicative episodes"}
+    ]},
+    {"name": "verify", "parallel": true, "agents": [
+      {"id": "v1", "angle": "claims against code tests tampering"},
+      {"id": "v2", "angle": "behaviour under charge-only gauge short episode AC charging"}
+    ]}
+  ]
+}
