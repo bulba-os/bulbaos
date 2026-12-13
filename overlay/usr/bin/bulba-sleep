@@ -5,6 +5,7 @@ set -u
 conf=/etc/bulba/sleep.conf
 MEM_SLEEP=auto
 HIBERNATE_DELAY=3h
+USB_WAKE=
 [ -f "$conf" ] && . "$conf"
 # Lowercase mem/delay from older local edits still honoured; shipped files use uppercase.
 [ -n "${mem:-}" ] && MEM_SLEEP=$mem
@@ -53,10 +54,131 @@ effective_delay() {
 	if [ -n "$eff" ]; then printf '%s\n' "$eff"; else printf '%s\n' "$HIBERNATE_DELAY"; fi
 }
 
+# Wake-source lockdown (F19). Policy (Settings->Power toggle is D06, not here):
+# - ACPI /proc/acpi/wakeup: mask every *enabled entry except LID*/PWRB*/RTC*
+#   (lid, power button, RTC alarm always keep; RTC must never be masked or
+#   suspend-then-hibernate cannot fire). Kernel ABI there is toggle-by-name:
+#   writing the Device name flips its state, so write the name only when the
+#   entry reads *enabled; the result is disabled. A literal "disabled" write
+#   matches no device. Already-*disabled entries are never written (that
+#   would enable them). Runs on AC and battery.
+# - sysfs power/wakeup: battery (ac=0) only. Net devices and USB HID devices
+#   get "disabled"; on AC they are left as-is. USB HID wake stays enabled
+#   when BULBA_USB_WAKE=keep or USB_WAKE=keep|1|on (sleep.conf/quirk).
+# - ethtool -s <if> wol d and iw phy <phy> wowlan disable: battery only and
+#   only when the binary exists; failures are counted, never fatal.
+# Every write is best-effort: missing/unwritable targets are skipped and
+# counted, and apply still exits 0.
+wl_is_usb_hid() {
+	case "$1" in
+	*/bus/hid/devices/*) return 0 ;;
+	esac
+	for wl_cls in "$1/bInterfaceClass" "$1"/*/bInterfaceClass; do
+		[ -f "$wl_cls" ] || continue
+		[ "$(cat "$wl_cls" 2>/dev/null)" = 03 ] && return 0
+	done
+	return 1
+}
+
+wake_lockdown() {
+	wl_a_total=0; wl_a_enabled=0; wl_s_total=0; wl_s_enabled=0
+	wl_n_total=0; wl_n_enabled=0
+	wl_acpi=0; wl_usb=0; wl_net=0; wl_ok=0; wl_fail=0; wl_skip=0
+	wl_todo=
+
+	if [ -f /proc/acpi/wakeup ]; then
+		while read -r wl_dev _ wl_status _ || [ -n "${wl_dev:-}" ]; do
+			case "$wl_status" in
+			*disabled) wl_en=0 ;;
+			*enabled) wl_en=1 ;;
+			*) continue ;;
+			esac
+			wl_a_total=$((wl_a_total + 1))
+			[ "$wl_en" = 1 ] && wl_a_enabled=$((wl_a_enabled + 1))
+		done < /proc/acpi/wakeup
+	else
+		wl_skip=$((wl_skip + 1))
+	fi
+	for wl_f in /sys/bus/*/devices/*/power/wakeup; do
+		[ -e "$wl_f" ] || continue
+		wl_s_total=$((wl_s_total + 1))
+		[ "$(cat "$wl_f" 2>/dev/null)" = enabled ] && wl_s_enabled=$((wl_s_enabled + 1))
+	done
+	for wl_f in /sys/class/net/*/device/power/wakeup; do
+		[ -e "$wl_f" ] || continue
+		wl_n_total=$((wl_n_total + 1))
+		[ "$(cat "$wl_f" 2>/dev/null)" = enabled ] && wl_n_enabled=$((wl_n_enabled + 1))
+	done
+	echo "sleep: wake-inventory acpi_total=$wl_a_total acpi_enabled=$wl_a_enabled sysfs_total=$wl_s_total sysfs_enabled=$wl_s_enabled net_total=$wl_n_total net_enabled=$wl_n_enabled ac=$ac"
+
+	if [ -f /proc/acpi/wakeup ]; then
+		while read -r wl_dev _ wl_status _ || [ -n "${wl_dev:-}" ]; do
+			case "$wl_status" in
+			*enabled) ;;
+			*) continue ;;
+			esac
+			case "$wl_dev" in
+			LID*|PWRB*|RTC*) continue ;;
+			esac
+			wl_todo="$wl_todo $wl_dev"
+		done < /proc/acpi/wakeup
+	fi
+	if [ -n "$wl_todo" ]; then
+		set -f
+		# shellcheck disable=SC2086 # wl_todo holds bare ACPI device names only
+		for wl_dev in $wl_todo; do
+			if printf '%s\n' "$wl_dev" > /proc/acpi/wakeup 2>/dev/null; then
+				wl_acpi=$((wl_acpi + 1))
+				echo "sleep: wake-acpi disabled=$wl_dev"
+			else
+				wl_skip=$((wl_skip + 1))
+			fi
+		done
+		set +f
+	fi
+
+	if [ "$ac" = 0 ]; then
+		wl_usb_keep=0
+		case "${BULBA_USB_WAKE:-}" in keep) wl_usb_keep=1 ;; esac
+		case "${USB_WAKE:-}" in keep|1|on) wl_usb_keep=1 ;; esac
+		if [ "$wl_usb_keep" = 0 ]; then
+			for wl_f in /sys/bus/usb/devices/*/power/wakeup /sys/bus/hid/devices/*/power/wakeup; do
+				[ -e "$wl_f" ] || continue
+				wl_is_usb_hid "${wl_f%/power/wakeup}" || continue
+				[ "$(cat "$wl_f" 2>/dev/null)" = disabled ] && continue
+				if printf 'disabled\n' > "$wl_f" 2>/dev/null; then wl_usb=$((wl_usb + 1)); else wl_skip=$((wl_skip + 1)); fi
+			done
+		fi
+		for wl_f in /sys/class/net/*/device/power/wakeup; do
+			[ -e "$wl_f" ] || continue
+			[ "$(cat "$wl_f" 2>/dev/null)" = disabled ] && continue
+			if printf 'disabled\n' > "$wl_f" 2>/dev/null; then wl_net=$((wl_net + 1)); else wl_skip=$((wl_skip + 1)); fi
+		done
+		wl_have_ethtool=; command -v ethtool >/dev/null 2>&1 && wl_have_ethtool=1
+		wl_have_iw=; command -v iw >/dev/null 2>&1 && wl_have_iw=1
+		if [ -n "$wl_have_ethtool" ] || [ -n "$wl_have_iw" ]; then
+			for wl_n in /sys/class/net/*; do
+				[ -d "$wl_n" ] || continue
+				wl_if=${wl_n##*/}
+				[ "$wl_if" = lo ] && continue
+				if [ -n "$wl_have_ethtool" ]; then
+					if ethtool -s "$wl_if" wol d >/dev/null 2>&1; then wl_ok=$((wl_ok + 1)); else wl_fail=$((wl_fail + 1)); fi
+				fi
+				if [ -n "$wl_have_iw" ] && [ -f "$wl_n/phy80211/name" ]; then
+					wl_phy=$(cat "$wl_n/phy80211/name" 2>/dev/null)
+					if iw phy "$wl_phy" wowlan disable >/dev/null 2>&1; then wl_ok=$((wl_ok + 1)); else wl_fail=$((wl_fail + 1)); fi
+				fi
+			done
+		fi
+	fi
+	echo "sleep: wake-mask acpi=$wl_acpi sysfs_usb=$wl_usb net=$wl_net tools_ok=$wl_ok tools_fail=$wl_fail skipped=$wl_skip"
+}
+
 case "${1:-apply}" in
 apply)
 	[ "$MEM_SLEEP" != auto ] && echo "$MEM_SLEEP" > /sys/power/mem_sleep 2>/dev/null || true
 	write_delay
+	wake_lockdown
 	echo "sleep: mem=$(cat /sys/power/mem_sleep 2>/dev/null) hibernate=$HIBERNATE_DELAY quirk=$quirk_label"
 	;;
 apply-delay)
