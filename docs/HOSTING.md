@@ -64,7 +64,7 @@ timed out. Nothing from S3 is used in this decision.
 
 ### Current ISOs vs the 2 GiB cap (live-verified)
 
-Live API check 2026-12-13 (`curl -s https://api.github.com/repos/bulba-os/bulbaos/releases/tags/v0.2.0`, HTTP 200) returns exactly the `.bulba/state.md:28-31` sizes, download count 0 each:
+Live API check 2026-12-13 (`curl -s https://api.github.com/repos/bulba-os/bulbaos/releases/tags/v0.2.0`, HTTP 200) returns exactly the `.bulba/state.md:28-31` sizes:
 
 | Asset | Bytes (live API = state.md:28-31) | GiB | Headroom to 2 GiB |
 |---|---|---|---|
