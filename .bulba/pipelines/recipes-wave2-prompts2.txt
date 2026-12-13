@@ -1,0 +1,64 @@
+===== stage 1 'verify' - agent v1 (1 of 2) =====
+Dispatch as: bulba-reviewer (fresh context, read-only)
+Task recipes-wave2 - stage 1 'verify' (parallel) - agent v1 (1 of 2)
+
+ANGLE: claims against code tests tampering
+You own only this angle. Other agents cover different angles; do not duplicate them.
+
+RULES
+- Read-only: never edit, fix, or commit.
+- Run every command yourself. No claim counts without fresh output in your reply.
+- Do not weaken, skip, delete, or xfail a test or fixture.
+- A missing acceptance check is ISSUES. If evidence is unavailable, return incomplete.
+- incomplete does not count as a pass; the stage stays open.
+
+PREVIOUS STAGE REPORTS (claims to verify, not truth)
+### i1 - developer toolchain recipes git first sandbox builds
+# recipes-wave2 i1 (relaunch) — implementer report
+
+All ten developer-toolchain recipes built checked smoke-tested catalog README updated cross-verified.
+Table Recipe Version Sandbox build Packaged smoke git (first) 2.56.1 PASS git --version2.56.1 init+rev-parse→.git cmake 4.5.1 PASS cmake/ctest --version configure+build+run tiny C project meson 1.5.2 PASS packaged meson --version1.5.2 site-packages ninja 1.13.0 PASS --version functional build.ninja pkgconf 2.5.1 PASS --version .pc query -lm ccache 4.11.3 PASS --version two compiles1 cache hit sqlite 3.50.4 PASS --version SQL41+1→42 valgrind 3.28.1 PASS --version --tool=none /bin/true ltrace 0.7.3 PASS -V real malloc/free trace gperftools 2.16 PASS pprof --help tcmalloc preload.
+Facts 10/10 BLAKE3 pins match downloaded tarballs 10/10 .bulb+.sbom.json+.lock.json bulb-dev validate65/65 pass0 fail INDEX↔recipe cross-check65 entries9 official/56 community58 check phases0 mismatches sorted scoped build-all proved git builds before lazygit (dangling dep resolves) Builds used cache /home/sehaxe/.cache/bulb-recipes-wave2 (3.0G) /tmp 2.7G free only outputs smoke roots /tmp (2.5G free after) Disk guard never below1.4G.
+Agent: i1
+Status: PASS
+Evidence: bulb-dev build10/10 PASS (bwrap sandbox offline) packaged smokes10/10 PASS tabled bulb-dev validate65/65 PASS0 FAIL INDEX parse65 unique entries channels9 official/56 community58 recipes check phase0 INDEX/recipe mismatches README table65 rows matching INDEX scoped build-all /tmp/depcheck (git+lazygit copies) emitted git-2.56.1 before lazygit-0.66.3.
+Report Files recipes/{git,cmake,meson,ninja,pkgconf,ccache,sqlite,valgrind,ltrace,gperftools}/recipe.toml recipes/INDEX.toml recipes/README.md cmake raised3.31.6→4.5.1 (3.31 bundled curl fails OpenSSL4 headers system curl headers reject CURL_NETRC) prepare sed removing unused GHS generator registration valgrind3.24→3.28.1 glibc2.44 Skipped candidates documented README bear/cppcheck/mold/universal-ctags deferred scc/shfmt/gh/tokei vendored Go/Rust decision rustc-cargo/clang-LLVM/nodejs too large gcc/binutils toolchain image shellcheck/hadolint Haskell python3 base decision Risks rust/src/pkg.rs records symlinks manifest.json omits them payload (pre-existing outside partition) shared-library symlinks missing .bulb files → queued pipeline pkg-symlink-payload memcheck cannot start host stripped ld.so (valgrind core tool=none) meson installs host python3.14 site-packages ltrace ancient -std=gnu89 -w No git operations.
+
+Reply: findings first (path:line, what breaks, why), then exactly:
+Agent: v1
+Status: PASS | ISSUES | incomplete
+Evidence: <commands and pass/fail/skip counts>
+Issues: <numbered list, or none>
+
+===== stage 1 'verify' - agent v2 (2 of 2) =====
+Dispatch as: bulba-verifier (fresh context, read-only)
+Task recipes-wave2 - stage 1 'verify' (parallel) - agent v2 (2 of 2)
+
+ANGLE: behaviour under offline vendor deps huge tarballs
+You own only this angle. Other agents cover different angles; do not duplicate them.
+
+RULES
+- Read-only: never edit, fix, or commit.
+- Run every command yourself. No claim counts without fresh output in your reply.
+- Do not weaken, skip, delete, or xfail a test or fixture.
+- A missing acceptance check is ISSUES. If evidence is unavailable, return incomplete.
+- incomplete does not count as a pass; the stage stays open.
+
+PREVIOUS STAGE REPORTS (claims to verify, not truth)
+### i1 - developer toolchain recipes git first sandbox builds
+# recipes-wave2 i1 (relaunch) — implementer report
+
+All ten developer-toolchain recipes built checked smoke-tested catalog README updated cross-verified.
+Table Recipe Version Sandbox build Packaged smoke git (first) 2.56.1 PASS git --version2.56.1 init+rev-parse→.git cmake 4.5.1 PASS cmake/ctest --version configure+build+run tiny C project meson 1.5.2 PASS packaged meson --version1.5.2 site-packages ninja 1.13.0 PASS --version functional build.ninja pkgconf 2.5.1 PASS --version .pc query -lm ccache 4.11.3 PASS --version two compiles1 cache hit sqlite 3.50.4 PASS --version SQL41+1→42 valgrind 3.28.1 PASS --version --tool=none /bin/true ltrace 0.7.3 PASS -V real malloc/free trace gperftools 2.16 PASS pprof --help tcmalloc preload.
+Facts 10/10 BLAKE3 pins match downloaded tarballs 10/10 .bulb+.sbom.json+.lock.json bulb-dev validate65/65 pass0 fail INDEX↔recipe cross-check65 entries9 official/56 community58 check phases0 mismatches sorted scoped build-all proved git builds before lazygit (dangling dep resolves) Builds used cache /home/sehaxe/.cache/bulb-recipes-wave2 (3.0G) /tmp 2.7G free only outputs smoke roots /tmp (2.5G free after) Disk guard never below1.4G.
+Agent: i1
+Status: PASS
+Evidence: bulb-dev build10/10 PASS (bwrap sandbox offline) packaged smokes10/10 PASS tabled bulb-dev validate65/65 PASS0 FAIL INDEX parse65 unique entries channels9 official/56 community58 recipes check phase0 INDEX/recipe mismatches README table65 rows matching INDEX scoped build-all /tmp/depcheck (git+lazygit copies) emitted git-2.56.1 before lazygit-0.66.3.
+Report Files recipes/{git,cmake,meson,ninja,pkgconf,ccache,sqlite,valgrind,ltrace,gperftools}/recipe.toml recipes/INDEX.toml recipes/README.md cmake raised3.31.6→4.5.1 (3.31 bundled curl fails OpenSSL4 headers system curl headers reject CURL_NETRC) prepare sed removing unused GHS generator registration valgrind3.24→3.28.1 glibc2.44 Skipped candidates documented README bear/cppcheck/mold/universal-ctags deferred scc/shfmt/gh/tokei vendored Go/Rust decision rustc-cargo/clang-LLVM/nodejs too large gcc/binutils toolchain image shellcheck/hadolint Haskell python3 base decision Risks rust/src/pkg.rs records symlinks manifest.json omits them payload (pre-existing outside partition) shared-library symlinks missing .bulb files → queued pipeline pkg-symlink-payload memcheck cannot start host stripped ld.so (valgrind core tool=none) meson installs host python3.14 site-packages ltrace ancient -std=gnu89 -w No git operations.
+
+Reply: findings first (path:line, what breaks, why), then exactly:
+Agent: v2
+Status: PASS | ISSUES | incomplete
+Evidence: <commands and pass/fail/skip counts>
+Issues: <numbered list, or none>
+

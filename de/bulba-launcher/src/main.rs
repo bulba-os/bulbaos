@@ -25,11 +25,14 @@ const CALC_ICON: &str = "accessories-calculator-symbolic";
 const USAGE_LIMIT: usize = 20;
 const VISIBLE_ROWS: i32 = 8;
 const ROW_HEIGHT: i32 = 36;
+/// How long a destructive action waits for the second Enter.
+const CONFIRM_TIMEOUT_SECS: u32 = 3;
+/// Recent files kept for query matching, and how many rows show at once.
+const RECENT_FILE_LIMIT: usize = 12;
+const RECENT_FILE_ROWS: usize = 3;
+const ACCENT_FALLBACK: &str = "ffa62b";
 
 const LAUNCHER_CSS: &str = r#"
-@define-color accent_bg_color #3584e4;
-@define-color accent_fg_color #ffffff;
-
 window.launcher-window {
     background-color: transparent;
 }
@@ -490,6 +493,110 @@ fn subsequence_penalty(field: &str, query: &str) -> Option<usize> {
     Some(gaps + field_chars.len().saturating_sub(query.chars().count()))
 }
 
+/// Byte ranges of `name` matched by `query`, for result-row emphasis.
+/// Case-insensitive: a prefix or word-prefix match marks that whole run,
+/// otherwise a greedy subsequence marks each matched character (adjacent
+/// hits merge into one span). Empty when nothing matches.
+fn highlight_spans(name: &str, query: &str) -> Vec<(usize, usize)> {
+    let query = query.trim();
+    if query.is_empty() || name.is_empty() {
+        return Vec::new();
+    }
+    let chars: Vec<(usize, char)> = name
+        .char_indices()
+        .map(|(index, character)| {
+            (
+                index,
+                character.to_lowercase().next().unwrap_or(character),
+            )
+        })
+        .collect();
+    let wanted: Vec<char> = query
+        .chars()
+        .map(|character| character.to_lowercase().next().unwrap_or(character))
+        .collect();
+    // End byte offset of a run starting at char position `start`.
+    let matches_at = |start: usize| -> Option<usize> {
+        let mut position = start;
+        for wanted_char in &wanted {
+            let (_, character) = chars.get(position)?;
+            if character != wanted_char {
+                return None;
+            }
+            position += 1;
+        }
+        chars
+            .get(position - 1)
+            .map(|(index, character)| index + character.len_utf8())
+    };
+    if let Some(end) = matches_at(0) {
+        return vec![(0, end)];
+    }
+    for position in 1..chars.len() {
+        if chars[position - 1].1.is_alphanumeric() {
+            continue;
+        }
+        if let Some(end) = matches_at(position) {
+            return vec![(chars[position].0, end)];
+        }
+    }
+    let mut spans: Vec<(usize, usize)> = Vec::new();
+    let mut position = 0;
+    for wanted_char in wanted {
+        let Some(found) = chars[position..]
+            .iter()
+            .position(|(_, character)| *character == wanted_char)
+        else {
+            return Vec::new();
+        };
+        let index = position + found;
+        let (start, character) = chars[index];
+        match spans.last_mut() {
+            Some((_, end)) if *end == start => *end = start + character.len_utf8(),
+            _ => spans.push((start, start + character.len_utf8())),
+        }
+        position = index + 1;
+    }
+    spans
+}
+
+fn markup_escape(text: &str) -> String {
+    let mut escaped = String::with_capacity(text.len());
+    for character in text.chars() {
+        match character {
+            '&' => escaped.push_str("&amp;"),
+            '<' => escaped.push_str("&lt;"),
+            '>' => escaped.push_str("&gt;"),
+            '"' => escaped.push_str("&quot;"),
+            '\'' => escaped.push_str("&apos;"),
+            _ => escaped.push(character),
+        }
+    }
+    escaped
+}
+
+/// Pango markup for a result title: matched spans bold, everything escaped so
+/// an app or file name can never inject markup.
+fn highlight_markup(name: &str, query: &str) -> String {
+    let spans = highlight_spans(name, query);
+    if spans.is_empty() {
+        return markup_escape(name);
+    }
+    let mut markup = String::new();
+    let mut cursor = 0;
+    for (start, end) in spans {
+        if start > cursor {
+            markup.push_str(&markup_escape(&name[cursor..start]));
+        }
+        markup.push_str("<b>");
+        markup.push_str(&markup_escape(&name[start..end]));
+        markup.push_str("</b>");
+        cursor = end;
+    }
+    markup.push_str(&markup_escape(&name[cursor..]));
+    markup
+}
+
 fn exec_basename(exec: &str) -> Option<String> {
     let program = split_exec(exec).into_iter().next()?;
     Path::new(&program)
@@ -883,6 +990,7 @@ fn classify_query(query: &str) -> QueryMode {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 enum Section {
     Recent,
+    RecentFiles,
     Apps,
     Actions,
     Calculator,
@@ -894,6 +1002,7 @@ impl Section {
     fn title(self) -> &'static str {
         match self {
             Section::Recent => "Recently used",
+            Section::RecentFiles => "Recent",
             Section::Apps => "Apps",
             Section::Actions => "Actions",
             Section::Calculator => "Calculator",
@@ -903,9 +1012,109 @@ impl Section {
     }
 }
 
+/// System actions offered in the Actions section. Restart and Shut Down are
+/// destructive and need a second Enter within `CONFIRM_TIMEOUT_SECS`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum ActionKind {
+    Lock,
+    Suspend,
+    Restart,
+    Shutdown,
+}
+
+impl ActionKind {
+    const ALL: [ActionKind; 4] = [
+        ActionKind::Lock,
+        ActionKind::Suspend,
+        ActionKind::Restart,
+        ActionKind::Shutdown,
+    ];
+
+    fn title(self) -> &'static str {
+        match self {
+            ActionKind::Lock => "Lock",
+            ActionKind::Suspend => "Suspend",
+            ActionKind::Restart => "Restart",
+            ActionKind::Shutdown => "Shut Down",
+        }
+    }
+
+    fn icon(self) -> &'static str {
+        match self {
+            ActionKind::Lock => "system-lock-screen-symbolic",
+            ActionKind::Suspend => "system-suspend-symbolic",
+            ActionKind::Restart => "system-reboot-symbolic",
+            ActionKind::Shutdown => "system-shutdown-symbolic",
+        }
+    }
+
+    fn command(self) -> (&'static str, &'static [&'static str]) {
+        match self {
+            ActionKind::Lock => ("loginctl", &["lock-session"]),
+            ActionKind::Suspend => ("systemctl", &["suspend"]),
+            ActionKind::Restart => ("systemctl", &["reboot"]),
+            ActionKind::Shutdown => ("systemctl", &["poweroff"]),
+        }
+    }
+
+    fn destructive(self) -> bool {
+        matches!(self, ActionKind::Restart | ActionKind::Shutdown)
+    }
+
+    /// Footer wording for an exec failure.
+    fn error_label(self) -> &'static str {
+        match self {
+            ActionKind::Lock => "lock the session",
+            ActionKind::Suspend => "suspend",
+            ActionKind::Restart => "restart",
+            ActionKind::Shutdown => "shut down",
+        }
+    }
+
+    fn confirm_label(self) -> &'static str {
+        match self {
+            ActionKind::Restart => "Press Enter again to restart",
+            ActionKind::Shutdown => "Press Enter again to shut down",
+            _ => "",
+        }
+    }
+}
+
+/// Words that reveal the Actions section as the user types. `logout` has no
+/// row of its own; typing it shows the power actions.
+const ACTION_TRIGGERS: &[&str] = &[
+    "lock", "suspend", "sleep", "power", "shutdown", "restart", "logout",
+];
+
+/// Actions show for an empty query, or once the query is at least two chars
+/// and lines up with a trigger word (so "l" stays a plain app search).
+fn actions_visible(query: &str) -> bool {
+    if query.is_empty() {
+        return true;
+    }
+    let query = query.to_lowercase();
+    query.chars().count() >= 2
+        && ACTION_TRIGGERS
+            .iter()
+            .any(|word| word.starts_with(&query) || query.starts_with(word))
+}
+
+fn action_item(kind: ActionKind) -> Item {
+    Item {
+        section: Section::Actions,
+        title: kind.title().to_string(),
+        kind: "Action",
+        icon: Some(kind.icon().to_string()),
+        completion: kind.title().to_lowercase(),
+        action: Action::RunAction(kind),
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 enum Action {
     Launch(DesktopEntry),
+    OpenFile(PathBuf),
+    RunAction(ActionKind),
     CopyResult(String),
     OpenUrl(String),
     Terminal(String),
@@ -933,10 +1142,57 @@ fn app_item(entry: &DesktopEntry, section: Section) -> Item {
     }
 }
 
+fn file_name(path: &Path) -> String {
+    path.file_name()
+        .map(|name| name.to_string_lossy().into_owned())
+        .unwrap_or_else(|| path.display().to_string())
+}
+
+fn file_item(path: &Path, section: Section) -> Item {
+    let name = file_name(path);
+    Item {
+        section,
+        title: name.clone(),
+        kind: "File",
+        icon: Some("text-x-generic-symbolic".to_string()),
+        completion: name,
+        action: Action::OpenFile(path.to_path_buf()),
+    }
+}
+
+fn clear_search_item() -> Item {
+    Item {
+        section: Section::Actions,
+        title: "Clear search".to_string(),
+        kind: "Action",
+        icon: Some("edit-clear-symbolic".to_string()),
+        completion: String::new(),
+        action: Action::ClearSearch,
+    }
+}
+
 /// Assemble the visible rows for a query: calculator first, URL, terminal
 /// command, then app matches. Empty query shows recents then all apps.
+#[cfg(test)]
 fn build_items(query: &str, entries: &[DesktopEntry], usage: &UsageStore, now: u64) -> Vec<Item> {
+    build_items_with_files(query, entries, usage, now, &[])
+}
+
+fn build_items_with_files(
+    query: &str,
+    entries: &[DesktopEntry],
+    usage: &UsageStore,
+    now: u64,
+    recent_files: &[PathBuf],
+) -> Vec<Item> {
     let mut items = Vec::new();
+    let trimmed = query.trim();
+
+    // Nothing installed and nothing recent: the ui draws the empty-state hint
+    // instead, so keep the clear-search fallback as the only item.
+    if trimmed.is_empty() && entries.is_empty() && recent_files.is_empty() {
+        return vec![clear_search_item()];
+    }
 
     match classify_query(query) {
         QueryMode::Terminal(command) => {
@@ -981,34 +1237,105 @@ fn build_items(query: &str, entries: &[DesktopEntry], usage: &UsageStore, now: u
         }
     }
 
-    if query.trim().is_empty() {
+    let actions: Vec<Item> = if actions_visible(trimmed) {
+        ActionKind::ALL.into_iter().map(action_item).collect()
+    } else {
+        Vec::new()
+    };
+
+    if trimmed.is_empty() {
         let recent = recent_entries(entries, usage, now, 3);
         let recent_ids: HashSet<&str> = recent.iter().map(|entry| entry.id.as_str()).collect();
         for entry in &recent {
             items.push(app_item(entry, Section::Recent));
+        }
+        for path in recent_files.iter().take(RECENT_FILE_ROWS) {
+            items.push(file_item(path, Section::RecentFiles));
         }
         for entry in ranked_entries(entries, "", usage, now) {
             if !recent_ids.contains(entry.id.as_str()) {
                 items.push(app_item(entry, Section::Apps));
             }
         }
+        items.extend(actions);
     } else {
+        items.extend(actions);
         for entry in ranked_entries(entries, query, usage, now) {
             items.push(app_item(entry, Section::Apps));
+        }
+        for path in filter_recent_files(recent_files, trimmed, RECENT_FILE_ROWS) {
+            items.push(file_item(&path, Section::RecentFiles));
         }
     }
 
     if items.is_empty() {
-        items.push(Item {
-            section: Section::Actions,
-            title: "Clear search".to_string(),
-            kind: "Action",
-            icon: Some("edit-clear-symbolic".to_string()),
-            completion: String::new(),
-            action: Action::ClearSearch,
-        });
+        items.push(clear_search_item());
     }
     items
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct PendingConfirm {
+    kind: ActionKind,
+    deadline: u64,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum ConfirmDecision {
+    Run,
+    Confirm,
+}
+
+/// Two-Enter guard for destructive actions: the first press arms a
+/// `CONFIRM_TIMEOUT_SECS` window, a second press for the same action inside it
+/// runs, anything else re-arms. Non-destructive actions always run.
+fn confirm_decision(
+    pending: Option<PendingConfirm>,
+    kind: ActionKind,
+    now: u64,
+) -> (Option<PendingConfirm>, ConfirmDecision) {
+    if !kind.destructive() {
+        return (None, ConfirmDecision::Run);
+    }
+    if let Some(pending) = pending {
+        if pending.kind == kind && now <= pending.deadline {
+            return (None, ConfirmDecision::Run);
+        }
+    }
+    (
+        Some(PendingConfirm {
+            kind,
+            deadline: now + u64::from(CONFIRM_TIMEOUT_SECS),
+        }),
+        ConfirmDecision::Confirm,
+    )
+}
+
+/// Footer text for the current query mode.
+fn footer_hint(query: &str) -> &'static str {
+    match classify_query(query) {
+        QueryMode::Terminal(_) => "Enter runs in terminal · Esc close",
+        QueryMode::Open(_) => "Enter opens the link · Esc close",
+        QueryMode::Apps => {
+            if calculator_expression(query).is_some() {
+                "Enter copies the result · Esc close"
+            } else if !query.trim().is_empty() && actions_visible(query.trim()) {
+                "Enter activates · ↑↓ navigate · Esc close"
+            } else {
+                "↑↓ navigate · Ctrl+P/N · Enter open · Esc close"
+            }
+        }
+    }
+}
+
+/// Friendly empty state: nothing installed and nothing recent to list.
+fn empty_state_hint(
+    query: &str,
+    app_count: usize,
+    recent_file_count: usize,
+) -> Option<&'static str> {
+    (query.trim().is_empty() && app_count == 0 && recent_file_count == 0)
+        .then_some("Type to search apps, files, or math")
 }
 
 /// Split an Exec value into arguments following the Desktop Entry spec:
@@ -1205,6 +1532,73 @@ fn open_uri(uri: &str) -> Result<(), String> {
     }
 }
 
+/// Local path behind a `file://` URI, percent-decoded. Other schemes and
+/// remote authorities return None.
+fn file_uri_path(uri: &str) -> Option<PathBuf> {
+    let rest = uri.strip_prefix("file://")?;
+    let path = rest.strip_prefix("localhost").unwrap_or(rest);
+    if !path.starts_with('/') {
+        return None;
+    }
+    let bytes = path.as_bytes();
+    let mut decoded = Vec::with_capacity(bytes.len());
+    let mut index = 0;
+    while index < bytes.len() {
+        if bytes[index] == b'%' {
+            let hex = |byte: u8| (byte as char).to_digit(16);
+            let high = hex(*bytes.get(index + 1)?)?;
+            let low = hex(*bytes.get(index + 2)?)?;
+            decoded.push((high * 16 + low) as u8);
+            index += 3;
+        } else {
+            decoded.push(bytes[index]);
+            index += 1;
+        }
+    }
+    String::from_utf8(decoded).ok().map(PathBuf::from)
+}
+
+/// Keep only existing local files, first occurrence wins, order preserved.
+fn recent_file_paths(uris: &[String], exists: impl Fn(&Path) -> bool) -> Vec<PathBuf> {
+    let mut seen = HashSet::new();
+    let mut paths = Vec::new();
+    for uri in uris {
+        let Some(path) = file_uri_path(uri) else {
+            continue;
+        };
+        if !exists(&path) || !seen.insert(path.clone()) {
+            continue;
+        }
+        paths.push(path);
+    }
+    paths
+}
+
+/// Newest existing local files from GTK's recent store.
+fn load_recent_files(limit: usize) -> Vec<PathBuf> {
+    let uris: Vec<String> = gtk::RecentManager::default()
+        .items()
+        .iter()
+        .map(|info| info.uri().to_string())
+        .collect();
+    let mut paths = recent_file_paths(&uris, |path| path.is_file());
+    // The manager lists oldest first; the launcher wants the newest on top.
+    paths.reverse();
+    paths.into_iter().take(limit).collect()
+}
+
+/// Prefix filter on the file name, case-insensitive; an empty query keeps the
+/// newest files in order.
+fn filter_recent_files(files: &[PathBuf], query: &str, limit: usize) -> Vec<PathBuf> {
+    let query = query.trim().to_lowercase();
+    files
+        .iter()
+        .filter(|path| query.is_empty() || file_name(path).to_lowercase().starts_with(&query))
+        .take(limit)
+        .cloned()
+        .collect()
+}
+
 fn run_terminal(command: &str) -> Result<(), String> {
     let terminal = terminal_program().ok_or_else(|| {
         "no terminal found (set $TERMINAL or install foot or x-terminal-emulator)".to_string()
@@ -1306,6 +1700,16 @@ fn move_selection(list: &gtk::ListBox, delta: i32) {
     scroll_to_row(list, &rows[next]);
 }
 
+/// Select the first or last selectable row (Home/End).
+fn select_edge(list: &gtk::ListBox, first: bool) {
+    let rows = selectable_rows(list);
+    let Some(row) = (if first { rows.first() } else { rows.last() }) else {
+        return;
+    };
+    list.select_row(Some(row));
+    scroll_to_row(list, row);
+}
+
 fn autocomplete(
     list: &gtk::ListBox,
     search: &gtk::SearchEntry,
@@ -1333,6 +1737,10 @@ struct UiHandles {
     search: gtk::SearchEntry,
     usage: Rc<RefCell<UsageStore>>,
     usage_path: Option<PathBuf>,
+    confirm: Rc<RefCell<Option<PendingConfirm>>>,
+    /// Bumped whenever a confirmation is armed or the list is rebuilt, so a
+    /// stale 3s timer can never clear a newer confirmation.
+    confirm_generation: Rc<Cell<u64>>,
 }
 
 fn show_error(status: &gtk::Label, message: &str) {
@@ -1370,6 +1778,26 @@ fn activate_item(item: &Item, handles: &UiHandles) {
             Ok(()) => close_once(&handles.window, &handles.closing),
             Err(error) => show_error(&handles.status, &format!("Failed to open {url}: {error}")),
         },
+        Action::OpenFile(path) => {
+            let uri = gtk::gio::File::for_path(path).uri();
+            match open_uri(&uri) {
+                Ok(()) => close_once(&handles.window, &handles.closing),
+                Err(error) => show_error(
+                    &handles.status,
+                    &format!("Failed to open {}: {error}", file_name(path)),
+                ),
+            }
+        }
+        Action::RunAction(kind) => {
+            let (program, arguments) = kind.command();
+            match Command::new(program).args(arguments).spawn() {
+                Ok(_) => close_once(&handles.window, &handles.closing),
+                Err(error) => show_error(
+                    &handles.status,
+                    &format!("Failed to {}: {error}", kind.error_label()),
+                ),
+            }
+        }
         Action::Terminal(command) => match run_terminal(command) {
             Ok(()) => close_once(&handles.window, &handles.closing),
             Err(error) => show_error(
@@ -1408,7 +1836,7 @@ fn placeholder_row(text: &str) -> gtk::ListBoxRow {
     row
 }
 
-fn result_row(item: &Item, handles: &UiHandles) -> gtk::ListBoxRow {
+fn result_row(item: &Item, handles: &UiHandles, query: &str) -> gtk::ListBoxRow {
     let row = gtk::ListBoxRow::new();
     row.add_css_class("launcher-row");
 
@@ -1417,7 +1845,16 @@ fn result_row(item: &Item, handles: &UiHandles) -> gtk::ListBoxRow {
     line.set_margin_bottom(4);
     line.append(&item_icon(item, 24));
 
-    let title = gtk::Label::new(Some(&item.title));
+    let title = gtk::Label::new(None);
+    let highlightable = matches!(
+        item.section,
+        Section::Apps | Section::Recent | Section::RecentFiles
+    );
+    if highlightable && !query.trim().is_empty() {
+        title.set_markup(&highlight_markup(&item.title, query));
+    } else {
+        title.set_text(&item.title);
+    }
     title.set_halign(gtk::Align::Start);
     title.set_hexpand(true);
     title.set_ellipsize(gtk::pango::EllipsizeMode::End);
@@ -1433,16 +1870,133 @@ fn result_row(item: &Item, handles: &UiHandles) -> gtk::ListBoxRow {
 
     let item = item.clone();
     let handles = handles.clone();
-    row.connect_activate(move |_| activate_item(&item, &handles));
+    let title_label = title.clone();
+    row.connect_activate(move |_| {
+        if let Action::RunAction(kind) = &item.action {
+            let kind = *kind;
+            let now = now_secs();
+            let (pending, decision) = confirm_decision(*handles.confirm.borrow(), kind, now);
+            *handles.confirm.borrow_mut() = pending;
+            if decision == ConfirmDecision::Confirm {
+                title_label.set_markup(&format!("<b>{}</b>", markup_escape(kind.confirm_label())));
+                title_label.add_css_class("warning");
+                let generation = handles.confirm_generation.get() + 1;
+                handles.confirm_generation.set(generation);
+                let confirm = handles.confirm.clone();
+                let confirm_generation = handles.confirm_generation.clone();
+                let label = title_label.clone();
+                let original = item.title.clone();
+                glib::timeout_add_seconds_local_once(CONFIRM_TIMEOUT_SECS, move || {
+                    if confirm_generation.get() == generation {
+                        *confirm.borrow_mut() = None;
+                        label.set_text(&original);
+                        label.remove_css_class("warning");
+                    }
+                });
+                return;
+            }
+            title_label.set_text(&item.title);
+            title_label.remove_css_class("warning");
+        }
+        activate_item(&item, &handles);
+    });
     row
+}
+
+/// Palette contract (bulba-palette output, ~/.config/bulba/palette or
+/// /etc/bulba/palette): [dark]/[light] sections with 6-hex values. Only the
+/// accent is needed here; a malformed or missing value falls back to the
+/// shipped orange. The accent foreground is chosen by WCAG contrast.
+fn valid_hex(value: &str) -> bool {
+    value.len() == 6 && value.as_bytes().iter().all(|byte| byte.is_ascii_hexdigit())
+}
+
+fn parse_palette_accent(text: &str, section: &str) -> Option<String> {
+    let mut active = false;
+    let mut accent = None;
+    for line in text.lines() {
+        let line = line.trim();
+        if line.starts_with('[') {
+            active = line == format!("[{section}]");
+            continue;
+        }
+        if !active {
+            continue;
+        }
+        let Some((key, value)) = line.split_once('=') else {
+            continue;
+        };
+        if key.trim() == "accent" {
+            let value = value.trim();
+            accent = valid_hex(value).then(|| value.to_string());
+        }
+    }
+    accent
+}
+
+fn load_palette_accent(light: bool) -> String {
+    let section = if light { "light" } else { "dark" };
+    let paths = env::var_os("HOME")
+        .map(|home| PathBuf::from(home).join(".config/bulba/palette"))
+        .into_iter()
+        .chain([PathBuf::from("/etc/bulba/palette")]);
+    for path in paths {
+        if let Ok(text) = fs::read_to_string(path) {
+            if let Some(accent) = parse_palette_accent(&text, section) {
+                return accent;
+            }
+        }
+    }
+    ACCENT_FALLBACK.to_string()
+}
+
+fn relative_luminance(r: u8, g: u8, b: u8) -> f64 {
+    let channel = |c: u8| {
+        let c = f64::from(c) / 255.0;
+        if c <= 0.04045 {
+            c / 12.92
+        } else {
+            ((c + 0.055) / 1.055).powf(2.4)
+        }
+    };
+    0.2126 * channel(r) + 0.7152 * channel(g) + 0.0722 * channel(b)
+}
+
+fn contrast_ratio(a: f64, b: f64) -> f64 {
+    let (lighter, darker) = if a > b { (a, b) } else { (b, a) };
+    (lighter + 0.05) / (darker + 0.05)
+}
+
+/// WCAG contrast picks black or white text for the accent background.
+fn accent_fg_color(accent: &str) -> &'static str {
+    let rgb = |start: usize| u8::from_str_radix(accent.get(start..start + 2)?, 16).ok();
+    let (Some(r), Some(g), Some(b)) = (rgb(0), rgb(2), rgb(4)) else {
+        return "000000";
+    };
+    let background = relative_luminance(r, g, b);
+    if contrast_ratio(0.0, background) >= contrast_ratio(1.0, background) {
+        "000000"
+    } else {
+        "ffffff"
+    }
+}
+
+fn launcher_css(accent: &str, accent_fg: &str) -> String {
+    format!(
+        "@define-color accent_bg_color #{accent};\n\
+         @define-color accent_fg_color #{accent_fg};\n\
+         {LAUNCHER_CSS}"
+    )
 }
 
 fn install_css() {
     let Some(display) = gtk::gdk::Display::default() else {
         return;
     };
+    let light = !adw::StyleManager::default().is_dark();
+    let accent = load_palette_accent(light);
     let provider = gtk::CssProvider::new();
-    provider.load_from_data(LAUNCHER_CSS);
+    provider.load_from_data(&launcher_css(&accent, accent_fg_color(&accent)));
     gtk::style_context_add_provider_for_display(
         &display,
         &provider,
@@ -1463,6 +2017,7 @@ fn build_ui(app: &gtk::Application) {
     window.add_css_class("launcher-window");
 
     let entries = Rc::new(load_entries());
+    let recent_files = Rc::new(load_recent_files(RECENT_FILE_LIMIT));
     let usage_path = usage_path();
     let usage = Rc::new(RefCell::new(
         usage_path
@@ -1520,36 +2075,51 @@ fn build_ui(app: &gtk::Application) {
         search: search.clone(),
         usage: usage.clone(),
         usage_path: usage_path.clone(),
+        confirm: Rc::new(RefCell::new(None)),
+        confirm_generation: Rc::new(Cell::new(0)),
     };
 
     let completions: Rc<RefCell<Vec<Option<String>>>> = Rc::new(RefCell::new(Vec::new()));
     let populate: Rc<dyn Fn(&str)> = Rc::new({
         let list = list.clone();
         let entries = entries.clone();
+        let recent_files = recent_files.clone();
         let usage = usage.clone();
         let handles = handles.clone();
         let completions = completions.clone();
+        let hint = hint.clone();
         move |query: &str| {
             while let Some(child) = list.first_child() {
                 list.remove(&child);
             }
             completions.borrow_mut().clear();
+            *handles.confirm.borrow_mut() = None;
+            handles
+                .confirm_generation
+                .set(handles.confirm_generation.get() + 1);
+            hint.set_text(footer_hint(query));
             let now = now_secs();
             let items = {
                 let usage = usage.borrow();
-                build_items(query, &entries, &usage, now)
+                build_items_with_files(query, &entries, &usage, now, recent_files.as_slice())
             };
+            let empty_hint = empty_state_hint(query, entries.len(), recent_files.len());
             let mut current = None;
             for item in &items {
+                if empty_hint.is_some() && item.action == Action::ClearSearch {
+                    continue;
+                }
                 if current != Some(item.section) {
                     list.append(&header_row(item.section));
                     completions.borrow_mut().push(None);
                     current = Some(item.section);
                 }
-                list.append(&result_row(item, &handles));
+                list.append(&result_row(item, &handles, query));
                 completions.borrow_mut().push(Some(item.completion.clone()));
             }
-            if items.is_empty() {
+            if let Some(text) = empty_hint {
+                list.append(&placeholder_row(text));
+            } else if items.is_empty() {
                 list.append(&placeholder_row("No results"));
             }
             if let Some(first) = first_selectable(&list) {
@@ -1604,6 +2174,14 @@ fn build_ui(app: &gtk::Application) {
                 move_selection(&list, 5);
                 glib::Propagation::Stop
             }
+            gtk::gdk::Key::Home => {
+                select_edge(&list, true);
+                glib::Propagation::Stop
+            }
+            gtk::gdk::Key::End => {
+                select_edge(&list, false);
+                glib::Propagation::Stop
+            }
             gtk::gdk::Key::Tab => {
                 autocomplete(&list, &search, &completions);
                 glib::Propagation::Stop
@@ -1622,6 +2200,18 @@ fn build_ui(app: &gtk::Application) {
                 && keyval.to_unicode() == Some('l') =>
             {
                 search.set_text("");
+                glib::Propagation::Stop
+            }
+            _ if modifiers.contains(gtk::gdk::ModifierType::CONTROL_MASK)
+                && keyval.to_unicode() == Some('p') =>
+            {
+                move_selection(&list, -1);
+                glib::Propagation::Stop
+            }
+            _ if modifiers.contains(gtk::gdk::ModifierType::CONTROL_MASK)
+                && keyval.to_unicode() == Some('n') =>
+            {
+                move_selection(&list, 1);
                 glib::Propagation::Stop
             }
             _ => glib::Propagation::Proceed,
@@ -2173,5 +2763,191 @@ mod tests {
 
         fs::remove_dir_all(&high).unwrap();
         fs::remove_dir_all(&low).unwrap();
+    }
+
+    #[test]
+    fn highlight_spans_mark_prefix_word_and_subsequence_matches() {
+        assert_eq!(highlight_spans("Firefox", "fi"), [(0, 2)]);
+        assert_eq!(highlight_spans("Firefox", "FIRE"), [(0, 4)]);
+        // Word prefix: "edit" starts the second word of "Text Editor".
+        assert_eq!(highlight_spans("Text Editor", "edit"), [(5, 9)]);
+        // Subsequence: matched characters merge into one span when adjacent.
+        assert_eq!(highlight_spans("Firefox", "fox"), [(0, 1), (5, 7)]);
+        assert_eq!(
+            highlight_spans("Firefox", "frf"),
+            [(0, 1), (2, 3), (4, 5)]
+        );
+        assert_eq!(highlight_spans("Büro", "bür"), [(0, 4)]);
+        assert_eq!(highlight_spans("Büro", "bro"), [(0, 1), (3, 5)]);
+        assert_eq!(highlight_spans("Files", "zz"), []);
+        assert_eq!(highlight_spans("Files", ""), []);
+        assert_eq!(highlight_spans("", "fi"), []);
+
+        // Markup is always escaped; only matched spans are bolded.
+        assert_eq!(
+            highlight_markup("A&B <tool>", "a"),
+            "<b>A</b>&amp;B &lt;tool&gt;"
+        );
+        assert_eq!(highlight_markup("<b>", ""), "&lt;b&gt;");
+        assert_eq!(highlight_markup("x < y", "zz"), "x &lt; y");
+    }
+
+    #[test]
+    fn destructive_actions_need_a_second_enter_within_three_seconds() {
+        let now = 1_000;
+        let (pending, decision) = confirm_decision(None, ActionKind::Restart, now);
+        assert_eq!(decision, ConfirmDecision::Confirm);
+        assert_eq!(
+            pending,
+            Some(PendingConfirm {
+                kind: ActionKind::Restart,
+                deadline: now + 3
+            })
+        );
+        // Second press inside the window runs, and clears the pending state.
+        let (pending, decision) = confirm_decision(pending, ActionKind::Restart, now + 2);
+        assert_eq!(decision, ConfirmDecision::Run);
+        assert_eq!(pending, None);
+        // Exactly on the deadline still counts.
+        let (armed, _) = confirm_decision(None, ActionKind::Shutdown, now);
+        let (_, decision) = confirm_decision(armed, ActionKind::Shutdown, now + 3);
+        assert_eq!(decision, ConfirmDecision::Run);
+        // Expired: the press only re-arms.
+        let (rearmed, decision) = confirm_decision(armed, ActionKind::Shutdown, now + 4);
+        assert_eq!(decision, ConfirmDecision::Confirm);
+        assert_eq!(rearmed.map(|pending| pending.deadline), Some(now + 7));
+        // A different action never inherits the confirmation.
+        let (_, decision) = confirm_decision(armed, ActionKind::Restart, now + 1);
+        assert_eq!(decision, ConfirmDecision::Confirm);
+        // Non-destructive actions run at once.
+        let (pending, decision) = confirm_decision(armed, ActionKind::Lock, now + 1);
+        assert_eq!(decision, ConfirmDecision::Run);
+        assert_eq!(pending, None);
+    }
+
+    #[test]
+    fn recent_files_keep_only_existing_local_files() {
+        assert_eq!(
+            file_uri_path("file:///tmp/a%20b.txt"),
+            Some(PathBuf::from("/tmp/a b.txt"))
+        );
+        assert_eq!(
+            file_uri_path("file://localhost/tmp/x"),
+            Some(PathBuf::from("/tmp/x"))
+        );
+        assert_eq!(file_uri_path("https://example.com/a"), None);
+        assert_eq!(file_uri_path("file://remote/tmp/x"), None);
+        assert_eq!(file_uri_path("file:///tmp/%zz"), None);
+
+        let exists = |path: &Path| path == Path::new("/tmp/keep.txt");
+        let uris = [
+            "file:///tmp/keep.txt".to_string(),
+            "file:///tmp/missing.txt".to_string(),
+            "file:///tmp/keep.txt".to_string(),
+            "https://x/y".to_string(),
+            "file:///tmp/other.txt".to_string(),
+        ];
+        assert_eq!(
+            recent_file_paths(&uris, exists),
+            [PathBuf::from("/tmp/keep.txt")]
+        );
+
+        let files = [
+            PathBuf::from("/a/Report.pdf"),
+            PathBuf::from("/a/report.txt"),
+            PathBuf::from("/a/notes.md"),
+        ];
+        assert_eq!(filter_recent_files(&files, "rep", 2).len(), 2);
+        assert_eq!(filter_recent_files(&files, "REP", 1), [files[0].clone()]);
+        assert_eq!(filter_recent_files(&files, "", 2).len(), 2);
+        assert!(filter_recent_files(&files, "zz", 3).is_empty());
+    }
+
+    #[test]
+    fn palette_accent_is_read_from_the_section_and_validated() {
+        let text = "[dark]\naccent=ffa62b\n[light]\naccent=2255aa\n";
+        assert_eq!(parse_palette_accent(text, "dark").as_deref(), Some("ffa62b"));
+        assert_eq!(
+            parse_palette_accent(text, "light").as_deref(),
+            Some("2255aa")
+        );
+        assert_eq!(parse_palette_accent("[dark]\naccent=red\n", "dark"), None);
+        assert_eq!(parse_palette_accent("[dark]\naccent=12345\n", "dark"), None);
+        assert_eq!(parse_palette_accent("[dark]\naccent=1234567\n", "dark"), None);
+        // No section header means no value, and a later valid value wins.
+        assert_eq!(parse_palette_accent("accent=ffa62b\n", "dark"), None);
+        assert_eq!(
+            parse_palette_accent("[dark]\naccent=bad\naccent=00aa00\n", "dark").as_deref(),
+            Some("00aa00")
+        );
+        assert_eq!(
+            parse_palette_accent("[light]\naccent=00aa00\n", "dark"),
+            None
+        );
+
+        // WCAG picks black on the bright orange, white on black.
+        assert_eq!(accent_fg_color("ffa62b"), "000000");
+        assert_eq!(accent_fg_color("000000"), "ffffff");
+        assert_eq!(accent_fg_color("ffffff"), "000000");
+        assert_eq!(accent_fg_color("nothex"), "000000");
+        assert!(launcher_css("ffa62b", "000000").contains("@define-color accent_bg_color #ffa62b;"));
+    }
+
+    #[test]
+    fn actions_and_recent_files_fill_the_empty_and_matching_queries() {
+        let entries = vec![app("Files")];
+        let usage = UsageStore::parse("files.desktop\t3\t1000000\n");
+        let files = [PathBuf::from("/tmp/report.pdf")];
+
+        // Empty query: recently used apps, then the Recent files section.
+        let empty = build_items_with_files("", &entries, &usage, NOW, &files);
+        assert_eq!(empty[0].section, Section::Recent);
+        assert_eq!(empty[1].section, Section::RecentFiles);
+        let actions: Vec<&str> = empty
+            .iter()
+            .filter(|item| item.section == Section::Actions)
+            .map(|item| item.title.as_str())
+            .collect();
+        assert_eq!(actions, ["Lock", "Suspend", "Restart", "Shut Down"]);
+
+        assert!(actions_visible(""));
+        assert!(actions_visible("lo"));
+        assert!(actions_visible("lock"));
+        assert!(actions_visible("power"));
+        assert!(actions_visible("logout"));
+        assert!(!actions_visible("l"));
+        assert!(!actions_visible("fi"));
+
+        let lock = build_items("lock", &entries, &usage, NOW);
+        assert_eq!(lock[0].section, Section::Actions);
+        assert_eq!(lock[0].title, "Lock");
+        assert_eq!(lock.len(), 4);
+
+        // A file-name prefix match shows up in the Recent section.
+        let matched = build_items_with_files("rep", &entries, &usage, NOW, &files);
+        assert!(matched
+            .iter()
+            .any(|item| item.section == Section::RecentFiles && item.title == "report.pdf"));
+    }
+
+    #[test]
+    fn footer_hint_follows_the_query_mode() {
+        assert!(footer_hint("").contains("Ctrl+P/N"));
+        assert!(footer_hint("2+2").contains("copies the result"));
+        assert!(footer_hint(">ls").contains("terminal"));
+        assert!(footer_hint("www.x.org").contains("opens the link"));
+        assert!(footer_hint("lock").contains("activates"));
+    }
+
+    #[test]
+    fn empty_state_hint_only_when_nothing_can_be_listed() {
+        assert_eq!(
+            empty_state_hint("", 0, 0),
+            Some("Type to search apps, files, or math")
+        );
+        assert_eq!(empty_state_hint("  ", 0, 0), Some("Type to search apps, files, or math"));
+        assert_eq!(empty_state_hint("", 1, 0), None);
+        assert_eq!(empty_state_hint("", 0, 1), None);
+        assert_eq!(empty_state_hint("fi", 0, 0), None);
     }
 }

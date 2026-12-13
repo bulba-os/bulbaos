@@ -110,10 +110,10 @@ recipe format does not hide those limitations.
 
 ## Included recipes
 
-`INDEX.toml` is the machine-readable catalog. The current tree contains 55
-recipes: 9 official and 46 community. It records each package name, version,
+`INDEX.toml` is the machine-readable catalog. The current tree contains 65
+recipes: 9 official and 56 community. It records each package name, version,
 description, SPDX license and channel. All recipes pin their sources and declare an
-SPDX license; 48 define a check phase. `INDEX.toml` is not a signed package or
+SPDX license; 58 define a check phase. `INDEX.toml` is not a signed package or
 remote recipe repository index.
 
 | Package | Version | SPDX license |
@@ -121,6 +121,8 @@ remote recipe repository index.
 | bat | 0.27.0 | MIT OR Apache-2.0 |
 | bottom | 0.15.0 | MIT |
 | bzip2 | 1.0.8 | BSD-4-Clause |
+| ccache | 4.11.3 | GPL-3.0-or-later |
+| cmake | 4.5.1 | BSD-3-Clause |
 | colordiff | 1.0.22 | GPL-2.0-or-later |
 | curl | 8.23.0 | curl |
 | delta | 0.23.0 | MIT |
@@ -135,6 +137,8 @@ remote recipe repository index.
 | fdupes | 2.5.2 | MIT |
 | file | 5.45 | BSD-2-Clause |
 | fzf | 0.75.0 | MIT |
+| git | 2.56.1 | GPL-2.0-or-later |
+| gperftools | 2.16 | BSD-3-Clause |
 | gzip | 1.13 | GPL-3.0-or-later AND LGPL-2.1-or-later |
 | hello | 1.0.0 | MIT |
 | htop | 3.5.3 | GPL-2.0-or-later |
@@ -145,13 +149,17 @@ remote recipe repository index.
 | lazygit | 0.66.3 | MIT |
 | less | 710 | GPL-3.0-or-later |
 | lsof | 4.99.5 | BSD-4-Clause |
+| ltrace | 0.7.3 | GPL-2.0-or-later |
 | lz4 | 1.11.1 | BSD-2-Clause |
+| meson | 1.5.2 | Apache-2.0 |
 | micro | 2.0.15 | MIT |
 | mtr | 0.95 | GPL-2.0-or-later |
 | nano | 9.3 | GPL-3.0-or-later |
 | ncdu | 1.22 | MIT |
+| ninja | 1.13.0 | Apache-2.0 |
 | p7zip | 17.06 | LGPL-2.1-or-later |
 | parallel | 20261122 | GPL-3.0-or-later |
+| pkgconf | 2.5.1 | ISC |
 | procs | 0.14.12 | MIT |
 | pv | 1.9.27 | GPL-3.0-or-later |
 | ripgrep | 16.0.0 | MIT OR Apache-2.0 |
@@ -159,12 +167,14 @@ remote recipe repository index.
 | screen | 5.0.1 | GPL-3.0-or-later |
 | sd | 1.1.0 | MIT |
 | socat | 1.8.1.3 | GPL-2.0-or-later |
+| sqlite | 3.50.4 | blessing |
 | starship | 1.27.0 | ISC |
 | strace | 6.15 | LGPL-2.1-or-later |
 | task-spooler | 1.0.4 | GPL-2.0-or-later |
 | tmux | 3.8 | ISC |
 | tree | 2.2.1 | GPL-2.0-or-later |
 | unzip | 6.0 | Info-ZIP |
+| valgrind | 3.28.1 | GPL-2.0-or-later |
 | wget | 1.25.0 | GPL-3.0-or-later |
 | which | 2.23 | GPL-3.0-or-later AND GPL-2.0-or-later AND LGPL-2.0-or-later |
 | xz | 5.8.1 | 0BSD AND GPL-2.0-or-later AND LGPL-2.1-or-later |
@@ -177,6 +187,14 @@ remote recipe repository index.
 The official channel contains jq, ripgrep, fd, fzf, nano, htop, tmux, zoxide and
 bat. These are baseline-safe, simple and smoke-tested. All nine define check
 commands. Every other recipe is in the community channel.
+
+Developer-toolchain candidates not added in this wave, with reasons:
+`bear`, `cppcheck`, `mold` and `universal-ctags` wait for a later wave;
+`scc`, `shfmt`, `gh` and `tokei` need the vendored Go/Rust source decision
+first; `rustc`/`cargo`, `clang`/LLVM and `nodejs`/`npm` are too large for a
+recipe and `gcc`/`binutils` belong to the toolchain image
+(`TOOLCHAIN_DIR`), not the package catalog; `shellcheck` and `hadolint` need a
+Haskell toolchain; `python3` waits on the base Python decision.
 
 Build every recipe, including dependency ordering and the sandbox, with:
 

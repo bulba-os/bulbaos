@@ -1,0 +1,25 @@
+[package]
+name = "cmake"
+version = "4.5.1"
+release = 1
+arch = "x86_64"
+desc = "Cross-platform build system generator"
+license = "BSD-3-Clause"
+deps = ["glibc", "curl"]
+provides = ["cmake", "ctest", "cpack"]
+conflicts = []
+
+[[source]]
+url = "https://github.com/Kitware/CMake/releases/download/v4.5.1/cmake-4.5.1.tar.gz"
+blake3 = "7e68ed7d5829c4230756435de1d1b8481ff91b2c8cee90b733dfddb42805e534"
+extract = true
+strip = 1
+
+[build]
+env = { CFLAGS = "-O2 -pipe", CXXFLAGS = "-O2 -pipe" }
+# Bootstrap leaves the GHS generator object out of the link while cmake.cxx
+# references it; the Green Hills generator is irrelevant on Linux.
+prepare = ["sed -i '/cmGlobalGhsMultiGenerator/d' Source/cmake.cxx"]
+build = ["./bootstrap --prefix=\"$PREFIX\" --parallel=\"$(nproc)\" --system-curl", "make"]
+check = ["./bin/cmake --version", "./bin/ctest --version"]
+install = ["make DESTDIR=\"$DESTDIR\" install", "install -Dm644 LICENSE.rst \"$DESTDIR/usr/share/licenses/cmake/LICENSE.rst\""]

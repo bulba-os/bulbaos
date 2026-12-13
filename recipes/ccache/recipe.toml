@@ -1,0 +1,21 @@
+[package]
+name = "ccache"
+version = "4.11.3"
+release = 1
+arch = "x86_64"
+desc = "Compiler cache"
+license = "GPL-3.0-or-later"
+deps = ["glibc", "cmake", "zstd"]
+provides = ["ccache"]
+conflicts = []
+
+[[source]]
+url = "https://github.com/ccache/ccache/releases/download/v4.11.3/ccache-4.11.3.tar.xz"
+blake3 = "4f7d8658ff78757bc984a6e17c4f674527ad829af630ea37a1468eef80378579"
+extract = true
+strip = 1
+
+[build]
+build = ["cmake -S . -B build -DCMAKE_INSTALL_PREFIX=\"$PREFIX\" -DCMAKE_BUILD_TYPE=Release -DENABLE_DOCUMENTATION=OFF -DENABLE_TESTING=OFF -DREDIS_STORAGE_BACKEND=OFF -DHTTP_STORAGE_BACKEND=OFF", "cmake --build build --parallel"]
+check = ["./build/ccache --version", "printf 'int main(void){return 0;}\\n' > smoke.c && CCACHE_DIR=\"$PWD/.ccache\" ./build/ccache gcc -c smoke.c -o smoke.o"]
+install = ["cmake --install build", "install -Dm644 LICENSE.adoc \"$DESTDIR/usr/share/licenses/ccache/LICENSE\""]

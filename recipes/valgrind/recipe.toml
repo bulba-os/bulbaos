@@ -1,0 +1,24 @@
+[package]
+name = "valgrind"
+version = "3.28.1"
+release = 1
+arch = "x86_64"
+desc = "Dynamic binary instrumentation and memory debugger"
+license = "GPL-2.0-or-later"
+deps = ["glibc"]
+provides = ["valgrind"]
+conflicts = []
+
+[[source]]
+url = "https://sourceware.org/pub/valgrind/valgrind-3.28.1.tar.bz2"
+blake3 = "90945ea5701d5eb1c378627071ebb222f8d754c9e3c255afb63a61a292fa5842"
+extract = false
+
+[build]
+env = { CFLAGS = "-O2 -pipe" }
+prepare = ["mkdir valgrind-src && bsdtar -xf \"$SRC_DIR/valgrind-3.28.1.tar.bz2\" -C valgrind-src --strip-components 1"]
+build = ["cd valgrind-src && ./configure --prefix=\"$PREFIX\"", "cd valgrind-src && make"]
+# Memcheck cannot start on a host whose ld.so lacks the redirection symbols
+# valgrind requires (stripped glibc); tool=none still exercises the core engine.
+check = ["cd valgrind-src && ./vg-in-place --version", "cd valgrind-src && ./vg-in-place --tool=none /bin/true"]
+install = ["cd valgrind-src && make DESTDIR=\"$DESTDIR\" install", "install -Dm644 valgrind-src/COPYING \"$DESTDIR/usr/share/licenses/valgrind/COPYING\""]

@@ -1,0 +1,22 @@
+[package]
+name = "gperftools"
+version = "2.16"
+release = 1
+arch = "x86_64"
+desc = "High-performance malloc (tcmalloc) and profiling tools"
+license = "BSD-3-Clause"
+deps = ["glibc", "libunwind"]
+provides = ["gperftools", "libtcmalloc", "pprof"]
+conflicts = []
+
+[[source]]
+url = "https://github.com/gperftools/gperftools/releases/download/gperftools-2.16/gperftools-2.16.tar.gz"
+blake3 = "01f19aa0606c4bac5c36bc4211957ce6ade1bd9ebfe8520afe2c654c80b36f14"
+extract = true
+strip = 1
+
+[build]
+env = { CFLAGS = "-O2 -pipe", CXXFLAGS = "-O2 -pipe" }
+build = ["./configure --prefix=\"$PREFIX\"", "make"]
+check = ["./pprof --help 2>&1 | grep -qi pprof"]
+install = ["make DESTDIR=\"$DESTDIR\" install", "install -Dm644 COPYING \"$DESTDIR/usr/share/licenses/gperftools/COPYING\""]

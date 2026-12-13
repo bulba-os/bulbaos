@@ -1,0 +1,58 @@
+===== stage 1 'verify' - agent v1 (1 of 2) =====
+Dispatch as: bulba-reviewer (fresh context, read-only)
+Task launcher-polish - stage 1 'verify' (parallel) - agent v1 (1 of 2)
+
+ANGLE: claims against code tests tampering
+You own only this angle. Other agents cover different angles; do not duplicate them.
+
+RULES
+- Read-only: never edit, fix, or commit.
+- Run every command yourself. No claim counts without fresh output in your reply.
+- Do not weaken, skip, delete, or xfail a test or fixture.
+- A missing acceptance check is ISSUES. If evidence is unavailable, return incomplete.
+- incomplete does not count as a pass; the stage stays open.
+
+PREVIOUS STAGE REPORTS (claims to verify, not truth)
+### i1 - highlight actions confirm recent files keys accent footer
+# launcher-polish i1 (general) — implementer report
+
+Agent: i1
+Status: complete. Partition respected only de/bulba-launcher/src/main.rs changed no git operations.
+Evidence cargo test -p bulba-launcher21 passed0 failed0 ignored (14 existing+7 new) cargo build -p bulba-launcher finished no warnings Xvfb captures600x420 all viewed no clipping /tmp/opencode/launcher-shots/frames/01-highlight-fi.png 02-actions-lock.png 03-confirm-restart.png 04-recent-files.png 04d-notes-query.png 05-calc.png 06-palette-accent.png 07-empty-state.png Accent pixel histogram fallback #FFA62B palette fixture #FF3B6B same19639px pill area Recent files fixture4 stored URIs missing file filtered3 rows newest first.
+Report 1 highlight_spans(name,query) byte spans (prefix word prefix greedy merged subsequence case-insensitive unicode-safe) highlight_markup escapes Pango markup bolds only spans Applied app recent app file rows 2 Actions section symbolic icons Lock (loginctl lock-session) Suspend (systemctl suspend) Restart (systemctl reboot) Shut Down (systemctl poweroff) Shown empty query trigger words (lock power logout... from2 chars) Restart/Shut Down arm3s second-Enter confirm pure confirm_decision generation counter stale timer cannot clear newer confirm Spawn failures footer like app launches 3 Recent files gtk::RecentManager only local existing file:// paths deduplicated newest first max3 rows Recent section query prefix-matches file names opens default app 4 Ctrl+P/N move Home/End first/last existing arrows PageUp/Down Tab Enter Ctrl+L kept 5 Accent ~/.config/bulba/palette then /etc/bulba/palette [dark]/[light] 6-hex validation WCAG foreground @define-color accent_bg_color/accent_fg_color fallback #ffa62b selection pill @accent_bg_color 6 Empty environment hint row "Type to search apps, files, or math" (UI placeholder build_items keeps clear-search fallback existing tests green) 7 Context footer base keys calculator "Enter copies the result" terminal URL action wording dim caption Limitation empty-state screenshot forces zero apps stripped HOME/XDG_DATA_DIRS real install always apps logs Adwaita schema critical artificial environment confirm shot inside3s window.
+
+Reply: findings first (path:line, what breaks, why), then exactly:
+Agent: v1
+Status: PASS | ISSUES | incomplete
+Evidence: <commands and pass/fail/skip counts>
+Issues: <numbered list, or none>
+
+===== stage 1 'verify' - agent v2 (2 of 2) =====
+Dispatch as: bulba-verifier (fresh context, read-only)
+Task launcher-polish - stage 1 'verify' (parallel) - agent v2 (2 of 2)
+
+ANGLE: behaviour under destructive confirm timeout recent stale empty env
+You own only this angle. Other agents cover different angles; do not duplicate them.
+
+RULES
+- Read-only: never edit, fix, or commit.
+- Run every command yourself. No claim counts without fresh output in your reply.
+- Do not weaken, skip, delete, or xfail a test or fixture.
+- A missing acceptance check is ISSUES. If evidence is unavailable, return incomplete.
+- incomplete does not count as a pass; the stage stays open.
+
+PREVIOUS STAGE REPORTS (claims to verify, not truth)
+### i1 - highlight actions confirm recent files keys accent footer
+# launcher-polish i1 (general) — implementer report
+
+Agent: i1
+Status: complete. Partition respected only de/bulba-launcher/src/main.rs changed no git operations.
+Evidence cargo test -p bulba-launcher21 passed0 failed0 ignored (14 existing+7 new) cargo build -p bulba-launcher finished no warnings Xvfb captures600x420 all viewed no clipping /tmp/opencode/launcher-shots/frames/01-highlight-fi.png 02-actions-lock.png 03-confirm-restart.png 04-recent-files.png 04d-notes-query.png 05-calc.png 06-palette-accent.png 07-empty-state.png Accent pixel histogram fallback #FFA62B palette fixture #FF3B6B same19639px pill area Recent files fixture4 stored URIs missing file filtered3 rows newest first.
+Report 1 highlight_spans(name,query) byte spans (prefix word prefix greedy merged subsequence case-insensitive unicode-safe) highlight_markup escapes Pango markup bolds only spans Applied app recent app file rows 2 Actions section symbolic icons Lock (loginctl lock-session) Suspend (systemctl suspend) Restart (systemctl reboot) Shut Down (systemctl poweroff) Shown empty query trigger words (lock power logout... from2 chars) Restart/Shut Down arm3s second-Enter confirm pure confirm_decision generation counter stale timer cannot clear newer confirm Spawn failures footer like app launches 3 Recent files gtk::RecentManager only local existing file:// paths deduplicated newest first max3 rows Recent section query prefix-matches file names opens default app 4 Ctrl+P/N move Home/End first/last existing arrows PageUp/Down Tab Enter Ctrl+L kept 5 Accent ~/.config/bulba/palette then /etc/bulba/palette [dark]/[light] 6-hex validation WCAG foreground @define-color accent_bg_color/accent_fg_color fallback #ffa62b selection pill @accent_bg_color 6 Empty environment hint row "Type to search apps, files, or math" (UI placeholder build_items keeps clear-search fallback existing tests green) 7 Context footer base keys calculator "Enter copies the result" terminal URL action wording dim caption Limitation empty-state screenshot forces zero apps stripped HOME/XDG_DATA_DIRS real install always apps logs Adwaita schema critical artificial environment confirm shot inside3s window.
+
+Reply: findings first (path:line, what breaks, why), then exactly:
+Agent: v2
+Status: PASS | ISSUES | incomplete
+Evidence: <commands and pass/fail/skip counts>
+Issues: <numbered list, or none>
+

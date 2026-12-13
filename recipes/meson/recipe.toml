@@ -1,0 +1,20 @@
+[package]
+name = "meson"
+version = "1.5.2"
+release = 1
+arch = "x86_64"
+desc = "High-productivity build system"
+license = "Apache-2.0"
+deps = ["glibc"]
+provides = ["meson"]
+conflicts = []
+
+[[source]]
+url = "https://github.com/mesonbuild/meson/releases/download/1.5.2/meson-1.5.2.tar.gz"
+blake3 = "78a44a7ca77314282ead9f1443e18ccec81ab350d6dd5f3c72db8dece27b03e4"
+extract = true
+strip = 1
+
+[build]
+check = ["python3 meson.py --version", "python3 meson.py setup --help | grep -q builddir"]
+install = ["python3 -m pip install --no-index --no-build-isolation --disable-pip-version-check --break-system-packages --ignore-installed --no-compile --prefix=\"$DESTDIR$PREFIX\" .", "install -Dm644 COPYING \"$DESTDIR/usr/share/licenses/meson/COPYING\""]

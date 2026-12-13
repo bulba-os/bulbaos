@@ -1,0 +1,22 @@
+[package]
+name = "ltrace"
+version = "0.7.3"
+release = 1
+arch = "x86_64"
+desc = "Library call tracer"
+license = "GPL-2.0-or-later"
+deps = ["glibc", "elfutils", "libunwind"]
+provides = ["ltrace"]
+conflicts = []
+
+[[source]]
+url = "https://alioth-archive.debian.org/releases/ltrace/ltrace/0.7.3/ltrace-0.7.3.tar.gz"
+blake3 = "4c3fb64c1bf8d5de63968615e4b7b8005f404fd8416ed8ce3a1aa35d9654cd48"
+extract = true
+strip = 1
+
+[build]
+env = { CFLAGS = "-O2 -pipe -std=gnu89" }
+build = ["./configure --prefix=\"$PREFIX\"", "make CFLAGS=\"-O2 -pipe -std=gnu89 -w\" AM_CFLAGS="]
+check = ["./ltrace -V"]
+install = ["make DESTDIR=\"$DESTDIR\" install", "install -Dm644 COPYING \"$DESTDIR/usr/share/licenses/ltrace/COPYING\""]

@@ -1,0 +1,22 @@
+[package]
+name = "pkgconf"
+version = "2.5.1"
+release = 1
+arch = "x86_64"
+desc = "Package compiler and linker flags resolver, pkg-config compatible"
+license = "ISC"
+deps = ["glibc"]
+provides = ["pkgconf", "pkg-config"]
+conflicts = []
+
+[[source]]
+url = "https://distfiles.dereferenced.org/pkgconf/pkgconf-2.5.1.tar.xz"
+blake3 = "c524d73c938e7382d3c12c9cfba16ed32ee092ab21b3e9659a095b5628ea2e88"
+extract = true
+strip = 1
+
+[build]
+env = { CFLAGS = "-O2 -pipe" }
+build = ["./configure --prefix=\"$PREFIX\"", "make"]
+check = ["./pkgconf --version", "printf 'Name: smoke\\nDescription: smoke\\nVersion: 1.0\\nLibs: -lm\\n' > smoke.pc && PKG_CONFIG_PATH=. ./pkgconf --libs smoke | grep -q -- -lm"]
+install = ["make DESTDIR=\"$DESTDIR\" install", "install -Dm644 COPYING \"$DESTDIR/usr/share/licenses/pkgconf/COPYING\""]

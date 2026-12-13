@@ -22,6 +22,20 @@ license = "BSD-4-Clause"
 channel = "community"
 
 [[package]]
+name = "ccache"
+version = "4.11.3"
+desc = "Compiler cache"
+license = "GPL-3.0-or-later"
+channel = "community"
+
+[[package]]
+name = "cmake"
+version = "4.5.1"
+desc = "Cross-platform build system generator"
+license = "BSD-3-Clause"
+channel = "community"
+
+[[package]]
 name = "colordiff"
 version = "1.0.22"
 desc = "Colored diff output with per-file-type color schemes"
@@ -120,6 +134,20 @@ license = "MIT"
 channel = "official"
 
 [[package]]
+name = "git"
+version = "2.56.1"
+desc = "Distributed version control system"
+license = "GPL-2.0-or-later"
+channel = "community"
+
+[[package]]
+name = "gperftools"
+version = "2.16"
+desc = "High-performance malloc (tcmalloc) and profiling tools"
+license = "BSD-3-Clause"
+channel = "community"
+
+[[package]]
 name = "gzip"
 version = "1.13"
 desc = "GNU compression and decompression utility"
@@ -190,10 +218,24 @@ license = "BSD-4-Clause"
 channel = "community"
 
 [[package]]
+name = "ltrace"
+version = "0.7.3"
+desc = "Library call tracer"
+license = "GPL-2.0-or-later"
+channel = "community"
+
+[[package]]
 name = "lz4"
 version = "1.11.1"
 desc = "LZ4 compression tools and library"
 license = "BSD-2-Clause"
+channel = "community"
+
+[[package]]
+name = "meson"
+version = "1.5.2"
+desc = "High-productivity build system"
+license = "Apache-2.0"
 channel = "community"
 
 [[package]]
@@ -225,6 +267,13 @@ license = "MIT"
 channel = "community"
 
 [[package]]
+name = "ninja"
+version = "1.13.0"
+desc = "Small build system with a focus on speed"
+license = "Apache-2.0"
+channel = "community"
+
+[[package]]
 name = "p7zip"
 version = "17.06"
 desc = "7-Zip file archiver with high compression ratio"
@@ -236,6 +285,13 @@ name = "parallel"
 version = "20261122"
 desc = "Run shell commands in parallel across jobs and hosts"
 license = "GPL-3.0-or-later"
+channel = "community"
+
+[[package]]
+name = "pkgconf"
+version = "2.5.1"
+desc = "Package compiler and linker flags resolver, pkg-config compatible"
+license = "ISC"
 channel = "community"
 
 [[package]]
@@ -288,6 +344,13 @@ license = "GPL-2.0-or-later"
 channel = "community"
 
 [[package]]
+name = "sqlite"
+version = "3.50.4"
+desc = "SQL database engine command-line tool and library"
+license = "blessing"
+channel = "community"
+
+[[package]]
 name = "starship"
 version = "1.27.0"
 desc = "Minimal cross-shell prompt"
@@ -327,6 +390,13 @@ name = "unzip"
 version = "6.0"
 desc = "ZIP archive extraction utility"
 license = "Info-ZIP"
+channel = "community"
+
+[[package]]
+name = "valgrind"
+version = "3.28.1"
+desc = "Dynamic binary instrumentation and memory debugger"
+license = "GPL-2.0-or-later"
 channel = "community"
 
 [[package]]

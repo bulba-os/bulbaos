@@ -1,0 +1,22 @@
+[package]
+name = "sqlite"
+version = "3.50.4"
+release = 1
+arch = "x86_64"
+desc = "SQL database engine command-line tool and library"
+license = "blessing"
+deps = ["glibc"]
+provides = ["sqlite3", "libsqlite3"]
+conflicts = []
+
+[[source]]
+url = "https://www.sqlite.org/2025/sqlite-autoconf-3500400.tar.gz"
+blake3 = "5600933dad8d2f30eba0a07688263affaf14de9c3c84621052fea473ecb307b8"
+extract = true
+strip = 1
+
+[build]
+env = { CFLAGS = "-O2 -pipe" }
+build = ["./configure --prefix=\"$PREFIX\"", "make"]
+check = ["./sqlite3 --version", "printf '%s\\n' 'create table t(x);insert into t values(41+1);select x from t;' | ./sqlite3 :memory: | grep -qx 42"]
+install = ["make DESTDIR=\"$DESTDIR\" install"]

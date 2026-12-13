@@ -1,0 +1,22 @@
+[package]
+name = "git"
+version = "2.56.1"
+release = 1
+arch = "x86_64"
+desc = "Distributed version control system"
+license = "GPL-2.0-or-later"
+deps = ["glibc", "curl", "openssl", "expat"]
+provides = ["git"]
+conflicts = []
+
+[[source]]
+url = "https://mirrors.edge.kernel.org/pub/software/scm/git/git-2.56.1.tar.xz"
+blake3 = "5e2bf88828f5eecf963b2df85fc5d7959025154879c1ace4787f4db3c4884125"
+extract = true
+strip = 1
+
+[build]
+env = { CFLAGS = "-O2 -pipe -std=gnu11" }
+build = ["./configure --prefix=\"$PREFIX\" --with-curl --with-openssl --without-tcltk", "make"]
+check = ["./git --version", "./git init -q smoke-repo && ./git -C smoke-repo rev-parse --git-dir && rm -rf smoke-repo"]
+install = ["make DESTDIR=\"$DESTDIR\" install", "install -Dm644 COPYING \"$DESTDIR/usr/share/licenses/git/COPYING\""]
