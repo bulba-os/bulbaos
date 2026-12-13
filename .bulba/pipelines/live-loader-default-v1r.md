@@ -1,0 +1,12 @@
+# live-loader-default reverify v1 — claims against code tests tampering
+
+No breaks:
+- post-build:87-95 single hunk HEAD (@@ -84,17 +84,15 @@ +4/-6) mkdir -p entries+heredoc loader.conf (default bulba/timeout1) deleted replaced comment+rm -rf "$TARGET/boot/loader" (:95) systemd-boot binary copy retained verbatim (HEAD:88-92 now:90-94 +2 comment lines) deletion dead block+comment only no other hunks.
+- Consumer audit independent grep -rn 'boot/loader' scripts installer overlay boot Makefile test only hits post-build:89 comment :95 rm -rf loader.conf hits post-build comment bulba-install:360 own ESP copy under BOOT="$TARGET/boot/efi" (:326 ESP mounted:276-277 also:355,368,374) test ESP assertions (test:215,336-341 /mnt/esp/loader/... $ESP/loader/...) no consumer reads live-rootfs $TARGET/boot/loader mkiso-uefi:84-88 stages only EFI/BOOT+EFI/Linux ESP bulba-boot main:30 enumerates \EFI\Linux mkiso copies squashfs passively installer systemd-boot loader.conf/entries unchanged HEAD (only added bulba-boot-branch comment mentioning loader.conf) installer/test diffs concurrent bulba-boot hunks not task test deletions=1 replaced parser-choices line no assertion weakened systemd-boot ESP assertions intact removal needs no tie-literal test.
+- Squashfs (extracted /bulba/rootfs.squashfs build/bulbaos.iso xorriso copy /tmp/opencode/v1-verify/rootfs.squashfs) unsquashfs -ll boot only bzImage(19868352)+initramfs-linux.img(28107639) unsquashfs -cat boot/loader/loader.conf fails exit2 no matches full listing grep boot/loader|loader.conf=0 usr/lib/systemd/boot/efi/systemd-bootx64.efi present142016B.
+- Gate artifacts bulba-uefi-test-bxhz9x68/ (logs07:42-07:45Z after ISO07:40) live Booting BulbaOS0.2.0(live) B03 verified INSTALL_DONE BULBA_DONE...:0x4 installed bulba-uefi login BULBA_DONE...:0x3 incl ESP loader.conf default switch bulba-recovery.conf recovery You are in rescue mode+root account is locked+Press Enter to continue (test gate criterion test:371-379 no BULBA_DONE by design root locked).
+
+Agent: v1
+Status: PASS
+Evidence: git diff HEAD post-build 1 hunk (entries/loader.conf gone rm -rf present binary retained) bash -n PASS consumer grep PASS (0 live-rootfs consumers installer ESP:360 unaffected) squashfs copy PASS (-cat exit2 /boot bzImage+initramfs only systemd-bootx64.efi142016B) gate serials live/installed BULBA_DONE_*:0 + recovery rescue PASS ISO1.8G bulbaos.iso2026-12-13 07:40.
+Issues: none
