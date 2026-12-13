@@ -1,0 +1,30 @@
+===== stage 1 'fix' - agent f1 (1 of 1) =====
+Dispatch as: bulba-implementer (fresh context)
+Task shell-ux - stage 1 'fix' (serial) - agent f1 (1 of 1)
+
+ANGLE: break cc ref cycles async bluetooth battery all entries
+You own only this angle. Other agents cover different angles; do not duplicate them.
+
+RULES
+- Exactly one task, smallest diff. No git commit, push, reset, or checkout.
+- Test-first where practical; run the task's tests and read the real output.
+- Do not tick the plan. Report files, commands, counts, risks.
+- If blocked, stop and name the missing fact.
+
+PREVIOUS STAGE REPORTS (inputs; do not re-derive them)
+### i1 - dynamic app list overview cards dock exec battery cc resync workspace sync
+# shell-ux i1 (general) — implementer report
+
+Status complete S5 S7 S9 S11 S12 S6 complete within IPC compositor exposes S10 verified only one gap confirmed.
+Evidence cargo test -p bulba-shell13 passed0 failed (8 baseline+5 new) cargo fmt --check clean cargo build no warnings PSS (debug build Xvfb /proc/<worker>/smaps_rollup)112443kB dock only idle156501kB Control Center open RSS211324→213516kB Screenshots viewed /var/tmp/bulba-demo/shots final_dock_battery.png final_battery.png final_dock.png final_overview.png final_cc.png overview_ws1.png/overview_ws3.png cc_before.png/cc_after.png reload_pair.png d_pair.png.
+Report de/bulba-shell/src/main.rs only no git ops S5 app list Rc<RefCell<Vec<AppEntry>>> model XDG data home+dirs per-id precedence GenericName+Keywords parsed Gio file monitors applications dirs re-read rebuild dock+pinned row Proved live adding .desktop shifted pinned row real icon appeared (d_pair.png) Tooltips name+GenericName Keywords dock role matching S6 workspace cards shared WorkspaceUi click switches comp workspace IPC card selected state driven IPC reply not click Pinned row real entries/icons Window titles per workspace not possible partition comp IPC only accepts workspace [n] close display-* no window-list command Documented code no titles invented S7 dock buttons real desktop entries matched role id/name/GenericName/Keywords/Exec launch existing Exec parser real icons Missing roles skipped instead faking Files terminal Auto-hide threshold dock_hot_zone(shell_height, measured_dock_height, 12) S9 battery /sys/class/power_supply/BAT* (capacity energy/charge fallback) level charging/plugged icons tooltip percent/state refresh30s hidden no battery BULBA_POWER_SUPPLY fixture override demo S11 Control Center Lazy rebuilds every show Proved fake wpctl moved10%→70% while closed reopened CC shows70% slider S12 1s workspace poll updates dots+cards together WorkspaceUi::apply overview syncs immediately open Proved external workspace3 socket selected card1→3 per-card pixel diff4566/0/4455 cards1/2/3 S10 locale clock already glib::DateTime::now_local+%H:%M no change Volume not async volume_state setters still fork wpctl/pactl synchronously GTK thread latency remains S3 left open not claimed fixed RSS/PSS measured above Remaining risk bluetoothctl show can block Control Center construction when no Bluetooth stack answers hit Xvfb killed Same S3 synchronous-command root cause.
+
+Agent: i1
+Status: PASS
+
+Reply: report first (facts, commands, counts), then exactly:
+Agent: f1
+Status: PASS | incomplete
+Evidence: <commands and pass/fail/skip counts, or sources>
+Report: <findings, files, risks>
+
