@@ -419,6 +419,10 @@ fn main() -> glib::ExitCode {
         ));
         let found = Rc::new(disks());
         let disk_list = Rc::new(RefCell::new(None::<gtk::ListBox>));
+        // Armed while a programmatic focus grab may select a row: focusing a
+        // single-selection ListBox selects its focused row, which is not the
+        // user's choice. Shared with the Back handler, which re-grabs focus.
+        let suppress_focus_selection = Rc::new(Cell::new(preselect_disk(&found).is_none()));
         if found.is_empty() {
             let empty = adw::ActionRow::new();
             empty.set_title("No physical disks found");
@@ -445,14 +449,13 @@ fn main() -> glib::ExitCode {
             let page_row = page.clone();
             let complete_row = complete.clone();
             let primary_activate = primary.clone();
-            // Grabbing focus makes a single-selection ListBox select the
-            // focused row. Several disks are an explicit choice, so the one
-            // selection that focus causes is discarded; later selections
-            // from clicks or keys are the user's.
-            let suppress_focus_selection = Cell::new(preselect_disk(&found).is_none());
+            // Several disks are an explicit choice, so the one selection
+            // that focus causes is discarded; later selections from clicks
+            // or keys are the user's.
             list.connect_row_activated(move |_, _| primary_activate.emit_clicked());
+            let row_suppress = suppress_focus_selection.clone();
             list.connect_row_selected(move |list, row| {
-                if row.is_some() && suppress_focus_selection.replace(false) {
+                if row.is_some() && row_suppress.replace(false) {
                     list.unselect_all();
                     *selected_row.borrow_mut() = None;
                     update_footer(
@@ -616,6 +619,8 @@ fn main() -> glib::ExitCode {
             let back_button = back.clone();
             let back_primary = primary.clone();
             let back_disk_list = disk_list.clone();
+            let back_error = error_label.clone();
+            let back_suppress = suppress_focus_selection.clone();
             move || {
                 if back_page.get() == Page::Welcome {
                     return;
@@ -631,9 +636,32 @@ fn main() -> glib::ExitCode {
                     &back_button,
                     &back_primary,
                 );
+                // A failed install's error belongs to the Confirm visit that
+                // produced it; never carry it into the next one.
+                back_error.set_visible(false);
                 match (back_disk_list.borrow().as_ref(), back_selected.borrow().is_some()) {
                     (Some(list), false) => {
-                        list.grab_focus();
+                        // The stack switch re-runs the focus chain, so grab
+                        // once the page is mapped. Any selection the grab
+                        // causes is discarded; the next click or key is not.
+                        let list = list.clone();
+                        let suppress = back_suppress.clone();
+                        glib::idle_add_local_once(move || {
+                            suppress.set(true);
+                            // Focus a row, not the list: a list with focus but no
+                            // focused row ignores arrow keys. Focusing the row
+                            // selects it; that selection is discarded here.
+                            match list.row_at_index(0) {
+                                Some(row) => {
+                                    row.grab_focus();
+                                }
+                                None => {
+                                    list.grab_focus();
+                                }
+                            }
+                            suppress.set(false);
+                            list.unselect_all();
+                        });
                     }
                     _ => {
                         back_primary.grab_focus();
@@ -691,6 +719,7 @@ fn main() -> glib::ExitCode {
                     if primary_selected.borrow().is_none() {
                         return;
                     }
+                    primary_error.set_visible(false);
                     let next = primary_page.get().next();
                     primary_page.set(next);
                     primary_stack.set_visible_child_name(next.name());
