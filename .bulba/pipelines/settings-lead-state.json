@@ -1,6 +1,6 @@
 {
   "task": "settings-lead",
-  "stage": 1,
+  "stage": 0,
   "agents": {
     "i1": {
       "status": "done",
@@ -13,9 +13,9 @@
       "report": ""
     },
     "v2": {
-      "status": "pending",
-      "verdict": "",
-      "report": ""
+      "status": "done",
+      "verdict": "PASS",
+      "report": ".bulba/pipelines/settings-lead-v2.md"
     }
   }
 }
