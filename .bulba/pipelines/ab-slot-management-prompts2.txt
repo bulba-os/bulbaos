@@ -1,0 +1,70 @@
+===== stage 2 'verify' - agent v1 (1 of 2) =====
+Dispatch as: bulba-reviewer (fresh context, read-only)
+Task ab-slot-management - stage 2 'verify' (parallel) - agent v1 (1 of 2)
+
+ANGLE: claims against code tests tampering
+You own only this angle. Other agents cover different angles; do not duplicate them.
+
+RULES
+- Read-only: never edit, fix, or commit.
+- Run every command yourself. No claim counts without fresh output in your reply.
+- Do not weaken, skip, delete, or xfail a test or fixture.
+- A missing acceptance check is ISSUES. If evidence is unavailable, return incomplete.
+- incomplete does not count as a pass; the stage stays open.
+
+PREVIOUS STAGE REPORTS (claims to verify, not truth)
+### f1 - rollback recovery free-space actual confirm plan pending corrupt journal broken lock flock
+# ab-slot-management fix f1 (general) — implementer report
+
+All five verifier issues fixed rust/src/os.rs only no git ops.
+- cargo test --all-targets rust/137 passed0 failed1 ignored (128 lib+6 bulb+3 bulb-dev) Baseline128 passed (119 lib+6+3)1 ignored os.rs43 tests (34 baseline+9 added) cargo fmt --check os.rs clean only pre-existing recipe.rs diffs cargo clippy --all-targets no new warnings (pre-existing pkg.rs:252 os.rs:38-40 os.rs:805 recipe.rs:556 bulb.rs:342-345 only) v2 harness re-run copy (patched only add Broken arm formatter fake ESP under fixture root) matrix12→10 no-progress rows 0 Restoring dead ends all11 journal inputs correct confirm --plan from A now code1 pending refusal 8MiB payload64KiB free BLOCKED.
+1 Rollback dead end before recover_ab_state(Restoring,root=1,next=0,prev=1) returned Restoring (test asserted stuck 2 stuck rows) after returns Confirmed{prev} rollback_source(Confirmed,has_next=false,prev_exists=true) yields PreviousSnapshot retry re-runs restore next recovery pass stable Tests rotation_journal_roundtrip_and_recovery updated recovery_matrix_has_no_restoring_dead_end (all8 combos make progress) recovery_decides_every_journal_state.
+2 Free space before plan compared manifest.image_size compressed harness8MiB payload (274B zstd)64KiB free READY After plain tar exact entry sizes plain squashfs unsquashfs -ll entry sizes (build image3,204,108,757B unpacked vs1,705,992,192B file -s only compressed bytes_used so -ll) zstd payload measured decompressed size (squashfs inside×4 documented factor) unknown documented×4 Harness prints free-space: 65536 bytes (unpack needs 8388608 bytes: measured zstd payload size) verdict BLOCKED Pruning snapshots_to_prune newest2 each prev-/reverted-/failed- family plus journaled marker prune_snapshots update+confirm apply logs each deletion Tests free_space_uses_unpacked_size_not_compressed_image squashfs_listing_sums_entry_sizes wrapped_squashfs_space_uses_documented_factor snapshots_are_pruned_to_two_per_family_plus_current_marker.
+3 confirm --plan from A before code0 without reading ESP After dry run reads (never writes) ESP refuses "slot B entry is pending (bulba-b+3.conf); ..." harness code1 ESP unavailable dry-run notes continues Test confirm_plan_from_a_reads_the_pending_b_entry (also tree hashes unchanged).
+4 Corrupt journal before {"state":"rotating"} parsed Idle After AbState::Broken{line} raw line reconcile_rotation bails quoting rollback refuses All11 v2 harness inputs asserted corrupt_journal_inputs_from_the_v2_harness_are_broken (8 Broken3 valid states).
+5 Lock AbLock flock(LOCK_EX|LOCK_NB) <top>/.bulb-ab-state.lock (sibling journal replaced rename) held across update/confirm/rollback apply paths boot fallback unit (bulb os rollback --if-bad) covered Contention returns "another bulb os operation is running (lock ...); wait for it to finish" Test slot_lock_is_exclusive_and_reports_contention.
+Agent: f1
+Status: PASS
+Report Files changed rust/src/os.rs only (bulb.rs untouched no new CLI flag needed) Module doc updated installer five subvolumes Residual AbState gained Broken{line} external exhaustive matches need one arm (v2 harness copy needed it) rollback --plan still requires live btrfs root journal top level (v1 note unchanged) pruning only update/confirm actually apply space-refused update does not prune no runtime btrfs/UEFI or QEMU kill test possible (no btrfs mount rights) evidence unit+harness level.
+
+Reply: findings first (path:line, what breaks, why), then exactly:
+Agent: v1
+Status: PASS | ISSUES | incomplete
+Evidence: <commands and pass/fail/skip counts>
+Issues: <numbered list, or none>
+
+===== stage 2 'verify' - agent v2 (2 of 2) =====
+Dispatch as: bulba-verifier (fresh context, read-only)
+Task ab-slot-management - stage 2 'verify' (parallel) - agent v2 (2 of 2)
+
+ANGLE: behaviour under failed update rollback powercut partial slot
+You own only this angle. Other agents cover different angles; do not duplicate them.
+
+RULES
+- Read-only: never edit, fix, or commit.
+- Run every command yourself. No claim counts without fresh output in your reply.
+- Do not weaken, skip, delete, or xfail a test or fixture.
+- A missing acceptance check is ISSUES. If evidence is unavailable, return incomplete.
+- incomplete does not count as a pass; the stage stays open.
+
+PREVIOUS STAGE REPORTS (claims to verify, not truth)
+### f1 - rollback recovery free-space actual confirm plan pending corrupt journal broken lock flock
+# ab-slot-management fix f1 (general) — implementer report
+
+All five verifier issues fixed rust/src/os.rs only no git ops.
+- cargo test --all-targets rust/137 passed0 failed1 ignored (128 lib+6 bulb+3 bulb-dev) Baseline128 passed (119 lib+6+3)1 ignored os.rs43 tests (34 baseline+9 added) cargo fmt --check os.rs clean only pre-existing recipe.rs diffs cargo clippy --all-targets no new warnings (pre-existing pkg.rs:252 os.rs:38-40 os.rs:805 recipe.rs:556 bulb.rs:342-345 only) v2 harness re-run copy (patched only add Broken arm formatter fake ESP under fixture root) matrix12→10 no-progress rows 0 Restoring dead ends all11 journal inputs correct confirm --plan from A now code1 pending refusal 8MiB payload64KiB free BLOCKED.
+1 Rollback dead end before recover_ab_state(Restoring,root=1,next=0,prev=1) returned Restoring (test asserted stuck 2 stuck rows) after returns Confirmed{prev} rollback_source(Confirmed,has_next=false,prev_exists=true) yields PreviousSnapshot retry re-runs restore next recovery pass stable Tests rotation_journal_roundtrip_and_recovery updated recovery_matrix_has_no_restoring_dead_end (all8 combos make progress) recovery_decides_every_journal_state.
+2 Free space before plan compared manifest.image_size compressed harness8MiB payload (274B zstd)64KiB free READY After plain tar exact entry sizes plain squashfs unsquashfs -ll entry sizes (build image3,204,108,757B unpacked vs1,705,992,192B file -s only compressed bytes_used so -ll) zstd payload measured decompressed size (squashfs inside×4 documented factor) unknown documented×4 Harness prints free-space: 65536 bytes (unpack needs 8388608 bytes: measured zstd payload size) verdict BLOCKED Pruning snapshots_to_prune newest2 each prev-/reverted-/failed- family plus journaled marker prune_snapshots update+confirm apply logs each deletion Tests free_space_uses_unpacked_size_not_compressed_image squashfs_listing_sums_entry_sizes wrapped_squashfs_space_uses_documented_factor snapshots_are_pruned_to_two_per_family_plus_current_marker.
+3 confirm --plan from A before code0 without reading ESP After dry run reads (never writes) ESP refuses "slot B entry is pending (bulba-b+3.conf); ..." harness code1 ESP unavailable dry-run notes continues Test confirm_plan_from_a_reads_the_pending_b_entry (also tree hashes unchanged).
+4 Corrupt journal before {"state":"rotating"} parsed Idle After AbState::Broken{line} raw line reconcile_rotation bails quoting rollback refuses All11 v2 harness inputs asserted corrupt_journal_inputs_from_the_v2_harness_are_broken (8 Broken3 valid states).
+5 Lock AbLock flock(LOCK_EX|LOCK_NB) <top>/.bulb-ab-state.lock (sibling journal replaced rename) held across update/confirm/rollback apply paths boot fallback unit (bulb os rollback --if-bad) covered Contention returns "another bulb os operation is running (lock ...); wait for it to finish" Test slot_lock_is_exclusive_and_reports_contention.
+Agent: f1
+Status: PASS
+Report Files changed rust/src/os.rs only (bulb.rs untouched no new CLI flag needed) Module doc updated installer five subvolumes Residual AbState gained Broken{line} external exhaustive matches need one arm (v2 harness copy needed it) rollback --plan still requires live btrfs root journal top level (v1 note unchanged) pruning only update/confirm actually apply space-refused update does not prune no runtime btrfs/UEFI or QEMU kill test possible (no btrfs mount rights) evidence unit+harness level.
+
+Reply: findings first (path:line, what breaks, why), then exactly:
+Agent: v2
+Status: PASS | ISSUES | incomplete
+Evidence: <commands and pass/fail/skip counts>
+Issues: <numbered list, or none>
+

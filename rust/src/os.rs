@@ -2,9 +2,9 @@
 //!
 //! Design: `docs/AB-UPDATES.md` (A/B slots `@root` / `@root-next` on one
 //! btrfs partition; `systemd-sysupdate` rejected as experimental). The
-//! installer currently creates a single `BULBAOS-A` partition with
-//! `@root`, `@home`, `@var`, `@snapshots` subvolumes, so slot B normally
-//! reports absent until `bulb os update` lands (TASKS E15).
+//! installer creates a single `BULBAOS-A` partition with `@root`,
+//! `@root-next`, `@home`, `@var` and `@snapshots` subvolumes; slot B is
+//! only bootable after `bulb os update` fills `@root-next` (TASKS E15).
 //!
 //! Everything here is read-only: it reads `<root>/proc/cmdline`,
 //! `<root>/proc/mounts`, the Secure Boot `SetupMode` efivar, and the ESP
@@ -810,6 +810,131 @@ fn free_bytes_on(_path: &Path) -> Option<u64> {
     None
 }
 
+/// Fallback for images whose unpacked size cannot be measured: assume the
+/// payload expands 4x (a zstd BulbaOS squashfs is ~2x). The plan prints how
+/// the number was derived, so this is never a silent guess.
+const IMAGE_SPACE_FACTOR: u64 = 4;
+
+/// Sum an `unsquashfs -ll` listing. Each entry is rounded up to a 4 KiB
+/// destination block: the listing is logical size, the unpacked slot also
+/// pays block and inode overhead.
+fn parse_unsquashfs_listing(text: &str) -> Option<u64> {
+    let mut total: u64 = 0;
+    let mut rows = 0usize;
+    for line in text.lines() {
+        let fields: Vec<&str> = line.split_whitespace().collect();
+        let Some(size) = fields.get(2) else { continue };
+        let Ok(size) = size.trim_end_matches(',').parse::<u64>() else {
+            continue;
+        };
+        total = total.saturating_add(size.div_ceil(4096) * 4096);
+        rows += 1;
+    }
+    (rows > 0).then_some(total)
+}
+
+fn unsquashfs_unpacked_bytes(image: &Path) -> Option<u64> {
+    let out = Command::new("unsquashfs")
+        .arg("-ll")
+        .arg(image)
+        .output()
+        .ok()?;
+    if !out.status.success() {
+        return None;
+    }
+    parse_unsquashfs_listing(&String::from_utf8_lossy(&out.stdout))
+}
+
+fn tar_unpacked_bytes(image: &Path) -> Option<u64> {
+    let file = std::fs::File::open(image).ok()?;
+    let mut archive = tar::Archive::new(file);
+    let mut total = 0u64;
+    for entry in archive.entries().ok()? {
+        let entry = entry.ok()?;
+        total = total.saturating_add(entry.header().size().unwrap_or(0));
+    }
+    Some(total)
+}
+
+/// Size of the zstd payload after decompression. The wrapper's compressed
+/// size says nothing about what gets unpacked, so it is always measured.
+fn zstd_unpacked_bytes(image: &Path) -> Option<u64> {
+    let file = std::fs::File::open(image).ok()?;
+    let mut decoder = zstd::stream::read::Decoder::new(file).ok()?;
+    let mut buf = [0u8; 64 * 1024];
+    let mut total = 0u64;
+    loop {
+        match decoder.read(&mut buf) {
+            Ok(0) => return Some(total),
+            Ok(n) => total = total.saturating_add(n as u64),
+            Err(e) if e.kind() == std::io::ErrorKind::Interrupted => continue,
+            Err(_) => return None,
+        }
+    }
+}
+
+/// Payload kind and whether a zstd wrapper sits in front of it.
+fn image_kind_and_wrapper(image: &Path) -> (RootfsImageKind, bool) {
+    let Ok(mut file) = std::fs::File::open(image) else {
+        return (RootfsImageKind::Unknown, false);
+    };
+    let mut magic = [0u8; 4];
+    if read_up_to(&mut file, &mut magic).ok() != Some(4) {
+        return (RootfsImageKind::Unknown, false);
+    }
+    if magic == [0x28, 0xb5, 0x2f, 0xfd] {
+        let reader = Cursor::new(magic.to_vec()).chain(file);
+        let Ok(mut decoder) = zstd::stream::read::Decoder::new(reader) else {
+            return (RootfsImageKind::Unknown, true);
+        };
+        let mut head = vec![0u8; 512];
+        let n = read_up_to(&mut decoder, &mut head).unwrap_or(0);
+        head.truncate(n);
+        return (rootfs_image_kind(&head), true);
+    }
+    let mut head = magic.to_vec();
+    let mut rest = vec![0u8; 508];
+    let n = read_up_to(&mut file, &mut rest).unwrap_or(0);
+    head.extend_from_slice(&rest[..n]);
+    (rootfs_image_kind(&head), false)
+}
+
+/// Bytes the image is expected to occupy once unpacked into a slot, with a
+/// short description of how the number was derived. Never fails: an
+/// unmeasurable image falls back to [`IMAGE_SPACE_FACTOR`] x compressed.
+fn image_required_space(image: &Path, compressed: u64) -> (u64, String) {
+    let (kind, wrapped) = image_kind_and_wrapper(image);
+    if wrapped {
+        if let Some(unpacked) = zstd_unpacked_bytes(image) {
+            return match kind {
+                RootfsImageKind::Squashfs => (
+                    unpacked.saturating_mul(IMAGE_SPACE_FACTOR),
+                    format!("measured {unpacked} byte squashfs payload x{IMAGE_SPACE_FACTOR}"),
+                ),
+                _ => (unpacked, "measured zstd payload size".to_string()),
+            };
+        }
+    } else {
+        match kind {
+            RootfsImageKind::Squashfs => {
+                if let Some(bytes) = unsquashfs_unpacked_bytes(image) {
+                    return (bytes, "squashfs entry sizes".to_string());
+                }
+            }
+            RootfsImageKind::Tar => {
+                if let Some(bytes) = tar_unpacked_bytes(image) {
+                    return (bytes, "tar entry sizes".to_string());
+                }
+            }
+            RootfsImageKind::Unknown => {}
+        }
+    }
+    (
+        compressed.saturating_mul(IMAGE_SPACE_FACTOR),
+        format!("estimated x{IMAGE_SPACE_FACTOR} compressed size"),
+    )
+}
+
 /// Verify `bundle` against `key_path` and render the plan. Reads only.
 /// `Err` means exit 2 (usage/io/parse); `Ok` carries exit 0 or 1.
 pub fn plan_update(bundle: &Path, key_path: &Path, input: &PlanInput) -> Result<PlanOutcome> {
@@ -852,6 +977,7 @@ pub fn plan_update(bundle: &Path, key_path: &Path, input: &PlanInput) -> Result<
         },
     }
 
+    let mut space_need: Option<(u64, String)> = None;
     if crate::util::safe_file_name(&manifest.image).is_ok()
         && !matches!(
             manifest.image.as_str(),
@@ -862,7 +988,9 @@ pub fn plan_update(bundle: &Path, key_path: &Path, input: &PlanInput) -> Result<
         match crate::util::sha256_file(&image_path) {
             Err(e) => reasons.push(format!("image: unreadable {}: {e:#}", image_path.display())),
             Ok((hash, size)) => {
+                let mut verified = true;
                 if size != manifest.image_size {
+                    verified = false;
                     reasons.push(format!(
                         "image: size mismatch (manifest {} bytes, actual {size} bytes)",
                         manifest.image_size
@@ -871,14 +999,26 @@ pub fn plan_update(bundle: &Path, key_path: &Path, input: &PlanInput) -> Result<
                 if crate::pkg::valid_blake3(&manifest.image_blake3)
                     && !hash.eq_ignore_ascii_case(&manifest.image_blake3)
                 {
+                    verified = false;
                     reasons.push(format!(
                         "image: BLAKE3 mismatch (manifest {}, actual {hash})",
                         manifest.image_blake3
                     ));
                 }
+                if verified {
+                    // Only measure an image that matched the signed
+                    // manifest: a corrupt file must not drive decompression.
+                    space_need = Some(image_required_space(&image_path, size));
+                }
             }
         }
     }
+    let (required_space, space_how) = space_need.unwrap_or_else(|| {
+        (
+            manifest.image_size.saturating_mul(IMAGE_SPACE_FACTOR),
+            format!("estimated x{IMAGE_SPACE_FACTOR} compressed size"),
+        )
+    });
 
     let target = match manifest.target_slot.as_str() {
         "A" => Some('A'),
@@ -898,10 +1038,9 @@ pub fn plan_update(bundle: &Path, key_path: &Path, input: &PlanInput) -> Result<
     match input.free_bytes {
         None => reasons.push("free-space: unknown (statvfs failed on root filesystem)".to_string()),
         Some(free) => {
-            if manifest.image_size > 0 && free < manifest.image_size {
+            if required_space > 0 && free < required_space {
                 reasons.push(format!(
-                    "free-space: {free} bytes available, image needs {} bytes",
-                    manifest.image_size
+                    "free-space: {free} bytes available, image needs {required_space} bytes to unpack ({space_how})"
                 ));
             }
         }
@@ -931,10 +1070,10 @@ pub fn plan_update(bundle: &Path, key_path: &Path, input: &PlanInput) -> Result<
         .current_slot
         .map(|c| c.to_string())
         .unwrap_or_else(|| "unknown".to_string());
-    let free_desc = input
-        .free_bytes
-        .map(|n| format!("{n} bytes"))
-        .unwrap_or_else(|| "unknown".to_string());
+    let free_desc = match input.free_bytes {
+        Some(n) => format!("{n} bytes (unpack needs {required_space} bytes: {space_how})"),
+        None => "unknown".to_string(),
+    };
     let mut lines = vec![
         format!("os plan-update (bundle: {})", bundle.display()),
         format!(
@@ -951,7 +1090,7 @@ pub fn plan_update(bundle: &Path, key_path: &Path, input: &PlanInput) -> Result<
         "  1. verify manifest.json signature (Ed25519, --key)".to_string(),
         "  2. verify image BLAKE3 and size against manifest".to_string(),
         "  3. check target slot is the inactive slot".to_string(),
-        "  4. check free space on root filesystem >= image size".to_string(),
+        "  4. check free space on root filesystem >= unpacked image size".to_string(),
         "  5. check bulb version >= min_bulba_version".to_string(),
         "  6. apply (write inactive slot, boot switch, health check, rollback): NOT performed (read-only plan)".to_string(),
     ];
@@ -995,6 +1134,9 @@ pub const SNAPSHOTS_SUBVOL: &str = "@snapshots";
 pub const PREV_SNAPSHOT_PREFIX: &str = "prev-";
 pub const FAILED_SNAPSHOT_PREFIX: &str = "failed-";
 pub const REVERTED_SNAPSHOT_PREFIX: &str = "reverted-";
+/// Snapshots of each family kept by the pruning policy. The journaled
+/// current marker is kept on top of these.
+pub const KEEP_SNAPSHOTS: usize = 2;
 
 pub fn other_slot(slot: char) -> Option<char> {
     match slot {
@@ -1211,6 +1353,28 @@ pub enum RollbackSource {
     PreviousSnapshot(String),
 }
 
+/// What `bulb os rollback` can restore, from the journal and the subvolumes.
+/// `Err` is the refusal text: the journal points at a snapshot that is gone.
+fn rollback_source(
+    state: &AbState,
+    has_next: bool,
+    prev_exists: bool,
+) -> std::result::Result<Option<RollbackSource>, String> {
+    match state {
+        AbState::Confirmed { prev } => {
+            if prev_exists {
+                Ok(Some(RollbackSource::PreviousSnapshot(prev.clone())))
+            } else {
+                Err(format!(
+                    "confirmed snapshot {prev} is missing; cannot restore the previous slot"
+                ))
+            }
+        }
+        _ if has_next => Ok(Some(RollbackSource::PendingNext)),
+        _ => Ok(None),
+    }
+}
+
 pub fn rollback_plan(source: &RollbackSource, ts: u64) -> Vec<SlotOp> {
     let mut plan = Vec::new();
     match source {
@@ -1240,6 +1404,64 @@ pub fn rollback_plan(source: &RollbackSource, ts: u64) -> Vec<SlotOp> {
     plan
 }
 
+/// Family of a snapshot subvolume path (`@snapshots/prev-123` -> `prev-`),
+/// only for direct children we created.
+fn snapshot_family(path: &str) -> Option<&'static str> {
+    let rest = path.strip_prefix(&format!("{SNAPSHOTS_SUBVOL}/"))?;
+    if rest.is_empty() || rest.contains('/') {
+        return None;
+    }
+    [
+        PREV_SNAPSHOT_PREFIX,
+        REVERTED_SNAPSHOT_PREFIX,
+        FAILED_SNAPSHOT_PREFIX,
+    ]
+    .into_iter()
+    .find(|prefix| rest.starts_with(prefix))
+}
+
+/// Old snapshots to delete: keep the newest [`KEEP_SNAPSHOTS`] of every
+/// `prev-`/`reverted-`/`failed-` family plus `current`, the snapshot the
+/// journal may still restore. Names end in a timestamp, so lexical order is
+/// age order.
+fn snapshots_to_prune(snapshots: &[String], current: Option<&str>) -> Vec<String> {
+    let mut doomed = Vec::new();
+    for family in [
+        PREV_SNAPSHOT_PREFIX,
+        REVERTED_SNAPSHOT_PREFIX,
+        FAILED_SNAPSHOT_PREFIX,
+    ] {
+        let mut members: Vec<&String> = snapshots
+            .iter()
+            .filter(|s| snapshot_family(s) == Some(family))
+            .collect();
+        members.sort_by(|a, b| b.cmp(a)); // newest first
+        for (rank, path) in members.iter().enumerate() {
+            if rank >= KEEP_SNAPSHOTS && Some(path.as_str()) != current {
+                doomed.push((*path).clone());
+            }
+        }
+    }
+    doomed.sort();
+    doomed
+}
+
+/// Prune old snapshots from the btrfs top level. Failures are logged, never
+/// fatal: the slot update itself already succeeded.
+fn prune_snapshots(top: &AbTop, current: Option<&str>, lines: &mut Vec<String>) -> Result<()> {
+    if !top.exists(SNAPSHOTS_SUBVOL)? {
+        return Ok(());
+    }
+    let subvols = top.subvols()?;
+    for path in snapshots_to_prune(&subvols, current) {
+        match top.delete(&path) {
+            Ok(()) => lines.push(format!("pruned old snapshot {path}")),
+            Err(e) => lines.push(format!("could not prune {path}: {e:#}")),
+        }
+    }
+    Ok(())
+}
+
 /// Rotation journal kept as a regular file at the btrfs top level (outside
 /// every subvolume, so it survives the swaps). `Rotating` is written before
 /// the two renames so a power cut can be finished on the next run instead of
@@ -1250,9 +1472,20 @@ pub const AB_STATE_FILE: &str = ".bulb-ab-state";
 pub enum AbState {
     Idle,
     Pending,
-    Rotating { prev: String },
-    Confirmed { prev: String },
-    Restoring { prev: String },
+    Rotating {
+        prev: String,
+    },
+    Confirmed {
+        prev: String,
+    },
+    Restoring {
+        prev: String,
+    },
+    /// Journal text that is neither a known state nor a valid snapshot path.
+    /// Reported (with the raw line) instead of being guessed as `Idle`.
+    Broken {
+        line: String,
+    },
 }
 
 fn valid_snapshot_path(path: &str) -> bool {
@@ -1266,6 +1499,12 @@ fn valid_snapshot_path(path: &str) -> bool {
 
 pub fn parse_ab_state(text: &str) -> AbState {
     let line = text.lines().next().unwrap_or("").trim();
+    if line.is_empty() {
+        return AbState::Idle;
+    }
+    if line == "idle" {
+        return AbState::Idle;
+    }
     if line == "pending" {
         return AbState::Pending;
     }
@@ -1293,7 +1532,9 @@ pub fn parse_ab_state(text: &str) -> AbState {
             };
         }
     }
-    AbState::Idle
+    AbState::Broken {
+        line: line.to_string(),
+    }
 }
 
 pub fn render_ab_state(state: &AbState) -> String {
@@ -1303,6 +1544,7 @@ pub fn render_ab_state(state: &AbState) -> String {
         AbState::Rotating { prev } => format!("rotating {prev}\n"),
         AbState::Confirmed { prev } => format!("confirmed {prev}\n"),
         AbState::Restoring { prev } => format!("restoring {prev}\n"),
+        AbState::Broken { line } => format!("{line}\n"),
     }
 }
 
@@ -1362,7 +1604,7 @@ pub fn recover_ab_state(
                 out.broken = true;
             }
         }
-        AbState::Restoring { .. } => {
+        AbState::Restoring { prev } => {
             if root_exists && !prev_exists {
                 out.state = AbState::Idle;
             } else if !root_exists && prev_exists {
@@ -1370,7 +1612,17 @@ pub fn recover_ab_state(
                 out.state = AbState::Idle;
             } else if !root_exists && !prev_exists {
                 out.broken = true;
+            } else if root_exists && prev_exists {
+                // Power cut between the journal write and the first rename:
+                // @root is still the old slot and the journaled snapshot is
+                // intact. Back to Confirmed so a rollback retry finishes the
+                // restore instead of dead-ending on "nothing to roll back".
+                out.state = AbState::Confirmed { prev: prev.clone() };
             }
+        }
+        AbState::Broken { .. } => {
+            // Never guess a root from a journal we cannot read.
+            out.broken = true;
         }
         AbState::Idle => {
             if !root_exists && next_exists {
@@ -1576,6 +1828,48 @@ fn run_checked_text(prog: &str, args: &[&str]) -> Result<String> {
     Ok(String::from_utf8_lossy(&output.stdout).into_owned())
 }
 
+/// Exclusive advisory lock for slot mutations. The journal itself is
+/// replaced by rename, so the lock lives in a sibling file that is never
+/// rewritten; closing it (drop) releases the flock.
+#[derive(Debug)]
+struct AbLock {
+    _file: std::fs::File,
+}
+
+impl AbLock {
+    fn acquire(dir: &Path) -> Result<Self> {
+        let path = dir.join(format!("{AB_STATE_FILE}.lock"));
+        let file = std::fs::OpenOptions::new()
+            .create(true)
+            .write(true)
+            .truncate(false)
+            .open(&path)
+            .with_context(|| format!("open lock file {}", path.display()))?;
+        #[cfg(unix)]
+        {
+            use std::os::raw::c_int;
+            use std::os::unix::io::AsRawFd;
+            extern "C" {
+                fn flock(fd: c_int, operation: c_int) -> c_int;
+            }
+            const LOCK_EX: c_int = 2;
+            const LOCK_NB: c_int = 4;
+            if unsafe { flock(file.as_raw_fd(), LOCK_EX | LOCK_NB) } != 0 {
+                let e = std::io::Error::last_os_error();
+                if e.kind() == std::io::ErrorKind::WouldBlock {
+                    bail!(
+                        "another bulb os operation is running (lock {}); wait for it to finish",
+                        path.display()
+                    );
+                }
+                return Err(anyhow::Error::new(e))
+                    .with_context(|| format!("lock {}", path.display()));
+            }
+        }
+        Ok(Self { _file: file })
+    }
+}
+
 /// The btrfs top level (subvolid=5) mounted at a private directory. Drop
 /// unmounts recursively, so every error path releases the mount.
 struct AbTop {
@@ -1606,6 +1900,11 @@ impl AbTop {
 
     fn path(&self, name: &str) -> PathBuf {
         self.dir.path().join(name)
+    }
+
+    /// Take the slot-state lock. Held until the returned guard drops.
+    fn lock(&self) -> Result<AbLock> {
+        AbLock::acquire(self.dir.path())
     }
 
     fn subvols(&self) -> Result<Vec<String>> {
@@ -1720,8 +2019,12 @@ fn reconcile_rotation(top: &AbTop) -> Result<(AbState, Option<String>)> {
         .is_some_and(|p| subvols.iter().any(|s| s == p));
     let recovery = recover_ab_state(&before, root, next, prev);
     if recovery.broken {
+        let journal = match &before {
+            AbState::Broken { line } => format!("corrupt journal line {line:?}"),
+            other => format!("journal {other:?}"),
+        };
         bail!(
-            "the A/B journal and subvolumes disagree with no usable root; manual recovery required (journal: {before:?})"
+            "the A/B journal and subvolumes disagree with no usable root; manual recovery required ({journal})"
         );
     }
     let mut note = None;
@@ -1915,13 +2218,21 @@ pub fn update(root: &Path, bundle: &Path, key: &Path, dry_run: bool) -> Result<A
         ));
     }
     let top = AbTop::open(root)?;
-    let (_, note) = reconcile_rotation(&top)?;
+    let _lock = top.lock()?;
+    let (state, note) = reconcile_rotation(&top)?;
     if let Some(msg) = note {
         lines.push(msg);
     }
     if !top.exists(SNAPSHOTS_SUBVOL)? {
         top.create(SNAPSHOTS_SUBVOL)?;
     }
+    let current = match &state {
+        AbState::Rotating { prev } | AbState::Confirmed { prev } | AbState::Restoring { prev } => {
+            Some(prev.as_str())
+        }
+        _ => None,
+    };
+    prune_snapshots(&top, current, &mut lines)?;
     if top.exists(SLOT_B_SUBVOL)? {
         top.delete(SLOT_B_SUBVOL)?;
         lines.push(format!("removed stale {SLOT_B_SUBVOL}"));
@@ -2008,6 +2319,32 @@ pub fn confirm(root: &Path, dry_run: bool) -> Result<ActionOutcome> {
             "  - set loader.conf default {}",
             default_glob('A').unwrap_or("?")
         ));
+        if !dry_run {
+            require_live_root(root)?;
+        }
+        // A pending B entry wins over "mark A good" in both apply and
+        // --plan: the dry run reads the ESP (read-only) instead of
+        // pretending the apply would succeed.
+        let esp = match esp_path(root) {
+            Ok(esp) => Some(esp),
+            Err(e) if dry_run => {
+                lines.push(format!("  - pending slot B entry not checked: {e:#}"));
+                None
+            }
+            Err(e) => return Err(e),
+        };
+        if let Some(esp) = &esp {
+            let pending = boot_entries(esp, ENTRY_B)?;
+            if !pending.is_empty() {
+                return Ok(refused(
+                    &lines,
+                    &format!(
+                        "slot B entry is pending ({}); reboot to try it or run 'bulb os rollback'",
+                        pending.join(", ")
+                    ),
+                ));
+            }
+        }
         if dry_run {
             lines.push("apply: planned only; nothing written".to_string());
             return Ok(ActionOutcome {
@@ -2015,18 +2352,9 @@ pub fn confirm(root: &Path, dry_run: bool) -> Result<ActionOutcome> {
                 code: PLAN_READY,
             });
         }
-        require_live_root(root)?;
-        let esp = esp_path(root)?;
-        let pending = boot_entries(&esp, ENTRY_B)?;
-        if !pending.is_empty() {
-            return Ok(refused(
-                &lines,
-                &format!(
-                    "slot B entry is pending ({}); reboot to try it or run 'bulb os rollback'",
-                    pending.join(", ")
-                ),
-            ));
-        }
+        let Some(esp) = esp else {
+            return Ok(refused(&lines, "ESP is not mounted at /boot/efi"));
+        };
         write_boot_entry(&esp, &format!("{ENTRY_A}.conf"), &boot_entry_text('A'))?;
         write_loader_conf(&esp, 'A')?;
         lines.push("confirmed: slot A is good".to_string());
@@ -2056,6 +2384,7 @@ pub fn confirm(root: &Path, dry_run: bool) -> Result<ActionOutcome> {
     require_live_root(root)?;
     let esp = esp_path(root)?;
     let top = AbTop::open(root)?;
+    let _lock = top.lock()?;
     let (state, note) = reconcile_rotation(&top)?;
     if let Some(msg) = note {
         lines.push(msg);
@@ -2084,6 +2413,7 @@ pub fn confirm(root: &Path, dry_run: bool) -> Result<ActionOutcome> {
     } else {
         lines.push("no @root-next to promote; finishing the boot entry only".to_string());
     }
+    prune_snapshots(&top, Some(prev.as_str()), &mut lines)?;
     for done in execute_esp_ops(&esp, &plan)? {
         lines.push(done);
     }
@@ -2120,9 +2450,18 @@ pub fn rollback(root: &Path, dry_run: bool, if_bad: bool) -> Result<ActionOutcom
         }
     }
     let top = AbTop::open(root)?;
+    let _lock = if dry_run { None } else { Some(top.lock()?) };
     let mut lines = vec!["os rollback".to_string()];
     let subvols = top.subvols()?;
     let state = top.read_state()?;
+    if let AbState::Broken { line } = &state {
+        return Ok(refused(
+            &lines,
+            &format!(
+                "corrupt A/B journal line {line:?}; repair or remove {AB_STATE_FILE} manually"
+            ),
+        ));
+    }
     if dry_run && matches!(state, AbState::Rotating { .. }) {
         return Ok(refused(
             &lines,
@@ -2139,21 +2478,13 @@ pub fn rollback(root: &Path, dry_run: bool, if_bad: bool) -> Result<ActionOutcom
     }
     let subvols = if dry_run { subvols } else { top.subvols()? };
     let has_next = subvols.iter().any(|s| s == SLOT_B_SUBVOL);
-    let source = match &state {
-        AbState::Confirmed { prev } => {
-            if subvols.iter().any(|s| s == prev) {
-                Some(RollbackSource::PreviousSnapshot(prev.clone()))
-            } else {
-                return Ok(refused(
-                    &lines,
-                    &format!(
-                        "confirmed snapshot {prev} is missing; cannot restore the previous slot"
-                    ),
-                ));
-            }
-        }
-        _ if has_next => Some(RollbackSource::PendingNext),
-        _ => None,
+    let prev_exists = match &state {
+        AbState::Confirmed { prev } => subvols.iter().any(|s| s == prev),
+        _ => false,
+    };
+    let source = match rollback_source(&state, has_next, prev_exists) {
+        Ok(source) => source,
+        Err(reason) => return Ok(refused(&lines, &reason)),
     };
     let Some(source) = source else {
         let stale = boot_entries(&esp, ENTRY_B)?;
@@ -3281,7 +3612,12 @@ mod tests {
     #[test]
     fn rotation_journal_roundtrip_and_recovery() {
         assert_eq!(parse_ab_state(""), AbState::Idle);
-        assert_eq!(parse_ab_state("garbage\n"), AbState::Idle);
+        assert_eq!(
+            parse_ab_state("garbage\n"),
+            AbState::Broken {
+                line: "garbage".into()
+            }
+        );
         assert_eq!(parse_ab_state("pending\n"), AbState::Pending);
         assert_eq!(
             parse_ab_state("rotating @snapshots/prev-7\n"),
@@ -3295,9 +3631,19 @@ mod tests {
                 prev: "@snapshots/prev-7".into()
             }
         );
-        // Foreign or traversal paths are ignored, never trusted.
-        assert_eq!(parse_ab_state("confirmed ../../etc\n"), AbState::Idle);
-        assert_eq!(parse_ab_state("confirmed @home/x\n"), AbState::Idle);
+        // Foreign or traversal paths are reported, never trusted as Idle.
+        assert_eq!(
+            parse_ab_state("confirmed ../../etc\n"),
+            AbState::Broken {
+                line: "confirmed ../../etc".into()
+            }
+        );
+        assert_eq!(
+            parse_ab_state("confirmed @home/x\n"),
+            AbState::Broken {
+                line: "confirmed @home/x".into()
+            }
+        );
         for state in [
             AbState::Idle,
             AbState::Pending,
@@ -3309,6 +3655,9 @@ mod tests {
             },
             AbState::Restoring {
                 prev: "@snapshots/prev-1".into(),
+            },
+            AbState::Broken {
+                line: "garbage".into(),
             },
         ] {
             assert_eq!(parse_ab_state(&render_ab_state(&state)), state);
@@ -3373,21 +3722,30 @@ mod tests {
         );
         assert!(rec.promote_prev);
         assert_eq!(rec.state, AbState::Idle);
-        // Nothing renamed yet: keep the journal so a retry finishes it.
+        // Kill between the journal write and the first rename: @root is
+        // still the old slot and the snapshot is intact. Reset to Confirmed
+        // so `bulb os rollback` retries the restore instead of dead-ending.
+        let prev = "@snapshots/prev-7".to_string();
         let rec = recover_ab_state(
-            &AbState::Restoring {
-                prev: "@snapshots/prev-7".into(),
-            },
+            &AbState::Restoring { prev: prev.clone() },
             true,
             false,
             true,
         );
         assert!(!rec.promote_prev);
+        assert_eq!(rec.state, AbState::Confirmed { prev: prev.clone() });
+        // The retry now has a source and the next recovery pass is stable.
         assert_eq!(
-            rec.state,
-            AbState::Restoring {
-                prev: "@snapshots/prev-7".into()
-            }
+            rollback_source(&rec.state, false, true),
+            Ok(Some(RollbackSource::PreviousSnapshot(prev.clone())))
+        );
+        let retry = recover_ab_state(&rec.state, true, false, true);
+        assert_eq!(retry.state, rec.state);
+        assert!(!retry.broken);
+        // A stale @root-next does not change that decision.
+        assert_eq!(
+            recover_ab_state(&AbState::Restoring { prev: prev.clone() }, true, true, true).state,
+            AbState::Confirmed { prev: prev.clone() }
         );
         // Restore completed but the journal was not cleared.
         let rec = recover_ab_state(
@@ -3413,6 +3771,168 @@ mod tests {
             )
             .broken
         );
+        // A corrupt journal is always reported, never promoted from.
+        for bits in 0..8u8 {
+            let rec = recover_ab_state(
+                &AbState::Broken {
+                    line: "garbage".into(),
+                },
+                bits & 1 != 0,
+                bits & 2 != 0,
+                bits & 4 != 0,
+            );
+            assert!(rec.broken);
+            assert!(!rec.promote_next && !rec.promote_prev);
+        }
+    }
+
+    #[test]
+    fn corrupt_journal_inputs_from_the_v2_harness_are_broken() {
+        // Every input printed by the v2 harness: valid lines keep their
+        // state, corrupt/foreign text is Broken with the raw first line.
+        let cases: [(&str, AbState); 11] = [
+            ("", AbState::Idle),
+            (
+                "garbage\n",
+                AbState::Broken {
+                    line: "garbage".into(),
+                },
+            ),
+            (
+                "{\"state\": \"rotating\"}\n",
+                AbState::Broken {
+                    line: "{\"state\": \"rotating\"}".into(),
+                },
+            ),
+            (
+                "rotating\n",
+                AbState::Broken {
+                    line: "rotating".into(),
+                },
+            ),
+            (
+                "rotating ../../etc\n",
+                AbState::Broken {
+                    line: "rotating ../../etc".into(),
+                },
+            ),
+            (
+                "rotating @snapshots/prev-1 extra\n",
+                AbState::Broken {
+                    line: "rotating @snapshots/prev-1 extra".into(),
+                },
+            ),
+            (
+                "rotating @snapshots/prev-1\nconfirmed @snapshots/prev-2\n",
+                AbState::Rotating {
+                    prev: "@snapshots/prev-1".into(),
+                },
+            ),
+            (
+                "PENDING\n",
+                AbState::Broken {
+                    line: "PENDING".into(),
+                },
+            ),
+            ("pending\n", AbState::Pending),
+            (
+                "restoring @snapshots/prev-9\n",
+                AbState::Restoring {
+                    prev: "@snapshots/prev-9".into(),
+                },
+            ),
+            (
+                "confirmed @home/x\n",
+                AbState::Broken {
+                    line: "confirmed @home/x".into(),
+                },
+            ),
+        ];
+        for (text, want) in cases {
+            assert_eq!(parse_ab_state(text), want, "input {text:?}");
+        }
+    }
+
+    #[test]
+    fn recovery_decides_every_journal_state() {
+        let prev = "@snapshots/prev-7".to_string();
+        // Idle: promote a stray candidate, report a missing root, else stable.
+        assert!(recover_ab_state(&AbState::Idle, false, true, false).promote_next);
+        assert!(recover_ab_state(&AbState::Idle, false, false, false).broken);
+        assert_eq!(
+            recover_ab_state(&AbState::Idle, true, true, false).state,
+            AbState::Idle
+        );
+        // Pending: promote the candidate, clear when it is gone, broken with neither.
+        assert!(recover_ab_state(&AbState::Pending, false, true, false).promote_next);
+        assert_eq!(
+            recover_ab_state(&AbState::Pending, true, false, false).state,
+            AbState::Idle
+        );
+        assert!(recover_ab_state(&AbState::Pending, false, false, false).broken);
+        // Rotating: promote after the first rename, stay pending before it,
+        // confirm when the renames finished, broken with neither root.
+        assert!(
+            recover_ab_state(&AbState::Rotating { prev: prev.clone() }, false, true, true)
+                .promote_next
+        );
+        assert_eq!(
+            recover_ab_state(&AbState::Rotating { prev: prev.clone() }, true, true, false).state,
+            AbState::Pending
+        );
+        assert_eq!(
+            recover_ab_state(&AbState::Rotating { prev: prev.clone() }, true, false, true).state,
+            AbState::Confirmed { prev: prev.clone() }
+        );
+        assert!(
+            recover_ab_state(
+                &AbState::Rotating { prev: prev.clone() },
+                false,
+                false,
+                false
+            )
+            .broken
+        );
+        // Confirmed: promote a lost root, broken when nothing is left, else stable.
+        assert!(
+            recover_ab_state(
+                &AbState::Confirmed { prev: prev.clone() },
+                false,
+                true,
+                false
+            )
+            .promote_next
+        );
+        assert!(
+            recover_ab_state(
+                &AbState::Confirmed { prev: prev.clone() },
+                false,
+                false,
+                false
+            )
+            .broken
+        );
+        assert_eq!(
+            recover_ab_state(&AbState::Confirmed { prev }, true, false, false).state,
+            AbState::Confirmed {
+                prev: "@snapshots/prev-7".into()
+            }
+        );
+    }
+
+    #[test]
+    fn recovery_matrix_has_no_restoring_dead_end() {
+        let prev = "@snapshots/prev-1".to_string();
+        for bits in 0..8u8 {
+            let (root, next, prev_exists) = (bits & 1 != 0, bits & 2 != 0, bits & 4 != 0);
+            let state = AbState::Restoring { prev: prev.clone() };
+            let rec = recover_ab_state(&state, root, next, prev_exists);
+            let stuck = rec.state == state && !rec.promote_next && !rec.promote_prev && !rec.broken;
+            assert!(
+                !stuck,
+                "Restoring root={root} next={next} prev={prev_exists} made no progress"
+            );
+        }
     }
 
     #[test]
@@ -3465,6 +3985,10 @@ mod tests {
             std::fs::read_to_string(dest.join("etc/os-release")).unwrap(),
             "NAME=BulbaOS\n"
         );
+        // A plain tar is measured exactly from its entry sizes.
+        let (need, how) = image_required_space(&image, std::fs::metadata(&image).unwrap().len());
+        assert_eq!(need, data.len() as u64);
+        assert!(how.contains("tar"), "{how}");
 
         let zst = tmp.path().join("rootfs.tar.zst");
         {
@@ -3534,5 +4058,152 @@ mod tests {
             "{}",
             out.text
         );
+    }
+
+    #[test]
+    fn confirm_plan_from_a_reads_the_pending_b_entry() {
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path().join("root");
+        std::fs::create_dir_all(root.join("proc")).unwrap();
+        std::fs::write(root.join("proc/cmdline"), CMDLINE_A).unwrap();
+        std::fs::write(
+            root.join("proc/mounts"),
+            "/dev/sda2 / btrfs rw,subvol=/@root 0 0\n/dev/sda1 /boot/efi vfat rw 0 0\n",
+        )
+        .unwrap();
+        let esp = root.join("boot/efi");
+        std::fs::create_dir_all(esp.join("loader/entries")).unwrap();
+
+        // No candidate entry: the dry run plans the A entry and writes nothing.
+        let before = tree_hashes(&root);
+        let out = confirm(&root, true).unwrap();
+        assert_eq!(out.code, PLAN_READY, "{}", out.text);
+        assert!(out.text.contains("marking it good"), "{}", out.text);
+        assert_eq!(tree_hashes(&root), before);
+
+        // A pending B entry makes --plan refuse exactly like apply would,
+        // after reading (never modifying) the ESP.
+        std::fs::write(esp.join("loader/entries/bulba-b+3.conf"), "title b\n").unwrap();
+        let before = tree_hashes(&root);
+        let out = confirm(&root, true).unwrap();
+        assert_eq!(out.code, PLAN_BLOCKED, "{}", out.text);
+        assert!(out.text.contains("slot B entry is pending"), "{}", out.text);
+        assert!(out.text.contains("bulba-b+3.conf"), "{}", out.text);
+        assert_eq!(tree_hashes(&root), before);
+    }
+
+    #[test]
+    fn free_space_uses_unpacked_size_not_the_compressed_image() {
+        // The v2 harness case: an 8 MiB payload compressed to a few hundred
+        // bytes must not be planned READY on a 64 KiB filesystem.
+        let payload = vec![0u8; 8 * 1024 * 1024];
+        let compressed = zstd::stream::encode_all(&payload[..], 3).unwrap();
+        assert!(compressed.len() < 4096, "{} bytes", compressed.len());
+        let (_tmp, bundle, pubkey) = write_bundle(|_| {}, &compressed);
+
+        let mut input = ready_input();
+        input.free_bytes = Some(64 * 1024);
+        let out = plan_update(&bundle, &pubkey, &input).unwrap();
+        assert_eq!(out.code, PLAN_BLOCKED, "{}", out.text);
+        assert!(
+            out.blocked_reasons.iter().any(|r| r.contains("free-space")),
+            "{}",
+            out.text
+        );
+        assert!(
+            out.text.contains("measured zstd payload size"),
+            "{}",
+            out.text
+        );
+
+        // Enough room for the unpacked payload is READY again.
+        let mut input = ready_input();
+        input.free_bytes = Some(16 * 1024 * 1024);
+        let out = plan_update(&bundle, &pubkey, &input).unwrap();
+        assert_eq!(out.code, PLAN_READY, "{}", out.text);
+    }
+
+    #[test]
+    fn squashfs_listing_sums_entry_sizes() {
+        let listing = "drwxr-xr-x root/root              339 2026-11-25 23:25 squashfs-root\n\
+            -rw-r--r-- root/root             5000 2026-11-25 19:17 squashfs-root/a\n\
+            lrwxrwxrwx root/root                7 2026-11-25 19:17 squashfs-root/b -> a\n\
+            crw-rw-rw- root/root              1,  3 2026-11-25 19:17 squashfs-root/null\n";
+        // 339, 7 and the device node round to one 4 KiB block; 5000 to two.
+        assert_eq!(parse_unsquashfs_listing(listing), Some(4096 * 3 + 8192));
+        assert_eq!(parse_unsquashfs_listing("not a listing\n"), None);
+        assert_eq!(parse_unsquashfs_listing(""), None);
+    }
+
+    #[test]
+    fn wrapped_squashfs_space_uses_the_documented_factor() {
+        let tmp = tempfile::tempdir().unwrap();
+        let image = tmp.path().join("rootfs.img.zst");
+        let mut payload = b"hsqs".to_vec();
+        payload.resize(4096, 0);
+        let compressed = zstd::stream::encode_all(&payload[..], 3).unwrap();
+        std::fs::write(&image, &compressed).unwrap();
+        let (need, how) = image_required_space(&image, compressed.len() as u64);
+        // A wrapped squashfs cannot be listed, so the factor is explicit.
+        assert_eq!(need, payload.len() as u64 * IMAGE_SPACE_FACTOR);
+        assert!(how.contains("squashfs"), "{how}");
+    }
+
+    #[test]
+    fn snapshots_are_pruned_to_two_per_family_plus_the_current_marker() {
+        let snapshots: Vec<String> = [
+            "@snapshots/prev-1",
+            "@snapshots/prev-2",
+            "@snapshots/prev-3",
+            "@snapshots/prev-4",
+            "@snapshots/prev-5",
+            "@snapshots/reverted-1",
+            "@snapshots/reverted-2",
+            "@snapshots/reverted-3",
+            "@snapshots/failed-1",
+            "@snapshots/manual",
+            "@snapshots/prev-9/nested",
+            "@home",
+        ]
+        .iter()
+        .map(|s| s.to_string())
+        .collect();
+
+        // Newest two of each family survive, unrelated subvolumes never move.
+        assert_eq!(
+            snapshots_to_prune(&snapshots, None),
+            vec![
+                "@snapshots/prev-1".to_string(),
+                "@snapshots/prev-2".to_string(),
+                "@snapshots/prev-3".to_string(),
+                "@snapshots/reverted-1".to_string(),
+            ]
+        );
+        // The journaled marker is kept even when it is not the newest.
+        assert_eq!(
+            snapshots_to_prune(&snapshots, Some("@snapshots/prev-1")),
+            vec![
+                "@snapshots/prev-2".to_string(),
+                "@snapshots/prev-3".to_string(),
+                "@snapshots/reverted-1".to_string(),
+            ]
+        );
+        assert!(snapshots_to_prune(&[], None).is_empty());
+    }
+
+    #[test]
+    fn slot_lock_is_exclusive_and_reports_contention() {
+        let tmp = tempfile::tempdir().unwrap();
+        let first = AbLock::acquire(tmp.path()).unwrap();
+        let err = AbLock::acquire(tmp.path()).unwrap_err();
+        let msg = format!("{err:#}");
+        assert!(
+            msg.contains("another bulb os operation is running"),
+            "{msg}"
+        );
+        drop(first);
+        let second = AbLock::acquire(tmp.path()).unwrap();
+        drop(second);
+        assert!(tmp.path().join(format!("{AB_STATE_FILE}.lock")).is_file());
     }
 }

@@ -1,0 +1,7 @@
+# bulb-index-cache v2 (retry) — behaviour under index edited concurrent calls http
+
+No defect parsed-index cache behavior or failure paths Observations documented limits not defects HTTP(S) indexes carry no file stamp (repo.rs:393-397 documented:365-369) process keeps first snapshot lifetime Probe second all() no request different root fetched again FileStamp inode/length/mtime (repo.rs:370-391) same-size in-place rewrite restored mtime served cache Probe reproduced doc comment names ceiling content-hash upgrade path Global mutex held across load_index (repo.rs:455-461) concurrent all() serialize across I/O no cache reentry 8-thread probe completed.
+Agent: v2
+Status: PASS
+Evidence: cargo test --release rust/ lib126 passed0 failed1 ignored (search::tests::prefilter_timing_manual unrelated) bulb bin6 bulb-dev3 doc0 →135 passed cargo test --release --lib repo::tests::22 passed0 failed incl index_cache_parses_once_per_key_and_reloads_changed_index cached_index_is_restamped_with_current_repository_trust rustfmt --check --edition2021 src/repo.rs src/db.rs exit0 /tmp copy probes5 passed0 failed (same-length index rewrite reparses sig-only rewrite reparses parse error not cached identical inode/length/mtime atomic rename reparses 8 threads×25 all() no deadlock HTTP index fetched once per process per URL/root) Code-read insert only after load_index(...)? repo.rs:444-450 entry cloned:461 repo/trust restamped per call:473-477 working tree also unrelated search.rs/os.rs changes other pipelines cache code committed repo.rs (47ee32b) unmodified.
+Issues: none
