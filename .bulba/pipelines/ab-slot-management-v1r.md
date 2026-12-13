@@ -1,0 +1,14 @@
+# ab-slot-management reverify v1 (post-fix) — claims
+
+No blocking findings Each five prior issues fixed claimed code reproduced own probe not just added tests.
+1 os.rs:1607-1621 Restoring+@root+snapshot now Confirmed{prev} rollback_source yields PreviousSnapshot retry restores All8 existence combos progress.
+2 os.rs:905-935 plan compares unpacked size unsquashfs -ll sum plain squashfs measured zstd payload (×4 documented) wrapped never manifest.image_size Prune selection newest2 per family plus journaled marker wired os.rs:2235 (update) os.rs:2416 (confirm) space-refused update returns os.rs:2144 before any prune.
+3 os.rs:2325-2347 confirm from A reads ESP --plan too refuses pending B entry code1 before dry-run return ESP-unavailable still plans note.
+4 os.rs:1535-1537 unparseable/foreign journal text Broken{line} reconcile_rotation bails (os.rs:2021-2029) rollback refuses (os.rs:2457-2464).
+5 os.rs:1835-1871 flock(LOCK_EX|LOCK_NB) sibling lock file held update/confirm-B/rollback apply paths (os.rs:2221,2387,2453) boot fallback runs bulb os rollback --if-bad.
+Test integrity 34 baseline intact9 added (43)0 deleted0 ignored0 should_panic changes3 modified baseline only strengthened (rotation test old stuck Restoring assertion replaced retry assertions) Asserts test module206→251 Fix commit touches only rust/src/os.rs code files.
+Residual non-blocking confirm A branch (os.rs:2315-2364) still writes ESP entries without slot lock update pending-B check (os.rs:2210) runs before lock os.rs:2221 ESP-only races recoverable no journal corruption rollback --plan still requires live btrfs root zero-write property untested (stated residual) ×4 squashfs factor documented heuristic conservative real image (1.70GB compressed vs3.20GB unpacked ~1.88x).
+Agent: v1
+Status: PASS
+Evidence: cargo test --all-targets rust/137 passed0 failed1 ignored (128 lib+6 bulb+3 bulb-dev) ignored pre-existing search.rs:677 manual timing Scratch copy /tmp/opencode/ab-verify9 independent probes9 passed0 failed full lib there137 passed0 failed1 ignored 40-combo pre/post-fix replay40 rows exactly2 changed (Restoring root+prev next=0/1 Restoring→Confirmed)0 regressions resolved→unresolved Real mksquashfs image unsquashfs -ll sum>=1MiB compressed×4<<unpacked wrapped returns payload×4 "x4" documented Plan probe4MiB tar payload wrapped64KiB→BLOCKED64KiB free READY8MiB text "measured zstd payload size" Confirm probe pending bulba-b+1.conf→code1 tree hashes unchanged ESP missing→code0 note Parse probe16 inputs10 Broken/6 valid render roundtrip Lock probe child flock -n fails while held<2s exact contention message path succeeds after drop survives journal rename cargo fmt --check only pre-existing recipe.rs diffs os.rs clean cargo clippy --all-targets warnings only pre-existing os.rs:38-40 os.rs:805 (statvfs existed before fix) plus pkg/recipe/bulb lines.
+Issues: none
