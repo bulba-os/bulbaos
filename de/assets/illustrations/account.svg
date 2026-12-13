@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 160" width="320" height="160">
+  <defs>
+    <clipPath id="panel"><rect x="4" y="4" width="312" height="152" rx="20"/></clipPath>
+  </defs>
+  <rect x="4" y="4" width="312" height="152" rx="20" fill="#141417" stroke="#3f3f48" stroke-width="2"/>
+  <g clip-path="url(#panel)">
+    <circle cx="160" cy="80" r="62" fill="#ffa62b" opacity="0.12"/>
+    <ellipse cx="160" cy="132" rx="64" ry="8" fill="#000000" opacity="0.35"/>
+    <path d="M110 122 C110 94 132 84 160 84 C188 84 210 94 210 122 Z" fill="#ffa62b"/>
+    <circle cx="160" cy="60" r="25" fill="#ffc470"/>
+    <circle cx="202" cy="102" r="21" fill="#141417" stroke="#ffa62b" stroke-width="3"/>
+    <path d="M196 102 v-5 a6 6 0 0 1 12 0 v5" fill="none" stroke="#ffa62b" stroke-width="3.5"/>
+    <rect x="193" y="101" width="18" height="14" rx="3" fill="#ffa62b"/>
+    <circle cx="202" cy="108" r="2.6" fill="#201000"/>
+  </g>
+</svg>
