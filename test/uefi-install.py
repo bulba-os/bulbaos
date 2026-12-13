@@ -178,14 +178,20 @@ def main():
             SUDO() { printf '%s\\n' '""" + PASSWORD + """' | sudo -S "$@"; }
             SUDO efibootmgr -v > /tmp/efibootmgr.installed 2>/dev/null
             SUDO efibootmgr | grep -qE '^Boot[0-9A-Fa-f]{4}[*] BulbaOS'; echo "$M:entry=$?"
-            grep -q 'root=PARTUUID=' /proc/cmdline; echo "$M:cmdline=$?"
+            grep -q 'root=LABEL=BULBAOS-A' /proc/cmdline; echo "$M:cmdline=$?"
             echo "$M:failed=$(systemctl --failed --no-legend --no-pager | wc -l)"
             systemctl is-active --quiet bulba-session; echo "$M:session=$?"
             systemctl is-active --quiet seatd; echo "$M:seatd=$?"
             systemctl is-active --quiet NetworkManager; echo "$M:nm=$?"
-            sleep 10
-            found=0; for s in /run/bulba-session/wayland-*; do [ -S "$s" ] && found=1; done; echo "$M:wl=$found"
-            pidof bulba-comp >/dev/null; echo "$M:comp=$?"
+            wl=0; comp=1; attempt=0
+            while [ "$attempt" -lt 30 ]; do
+                attempt=$((attempt+1))
+                found=0; for s in /run/bulba-session/wayland-*; do [ -S "$s" ] && found=1; done
+                pidof bulba-comp >/dev/null; comp=$?
+                wl=$found
+                [ "$wl" = 1 ] && [ "$comp" = 0 ] && break
+                [ "$attempt" -lt 30 ] && sleep 2
+            done; echo "$M:wl=$wl"; echo "$M:comp=$comp"
             pidof bulba-shell >/dev/null; echo "$M:shell=$?"
             timeout 120 zen --version >/tmp/zen.out 2>&1; echo "$M:zen=$?"; cat /tmp/zen.out""",
             240,

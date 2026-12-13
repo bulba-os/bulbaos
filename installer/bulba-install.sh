@@ -2,7 +2,10 @@
 # bulba-install - offline BulbaOS installer backend.
 # Creates a GPT disk with a FAT32 ESP, a swap partition and a Btrfs root
 # (zstd:15 compression), copies the live squashfs onto it, and installs
-# systemd-boot with an EFI-stub kernel entry.
+# a signed installed-system UKI on the ESP for either loader. The UKI
+# embeds kernel, initrd and the installed root cmdline, so loader
+# entries carry no initrd=/options lines (Secure Boot stubs would
+# ignore loader options anyway, and rEFInd drops root= for raw kernels).
 set -euo pipefail
 
 DISK=""
@@ -96,7 +99,7 @@ if lsblk -nlo MOUNTPOINT "$DISK" 2>/dev/null | grep -q '[^[:space:]]'; then
 	fail "$DISK has mounted partitions"
 fi
 
-for cmd in wipefs sfdisk partx udevadm mkfs.fat mkswap mkfs.btrfs btrfs mount umount unsquashfs cp awk nproc sync chroot env install id systemd-machine-id-setup blkid readlink grep sleep mkdir rmdir efibootmgr; do
+for cmd in wipefs sfdisk partx udevadm mkfs.fat mkswap mkfs.btrfs btrfs mount umount unsquashfs cp awk nproc sync chroot env install id systemd-machine-id-setup blkid readlink grep sleep mkdir rmdir efibootmgr od; do
 	command -v "$cmd" >/dev/null 2>&1 || fail "required installer tool is missing: $cmd"
 done
 [ -s /bulba/bootmnt/bulba/rootfs.squashfs ] || fail "live rootfs image is missing"
@@ -108,6 +111,33 @@ case "$BOOTLOADER" in
 		[ -s /bulba/rootfs/usr/lib/refind/refind_x64.efi ] || fail "rEFInd is missing from the live image"
 		;;
 esac
+# Fail closed before any partitioning (wipefs is below): the signed
+# installed-system UKI must be present on the live medium. Source is
+# the live ESP/medium path staged by scripts/mkiso.sh and
+# scripts/mkiso-uefi.sh, with a fallback to the copy build-uki.sh
+# ships inside the live rootfs squashfs.
+INSTALLED_UKI=/bulba/bootmnt/EFI/Linux/bulbaos-installed.efi
+[ -s "$INSTALLED_UKI" ] || INSTALLED_UKI=/bulba/rootfs/usr/share/bulba/bulbaos-installed.efi
+[ -s "$INSTALLED_UKI" ] || fail "signed installed UKI is missing on the live medium (expected /bulba/bootmnt/EFI/Linux/bulbaos-installed.efi); refusing to partition $DISK"
+# Unsigned check: a signed PE has a non-empty security directory
+# (data directory 4). The live image has no sbverify, so parse the PE
+# header with od; when sbverify is available, also verify against db.
+uki_signed() {
+	pe_off=$(od -An -tu1 -j 60 -N 4 "$1" | awk '{print $1 + $2*256 + $3*65536 + $4*16777216}')
+	[ -n "$pe_off" ] || return 1
+	magic=$(od -An -tu1 -j $((pe_off + 24)) -N 2 "$1" | awk '{print $1 + $2*256}')
+	case "$magic" in
+		523) dd_off=$((pe_off + 24 + 112)) ;;
+		267) dd_off=$((pe_off + 24 + 96)) ;;
+		*) return 1 ;;
+	 esac
+	sig_size=$(od -An -tu1 -j $((dd_off + 36)) -N 4 "$1" | awk '{print $1 + $2*256 + $3*65536 + $4*16777216}')
+	[ -n "$sig_size" ] && [ "$sig_size" != 0 ]
+}
+uki_signed "$INSTALLED_UKI" || fail "installed UKI is unsigned: $INSTALLED_UKI; refusing to partition $DISK"
+if command -v sbverify >/dev/null 2>&1 && [ -s /bulba/rootfs/usr/share/bulba/secureboot/db.crt ]; then
+	sbverify --cert /bulba/rootfs/usr/share/bulba/secureboot/db.crt "$INSTALLED_UKI" >/dev/null 2>&1 || fail "installed UKI signature verification failed: $INSTALLED_UKI"
+fi
 
 MOUNTED_ROOT=0
 MOUNTED_ESP=0
@@ -145,7 +175,9 @@ esac
 log "creating filesystems (btrfs root + swap)"
 mkfs.fat -F32 -n BULBAOS-ESP "$P1" >/dev/null
 mkswap -L BULBAOS-SWAP "$P2" >/dev/null
-mkfs.btrfs -f -L BULBAOS-ROOT "$P3" >/dev/null
+# Label must match the installed UKI cmdline (root=LABEL=BULBAOS-A in
+# scripts/build-uki.sh); fstab uses PARTUUID, so nothing else keys on it.
+mkfs.btrfs -f -L BULBAOS-A "$P3" >/dev/null
 
 log "creating btrfs subvolumes (@root, @home, @var, @snapshots)"
 mkdir -p "$TARGET"
@@ -196,22 +228,17 @@ rm -f "$INITRAMFS"
 chroot "$TARGET" /usr/bin/booster build -f --compression=zstd --kernel-version="$KERNEL_RELEASE" /boot/initramfs-linux.img || fail "Booster failed to generate $INITRAMFS"
 [ -s "$INITRAMFS" ] || fail "Booster generated an empty initramfs: $INITRAMFS"
 
-log "installing $BOOTLOADER and the EFI-stub kernel"
-KERNEL=""
-for k in "$TARGET/boot/vmlinuz-linux" "$TARGET/boot/bzImage" "$TARGET/boot/Image"; do
-	[ -f "$k" ] && KERNEL=$k && break
-done
-[ -n "$KERNEL" ] || KERNEL=/bulba/bootmnt/boot/vmlinuz-linux
-[ -f "$KERNEL" ] || fail "kernel image not found"
-
+log "installing $BOOTLOADER and the signed UKI"
 BOOT="$TARGET/boot/efi"
 if [ -d "$TARGET/usr/share/bulba/secureboot" ]; then
 	mkdir -p "$BOOT/EFI/bulba/secureboot"
 	cp -a "$TARGET/usr/share/bulba/secureboot/." "$BOOT/EFI/bulba/secureboot/" 2>/dev/null || true
 fi
-install -Dm644 "$KERNEL" "$BOOT/EFI/bulba/vmlinuz-linux"
-BOOT_OPTIONS="root=PARTUUID=$ROOT_UUID rootflags=subvol=@root rw quiet loglevel=0 splash plymouth.ignore-serial-consoles systemd.show_status=0 vt.global_cursor_default=0 fbcon=logo-pos:center fbcon=nodefer nvidia-drm.modeset=1 console=tty0 console=ttyS0,115200 zswap.enabled=0 split_lock_detect=off nowatchdog amd_pstate=active mem_sleep_default=deep resume=PARTUUID=$SWAP_UUID"
-install -Dm644 "$INITRAMFS" "$BOOT/EFI/bulba/initramfs-linux.img"
+# UKI-first: copy only the prebuilt signed installed UKI. Raw kernel and
+# initrd are deliberately not copied to the ESP; the regenerated booster
+# initramfs stays in $TARGET/boot for in-system use. Loader entries
+# below reference the UKI only, with no initrd=/options lines.
+install -Dm644 "$INSTALLED_UKI" "$BOOT/EFI/Linux/bulbaos.efi"
 
 case "$BOOTLOADER" in
 systemd-boot)
@@ -226,9 +253,8 @@ timeout 0
 editor no
 EOF
 	{
-		printf 'title BulbaOS (kernel stub)\nlinux /EFI/bulba/vmlinuz-linux\n'
-		printf 'initrd /EFI/bulba/initramfs-linux.img\n'
-		printf 'options %s\n' "$BOOT_OPTIONS"
+		printf 'title BulbaOS\n'
+		printf 'linux /EFI/Linux/bulbaos.efi\n'
 	} > "$BOOT/loader/entries/bulba.conf"
 	;;
 refind)
@@ -239,9 +265,8 @@ refind)
 	install -Dm644 "$REFIND/refind_x64.efi" "$BOOT/EFI/BOOT/BOOTX64.EFI"
 	{
 		printf 'timeout 5\nmenuentry "BulbaOS" {\n'
-		printf '    loader /EFI/bulba/vmlinuz-linux\n'
-		printf '    initrd /EFI/bulba/initramfs-linux.img\n'
-		printf '    options %s\n}\n' "$BOOT_OPTIONS"
+		printf '    loader /EFI/Linux/bulbaos.efi\n'
+		printf '}\n'
 	} > "$BOOT/EFI/refind/refind.conf"
 	# rEFInd resolves refind.conf next to its own binary; the fallback copy in
 	# EFI/BOOT needs one too, otherwise it starts text-only with no menu entry.

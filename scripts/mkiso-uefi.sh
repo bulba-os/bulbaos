@@ -48,13 +48,29 @@ else
 	echo "mkiso-uefi: keys/db.key absent; building unsigned dev ISO" >&2
 fi
 
+# Installed-system UKI: staged by mkiso.sh at the live-medium path the
+# installer reads (/bulba/bootmnt/EFI/Linux/bulbaos-installed.efi); fall
+# back to the build-uki.sh images copy. Fail closed if absent, and when
+# signing is requested, if the signature does not verify.
+INSTALLED_UKI_SRC="$ISODIR/EFI/Linux/bulbaos-installed.efi"
+if [ ! -s "$INSTALLED_UKI_SRC" ]; then
+	INSTALLED_UKI_SRC="${BR_OUT:-$ROOT/buildroot/output}/images/bulbaos-installed.efi"
+	[ -s "$INSTALLED_UKI_SRC" ] || { echo "mkiso-uefi: installed UKI missing; run scripts/mkiso.sh first" >&2; exit 1; }
+	mkdir -p "$(dirname "$ISODIR/EFI/Linux/bulbaos-installed.efi")"
+	cp "$INSTALLED_UKI_SRC" "$ISODIR/EFI/Linux/bulbaos-installed.efi"
+fi
+if [ "$SIGN_EFI" -eq 1 ]; then
+	"$ROOT/scripts/sign-secureboot.sh" --verify-efi "$ISODIR/EFI/Linux/bulbaos-installed.efi" >/dev/null || { echo "mkiso-uefi: installed UKI verification failed; refusing unsigned ISO" >&2; exit 1; }
+fi
+
 echo "creating ESP"
 rm -f "$ESP"
-truncate -s 96M "$ESP"
+truncate -s 256M "$ESP"
 mkfs.vfat -F 32 -n BULBAEFI "$ESP" >/dev/null
 mmd -i "$ESP" ::/EFI ::/EFI/BOOT ::/EFI/Linux
 mcopy -i "$ESP" "$BULBA_BOOT" ::/EFI/BOOT/BOOTX64.EFI
 mcopy -i "$ESP" "$UKI" ::/EFI/Linux/bulbaos-live.efi
+mcopy -i "$ESP" "$ISODIR/EFI/Linux/bulbaos-installed.efi" ::/EFI/Linux/bulbaos-installed.efi
 
 echo "creating UEFI-only ISO"
 rm -f "$OUT"

@@ -54,34 +54,49 @@ RELEASE_FILE="$(dirname "$IMAGES")/build/linux-custom/include/config/kernel.rele
 
 uname_release=$(cat "$RELEASE_FILE")
 [ -n "$uname_release" ] || die "kernel release is empty: $RELEASE_FILE"
-cmdline='root=LABEL=BULBAOS-ROOT rw quiet loglevel=3 console=tty0 console=ttyS0,115200 fbcon=logo-pos:center rootflags=compress=zstd:15,ssd,discard=async zswap.enabled=0 nvidia-drm.modeset=1 split_lock_detect=off nowatchdog amd_pstate=active mem_sleep_default=deep resume=LABEL=BULBAOS-SWAP'
-out="$TARGET/usr/share/bulba/bulba.efi"
-mkdir -p "$(dirname "$out")"
-TMP_DIR=$(mktemp -d "$(dirname "$out")/.bulba-uki.XXXXXX")
-tmp_out="$TMP_DIR/bulba.efi"
 
-set -- \
-	--stub "$STUB" \
-	--linux "$KERNEL" \
-	--os-release "@$TARGET/usr/lib/os-release" \
-	--uname "$uname_release" \
-	--cmdline "$cmdline"
-[ -z "$INITRD" ] || set -- "$@" --initrd "$INITRD"
-[ -z "$SPLASH" ] || set -- "$@" --splash "$SPLASH"
+# Live-image cmdline (unchanged). The installed-system UKI gets its own
+# cmdline: root=LABEL=BULBAOS-A (the label the installer sets with
+# mkfs.btrfs) on @root, resume on the BULBAOS-SWAP label, plus the
+# installer's quiet/splash params. Boot loaders must not override it:
+# Secure Boot stub kernels ignore loader-supplied options.
+cmdline_live='root=LABEL=BULBAOS-ROOT rw quiet loglevel=3 console=tty0 console=ttyS0,115200 fbcon=logo-pos:center rootflags=compress=zstd:15,ssd,discard=async zswap.enabled=0 nvidia-drm.modeset=1 split_lock_detect=off nowatchdog amd_pstate=active mem_sleep_default=deep resume=LABEL=BULBAOS-SWAP'
+cmdline_installed='root=LABEL=BULBAOS-A rootflags=subvol=@root rw quiet loglevel=0 splash plymouth.ignore-serial-consoles systemd.show_status=0 vt.global_cursor_default=0 fbcon=logo-pos:center fbcon=nodefer nvidia-drm.modeset=1 console=tty0 console=ttyS0,115200 zswap.enabled=0 split_lock_detect=off nowatchdog amd_pstate=active mem_sleep_default=deep resume=LABEL=BULBAOS-SWAP'
 
-"$UKIFY" build "$@" --output "$tmp_out" >/dev/null || die "ukify failed"
-"$ROOT/scripts/sign-secureboot.sh" --sign-efi "$tmp_out" || die "UKI signing failed"
-mv -f "$tmp_out" "$out" || die "cannot replace $out"
-"$ROOT/scripts/sign-secureboot.sh" --verify-efi "$out" || die "cannot verify $out"
+build_one() {
+	name=$1
+	cmdline=$2
+	out="$TARGET/usr/share/bulba/$name"
+	mkdir -p "$(dirname "$out")"
+	TMP_DIR=$(mktemp -d "$(dirname "$out")/.bulba-uki.XXXXXX")
+	tmp_out="$TMP_DIR/$name"
 
-mkdir -p "$IMAGES"
-IMAGE_TMP=$(mktemp "$IMAGES/.bulba.efi.XXXXXX")
-cp "$out" "$IMAGE_TMP"
-chmod --reference="$out" "$IMAGE_TMP"
-mv -f "$IMAGE_TMP" "$IMAGES/bulba.efi" || die "cannot replace $IMAGES/bulba.efi"
-IMAGE_TMP=
-"$ROOT/scripts/sign-secureboot.sh" --verify-efi "$IMAGES/bulba.efi" || die "cannot verify $IMAGES/bulba.efi"
+	set -- \
+		--stub "$STUB" \
+		--linux "$KERNEL" \
+		--os-release "@$TARGET/usr/lib/os-release" \
+		--uname "$uname_release" \
+		--cmdline "$cmdline"
+	[ -z "$INITRD" ] || set -- "$@" --initrd "$INITRD"
+	[ -z "$SPLASH" ] || set -- "$@" --splash "$SPLASH"
 
-rm -rf "$TMP_DIR"
-TMP_DIR=
-echo "uki: $out ($(du -h "$out" | cut -f1))"
+	"$UKIFY" build "$@" --output "$tmp_out" >/dev/null || die "ukify failed for $name"
+	"$ROOT/scripts/sign-secureboot.sh" --sign-efi "$tmp_out" || die "UKI signing failed: $name"
+	mv -f "$tmp_out" "$out" || die "cannot replace $out"
+	"$ROOT/scripts/sign-secureboot.sh" --verify-efi "$out" || die "cannot verify $out"
+
+	mkdir -p "$IMAGES"
+	IMAGE_TMP=$(mktemp "$IMAGES/.$name.XXXXXX")
+	cp "$out" "$IMAGE_TMP"
+	chmod --reference="$out" "$IMAGE_TMP"
+	mv -f "$IMAGE_TMP" "$IMAGES/$name" || die "cannot replace $IMAGES/$name"
+	IMAGE_TMP=
+	"$ROOT/scripts/sign-secureboot.sh" --verify-efi "$IMAGES/$name" || die "cannot verify $IMAGES/$name"
+
+	rm -rf "$TMP_DIR"
+	TMP_DIR=
+	echo "uki: $out ($(du -h "$out" | cut -f1))"
+}
+
+build_one bulba.efi "$cmdline_live"
+build_one bulbaos-installed.efi "$cmdline_installed"

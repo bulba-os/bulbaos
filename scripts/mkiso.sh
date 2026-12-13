@@ -57,6 +57,11 @@ if [ -f "$IMAGES/efi-part/EFI/BOOT/bootx64.efi" ]; then
 	install -Dm644 "$IMAGES/efi-part/EFI/BOOT/bootx64.efi" "$TARGET/usr/lib/systemd/boot/efi/systemd-bootx64.efi"
 fi
 "$ROOT/scripts/build-uki.sh" "$TARGET" "$IMAGES"
+# Stage the signed installed-system UKI on the live medium at the path
+# the installer reads (/bulba/bootmnt/EFI/Linux/bulbaos-installed.efi in
+# the live system). grub-mkrescue carries EFI/Linux into the ISO tree.
+mkdir -p "$ISODIR/EFI/Linux"
+install -Dm644 "$IMAGES/bulbaos-installed.efi" "$ISODIR/EFI/Linux/bulbaos-installed.efi"
 "$ROOT/scripts/sign-secureboot.sh" --check-release "$TARGET" "$IMAGES"
 "$ROOT/scripts/sign-secureboot.sh" "$TARGET" "$IMAGES"
 
