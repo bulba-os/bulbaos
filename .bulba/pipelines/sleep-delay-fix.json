@@ -1,0 +1,12 @@
+{
+  "task": "sleep-delay-fix",
+  "stages": [
+    {"name": "implement", "parallel": false, "agents": [
+      {"id": "i1", "angle": "sleep delay drop-in rename suspend-entry battery evaluation"}
+    ]},
+    {"name": "verify", "parallel": true, "agents": [
+      {"id": "v1", "angle": "claims against code tests tampering"},
+      {"id": "v2", "angle": "behaviour under AC battery quirk precedence stale drop-in"}
+    ]}
+  ]
+}
