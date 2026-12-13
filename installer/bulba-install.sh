@@ -2,7 +2,7 @@
 # bulba-install - offline BulbaOS installer backend.
 # Creates a GPT disk with a FAT32 ESP, a swap partition and a Btrfs root
 # (zstd:15 compression), copies the live squashfs onto it, and installs
-# a signed installed-system UKI on the ESP for either loader. The UKI
+# a signed installed-system UKI on the ESP for the selected loader. The UKI
 # embeds kernel, initrd and the installed root cmdline, so loader
 # entries carry no initrd=/options lines (Secure Boot stubs would
 # ignore loader options anyway, and rEFInd drops root= for raw kernels).
@@ -42,7 +42,7 @@ done
 
 [ -d /sys/firmware/efi ] || fail "UEFI firmware is required"
 case "$BOOTLOADER" in
-	systemd-boot|refind) ;;
+	systemd-boot|refind|bulba-boot) ;;
 	*) fail "unsupported bootloader: $BOOTLOADER" ;;
 esac
 [ -n "$DISK" ] || fail "--disk is required"
@@ -111,6 +111,11 @@ case "$BOOTLOADER" in
 		;;
 	refind)
 		[ -s /bulba/rootfs/usr/lib/refind/refind_x64.efi ] || fail "rEFInd is missing from the live image"
+		;;
+	bulba-boot)
+		# Resolved and signature-checked in the pre-partitioning prereq
+		# block below (the uki_signed helper is defined there); fail
+		# closed before wipefs like the UKIs, not here.
 		;;
 esac
 # Fail closed before any partitioning (wipefs is below): the signed
@@ -191,6 +196,24 @@ RECOVERY_UKI=/bulba/bootmnt/EFI/Linux/bulbaos-recovery.efi
 uki_signed "$RECOVERY_UKI" || fail "recovery UKI is unsigned: $RECOVERY_UKI; refusing to partition $DISK"
 if command -v sbverify >/dev/null 2>&1 && [ -s /bulba/rootfs/usr/share/bulba/secureboot/db.crt ]; then
 	sbverify --cert /bulba/rootfs/usr/share/bulba/secureboot/db.crt "$RECOVERY_UKI" >/dev/null 2>&1 || fail "recovery UKI signature verification failed: $RECOVERY_UKI"
+fi
+# Same fail-closed prereq for the bulba-boot manager (B10), still before
+# wipefs: present and signed on the live medium, or this branch refuses
+# to partition. Sources in order: the ISO tree staged next to the UKIs
+# (/bulba/bootmnt/EFI/Linux/bulba-boot.efi) and the squashfs fallback
+# (/bulba/rootfs/usr/share/bulba/bulba-boot.efi, the recovery-UKI
+# pattern). The UEFI ISO also ships the same signed binary as its ESP
+# fallback loader, but that FAT image is not readable from the live
+# system (no mtools in the live image), so it is not a source here.
+BULBA_BOOT_EFI=""
+if [ "$BOOTLOADER" = bulba-boot ]; then
+	BULBA_BOOT_EFI=/bulba/bootmnt/EFI/Linux/bulba-boot.efi
+	[ -s "$BULBA_BOOT_EFI" ] || BULBA_BOOT_EFI=/bulba/rootfs/usr/share/bulba/bulba-boot.efi
+	[ -s "$BULBA_BOOT_EFI" ] || fail "bulba-boot.efi is missing on the live medium (expected /bulba/bootmnt/EFI/Linux/bulba-boot.efi or /bulba/rootfs/usr/share/bulba/bulba-boot.efi); refusing to partition $DISK"
+	uki_signed "$BULBA_BOOT_EFI" || fail "bulba-boot.efi is unsigned: $BULBA_BOOT_EFI; refusing to partition $DISK"
+	if command -v sbverify >/dev/null 2>&1 && [ -s /bulba/rootfs/usr/share/bulba/secureboot/db.crt ]; then
+		sbverify --cert /bulba/rootfs/usr/share/bulba/secureboot/db.crt "$BULBA_BOOT_EFI" >/dev/null 2>&1 || fail "bulba-boot.efi signature verification failed: $BULBA_BOOT_EFI"
+	fi
 fi
 
 MOUNTED_ROOT=0
@@ -374,6 +397,18 @@ refind)
 	# EFI/BOOT needs one too, otherwise it starts text-only with no menu entry.
 	cp "$BOOT/EFI/refind/refind.conf" "$BOOT/EFI/BOOT/refind.conf"
 	;;
+bulba-boot)
+	# bulba-boot enumerates \EFI\Linux\*.efi on this ESP itself and
+	# prefers bulbaos.efi over the other non-recovery entries
+	# (boot/bulba-boot/src/logic.rs sort_entries), with
+	# bulbaos-recovery.efi last, so this branch needs no loader.conf
+	# or loader entries: decided, write none - the manager ignores
+	# loader/ entirely and dead entries would only mislead. The
+	# fallback copy below is what firmware boots when no NVRAM entry
+	# is present; the matching entry is created at the end.
+	[ -s "$BULBA_BOOT_EFI" ] || fail "bulba-boot.efi source missing at install time: $BULBA_BOOT_EFI"
+	install -Dm644 "$BULBA_BOOT_EFI" "$BOOT/EFI/BOOT/BOOTX64.EFI"
+	;;
 esac
 
 log "configuring the installed system"
@@ -499,6 +534,14 @@ MOUNTED_ROOT=0
 
 if [ "$BOOTLOADER" = refind ]; then
 	efibootmgr -c -d "$DISK" -p 1 -L "BulbaOS" -l '\EFI\refind\refind_x64.efi'
+elif [ "$BOOTLOADER" = bulba-boot ]; then
+	# Ordering (B10): the fallback copy at \EFI\BOOT\BOOTX64.EFI was
+	# already installed on the ESP in the bootloader branch above and
+	# the ESP is unmounted now, so firmware can boot bulba-boot via
+	# the fallback path even if this entry fails. The entry is still
+	# not optional: fail here, before the INSTALL_DONE success line
+	# (deliberately no || true swallow).
+	efibootmgr -c -d "$DISK" -p 1 -L "BulbaOS" -l '\EFI\BOOT\BOOTX64.EFI' || fail "failed to create the BulbaOS UEFI NVRAM boot entry for bulba-boot (fallback \\EFI\\BOOT\\BOOTX64.EFI is present on the ESP, but refusing to report success without the NVRAM entry)"
 else
 	efibootmgr -c -d "$DISK" -p 1 -L "BulbaOS" -l '\EFI\BOOT\BOOTX64.EFI'
 fi

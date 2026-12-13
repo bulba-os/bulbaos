@@ -22,6 +22,7 @@ struct Disk {
 enum Bootloader {
     SystemdBoot,
     Refind,
+    BulbaBoot,
 }
 
 impl Bootloader {
@@ -29,6 +30,7 @@ impl Bootloader {
         match self {
             Self::SystemdBoot => "systemd-boot",
             Self::Refind => "refind",
+            Self::BulbaBoot => "bulba-boot",
         }
     }
 }
@@ -292,20 +294,23 @@ fn main() -> glib::ExitCode {
         let advanced_page = adw::PreferencesPage::new();
         let advanced_group = adw::PreferencesGroup::new();
         advanced_group.set_title("Boot loader");
-        advanced_group.set_description(Some("systemd-boot is the verified recommended default. Warning: rEFInd is EXPERIMENTAL and may not boot the installed system (root= does not reliably reach the kernel, a known issue)."));
+        advanced_group.set_description(Some("systemd-boot is the verified recommended default. Warning: rEFInd is EXPERIMENTAL and may not boot the installed system (root= does not reliably reach the kernel, a known issue). bulba-boot (the BulbaOS boot manager) is EXPERIMENTAL too."));
         let bootloader_row = adw::ComboRow::new();
         bootloader_row.set_title("Boot loader");
-        bootloader_row.set_model(Some(&gtk::StringList::new(&["systemd-boot", "rEFInd (EXPERIMENTAL)"]))
-        );
+        bootloader_row.set_model(Some(&gtk::StringList::new(&[
+            "systemd-boot",
+            "rEFInd (EXPERIMENTAL)",
+            "bulba-boot (EXPERIMENTAL)",
+        ])));
         advanced_group.add(&bootloader_row);
         advanced_page.add(&advanced_group);
         advanced_window.add(&advanced_page);
         let advanced_bootloader = bootloader.clone();
         bootloader_row.connect_selected_notify(move |row| {
-            advanced_bootloader.set(if row.selected() == 1 {
-                Bootloader::Refind
-            } else {
-                Bootloader::SystemdBoot
+            advanced_bootloader.set(match row.selected() {
+                1 => Bootloader::Refind,
+                2 => Bootloader::BulbaBoot,
+                _ => Bootloader::SystemdBoot,
             });
         });
         let advanced_parent = window.clone();
@@ -782,5 +787,10 @@ mod tests {
                 "systemd-boot"
             ]
         );
+        let bulba_boot_args: Vec<_> = installer_command("/dev/nvme0n1", Bootloader::BulbaBoot)
+            .get_args()
+            .map(|arg| arg.to_string_lossy().into_owned())
+            .collect();
+        assert_eq!(bulba_boot_args[bulba_boot_args.len() - 1], "bulba-boot");
     }
 }

@@ -61,6 +61,8 @@ A UKI should embed its initramfs. Do not add a UKI `.initrd` sidecar: systemd-st
 
 Run `\EFI\BulbaOS\bulba-boot.efi` from a UEFI shell. Alternatively, copy it to `\EFI\BOOT\BOOTX64.EFI` only if intentionally replacing the firmware's fallback boot application. This prototype does not create an NVRAM boot entry.
 
+The BulbaOS installer automates the fallback path: `bulba-install --bootloader bulba-boot` copies the signed `bulba-boot.efi` from the live medium to `\EFI\BOOT\BOOTX64.EFI` on the installed ESP (no `loader.conf` entries; the manager enumerates `\EFI\Linux` itself) and creates the `BulbaOS` NVRAM entry pointing at it, failing the install if that entry cannot be created.
+
 The manager and selected kernel must be on the same ESP. The kernel must be a PE/COFF EFI application, such as a Linux kernel with `CONFIG_EFI_STUB=y` or a UKI.
 
 ## Live/installed integration checklist
