@@ -1,0 +1,55 @@
+# Traducción al español de bulba-installer. Todas las claves de en.toml
+# deben estar traducidas con el mismo número de marcadores {}.
+
+# Ventana y encabezado
+app_title = "Instalar BulbaOS"
+page_welcome = "Bienvenido"
+page_confirm = "Confirmar"
+advanced = "Avanzado"
+
+# Ajustes del gestor de arranque
+bootloader_group = "Gestor de arranque"
+bootloader_description = "systemd-boot es la opción predeterminada verificada y recomendada. Advertencia: rEFInd es EXPERIMENTAL y puede que no arranque el sistema instalado (root= no siempre llega al kernel, un problema conocido). bulba-boot (el gestor de arranque de BulbaOS) también es EXPERIMENTAL."
+bootloader_row = "Gestor de arranque"
+bootloader_systemd = "systemd-boot"
+bootloader_refind = "rEFInd (EXPERIMENTAL)"
+bootloader_bulba = "bulba-boot (EXPERIMENTAL)"
+
+# Página de confirmación
+confirm_group = "Confirmar instalación"
+confirm_group_description = "Vuelve atrás y elige un disco para continuar."
+whole_disk = "Solo disco completo"
+whole_disk_description = "BulbaOS no puede reducir un disco ni instalarse junto a otro sistema operativo. Se borrará todo el disco."
+erase_title = "¿Borrar {}?"
+erase_description = "{} · {}. Esto borra todo el disco, incluido cualquier otro sistema operativo y todos los archivos personales que contenga."
+
+# Botones del pie
+back = "Atrás"
+continue = "Continuar"
+erase_install = "Borrar e instalar"
+close = "Cerrar"
+installing = "Instalando..."
+
+# Selección de disco
+choose_disk = "Elige un disco"
+choose_disk_description = "BulbaOS se instala en un disco completo. El disco seleccionado se borrará; los demás no se tocarán."
+no_disks = "No se encontraron discos físicos"
+no_disks_description = "Conecta un disco y reinicia el instalador."
+
+# Página de bienvenida
+welcome_title = "Bienvenido a BulbaOS"
+welcome_text = "Elige el disco donde instalar y luego confirma el borrado. La configuración continúa en el primer arranque."
+vm_detected = "Se detectó una máquina virtual. Prueba BulbaOS también en hardware real."
+
+# Aviso de borrado
+warning = "Se borrará todo el disco, incluido cualquier otro sistema operativo y todos los archivos personales. Esto no se puede deshacer."
+
+# Progreso y resultado
+progress_title = "Instalando BulbaOS"
+progress_description = "Particionando el disco, copiando el sistema e instalando el gestor de arranque."
+finished_title = "Instalación completada"
+finished_description = "Cierra el instalador y reinicia el equipo."
+install_start_error = "No se pudo iniciar bulba-install: {}"
+install_finished = "Instalación terminada."
+install_exit = "bulba-install terminó con {}."
+install_stopped = "El instalador se detuvo inesperadamente."

@@ -9,6 +9,7 @@ name = "bulba-installer"
 path = "src/main.rs"
 
 [dependencies]
+bulba-i18n = { path = "../bulba-i18n" }
 gtk4 = { version = "0.7", features = ["v4_6", "v4_8"] }
 glib = "0.18"
 libadwaita = { version = "0.5", features = ["v1_4"] }

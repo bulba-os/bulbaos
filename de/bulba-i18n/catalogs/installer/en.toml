@@ -1,0 +1,56 @@
+# English reference catalog for bulba-installer. Every other locale must
+# translate every key with the same number of {} placeholders; enforced by
+# bulba_i18n::validate in the installer's catalog coverage test.
+
+# Window and header
+app_title = "Install BulbaOS"
+page_welcome = "Welcome"
+page_confirm = "Confirm"
+advanced = "Advanced"
+
+# Boot loader settings
+bootloader_group = "Boot loader"
+bootloader_description = "systemd-boot is the verified recommended default. Warning: rEFInd is EXPERIMENTAL and may not boot the installed system (root= does not reliably reach the kernel, a known issue). bulba-boot (the BulbaOS boot manager) is EXPERIMENTAL too."
+bootloader_row = "Boot loader"
+bootloader_systemd = "systemd-boot"
+bootloader_refind = "rEFInd (EXPERIMENTAL)"
+bootloader_bulba = "bulba-boot (EXPERIMENTAL)"
+
+# Confirmation page
+confirm_group = "Confirm installation"
+confirm_group_description = "Go back and choose a disk to continue."
+whole_disk = "Whole disk only"
+whole_disk_description = "BulbaOS cannot shrink a disk or install next to another OS. The entire disk is erased."
+erase_title = "Erase {}?"
+erase_description = "{} · {}. This erases the entire disk, including any other operating system and all personal files on it."
+
+# Footer actions
+back = "Back"
+continue = "Continue"
+erase_install = "Erase & Install"
+close = "Close"
+installing = "Installing..."
+
+# Disk selection
+choose_disk = "Choose a disk"
+choose_disk_description = "BulbaOS installs on one whole disk. The selected disk will be erased; other disks stay untouched."
+no_disks = "No physical disks found"
+no_disks_description = "Connect a disk and restart the installer."
+
+# Welcome page
+welcome_title = "Welcome to BulbaOS"
+welcome_text = "Pick the disk to install on, then confirm the erase. Setup continues on first boot."
+vm_detected = "Virtual machine detected. Try BulbaOS on real hardware, too."
+
+# Erase warning
+warning = "The entire disk will be erased, including any other operating system and all personal files. This cannot be undone."
+
+# Progress and result
+progress_title = "Installing BulbaOS"
+progress_description = "Partitioning the disk, copying the system and installing the boot loader."
+finished_title = "Installation complete"
+finished_description = "Close the installer and restart your computer."
+install_start_error = "Could not start bulba-install: {}"
+install_finished = "Installation finished."
+install_exit = "bulba-install exited with {}."
+install_stopped = "The installer stopped unexpectedly."

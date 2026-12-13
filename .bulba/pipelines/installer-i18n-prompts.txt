@@ -1,0 +1,62 @@
+===== stage 1 'verify' - agent v1 (1 of 2) =====
+Dispatch as: bulba-reviewer (fresh context, read-only)
+Task installer-i18n - stage 1 'verify' (parallel) - agent v1 (1 of 2)
+
+ANGLE: claims against code tests tampering
+You own only this angle. Other agents cover different angles; do not duplicate them.
+
+RULES
+- Read-only: never edit, fix, or commit.
+- Run every command yourself. No claim counts without fresh output in your reply.
+- Do not weaken, skip, delete, or xfail a test or fixture.
+- A missing acceptance check is ISSUES. If evidence is unavailable, return incomplete.
+- incomplete does not count as a pass; the stage stays open.
+
+PREVIOUS STAGE REPORTS (claims to verify, not truth)
+### i1 - five locale catalogs Text layer detection fallback
+# installer-i18n i1 (general) — implementer report (pipeline declared post-hoc; spec was inline)
+
+Status DONE implemented verified no git ops.
+Evidence cargo test -p bulba-installer12 passed0 failed (10 baseline untouched+2 new every_locale_translates_every_key_with_matching_placeholders text_falls_back_to_english_then_the_key) cargo fmt --check -p bulba-installer clean Catalog parity37 keys each en/ru/de/fr/es bulba_i18n::validate zero errors (missing keys empty values placeholder mismatches) Xvfb renders LANG=xx.UTF-8 en/ru/de/fr/es /tmp/opencode/installer-render/{en,ru,de,fr,es}.png ru+de viewed (en reference) OCR each screenshot expected language App logs only container's Locale not supported by C library GTK notice Mesa DRI3 warnings.
+Report de/bulba-installer/src/main.rs added Text layer built bulba_i18n::detect()→fallback_chain→Catalog::load("installer",…) Every hardcoded UI string through it window/header page titles advanced bootloader dialog+combo labels disk chooser confirm group dynamic Erase {}?/erase description warning banner progress/finished pages footer actions install result messages English reference catalog embedded include_str! last-resort fallback UI stays English no catalogs installed No language selector locale env/locale.conf only (pre-OOBE) specified de/bulba-i18n/catalogs/installer/{en,ru,de,fr,es}.toml per-app catalog layout already exists catalogs/<app>/<locale>.toml all five locales full translations Runtime root defaults /usr/share/bulba-i18n (DEFAULT_CATALOGS_ROOT) BULBA_I18N_CATALOGS override repo renders Packaging must install catalogs live environment Deviation partition added one path dependency bulba-i18n={path="../bulba-i18n"} de/bulba-installer/Cargo.toml crate cannot compile without it No other files touched Deliberate corner Disk hardware-model fallback bootloader brand names (systemd-boot rEFInd bulba-boot) remain untranslated device/brand identifiers.
+
+Agent: i1
+Status: PASS
+
+Reply: findings first (path:line, what breaks, why), then exactly:
+Agent: v1
+Status: PASS | ISSUES | incomplete
+Evidence: <commands and pass/fail/skip counts>
+Issues: <numbered list, or none>
+
+===== stage 1 'verify' - agent v2 (2 of 2) =====
+Dispatch as: bulba-verifier (fresh context, read-only)
+Task installer-i18n - stage 1 'verify' (parallel) - agent v2 (2 of 2)
+
+ANGLE: behaviour under missing catalog bad locale placeholder mismatch
+You own only this angle. Other agents cover different angles; do not duplicate them.
+
+RULES
+- Read-only: never edit, fix, or commit.
+- Run every command yourself. No claim counts without fresh output in your reply.
+- Do not weaken, skip, delete, or xfail a test or fixture.
+- A missing acceptance check is ISSUES. If evidence is unavailable, return incomplete.
+- incomplete does not count as a pass; the stage stays open.
+
+PREVIOUS STAGE REPORTS (claims to verify, not truth)
+### i1 - five locale catalogs Text layer detection fallback
+# installer-i18n i1 (general) — implementer report (pipeline declared post-hoc; spec was inline)
+
+Status DONE implemented verified no git ops.
+Evidence cargo test -p bulba-installer12 passed0 failed (10 baseline untouched+2 new every_locale_translates_every_key_with_matching_placeholders text_falls_back_to_english_then_the_key) cargo fmt --check -p bulba-installer clean Catalog parity37 keys each en/ru/de/fr/es bulba_i18n::validate zero errors (missing keys empty values placeholder mismatches) Xvfb renders LANG=xx.UTF-8 en/ru/de/fr/es /tmp/opencode/installer-render/{en,ru,de,fr,es}.png ru+de viewed (en reference) OCR each screenshot expected language App logs only container's Locale not supported by C library GTK notice Mesa DRI3 warnings.
+Report de/bulba-installer/src/main.rs added Text layer built bulba_i18n::detect()→fallback_chain→Catalog::load("installer",…) Every hardcoded UI string through it window/header page titles advanced bootloader dialog+combo labels disk chooser confirm group dynamic Erase {}?/erase description warning banner progress/finished pages footer actions install result messages English reference catalog embedded include_str! last-resort fallback UI stays English no catalogs installed No language selector locale env/locale.conf only (pre-OOBE) specified de/bulba-i18n/catalogs/installer/{en,ru,de,fr,es}.toml per-app catalog layout already exists catalogs/<app>/<locale>.toml all five locales full translations Runtime root defaults /usr/share/bulba-i18n (DEFAULT_CATALOGS_ROOT) BULBA_I18N_CATALOGS override repo renders Packaging must install catalogs live environment Deviation partition added one path dependency bulba-i18n={path="../bulba-i18n"} de/bulba-installer/Cargo.toml crate cannot compile without it No other files touched Deliberate corner Disk hardware-model fallback bootloader brand names (systemd-boot rEFInd bulba-boot) remain untranslated device/brand identifiers.
+
+Agent: i1
+Status: PASS
+
+Reply: findings first (path:line, what breaks, why), then exactly:
+Agent: v2
+Status: PASS | ISSUES | incomplete
+Evidence: <commands and pass/fail/skip counts>
+Issues: <numbered list, or none>
+

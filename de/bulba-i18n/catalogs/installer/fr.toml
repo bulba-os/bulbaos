@@ -1,0 +1,55 @@
+# Traduction française de bulba-installer. Toutes les clés de en.toml
+# doivent être traduites avec le même nombre de placeholders {}.
+
+# Fenêtre et en-tête
+app_title = "Installer BulbaOS"
+page_welcome = "Bienvenue"
+page_confirm = "Confirmer"
+advanced = "Avancé"
+
+# Réglages du chargeur d'amorçage
+bootloader_group = "Chargeur d'amorçage"
+bootloader_description = "systemd-boot est la valeur par défaut vérifiée et recommandée. Attention : rEFInd est EXPÉRIMENTAL et peut ne pas démarrer le système installé (root= n'atteint pas toujours le noyau, problème connu). bulba-boot (le gestionnaire d'amorçage BulbaOS) est aussi EXPÉRIMENTAL."
+bootloader_row = "Chargeur d'amorçage"
+bootloader_systemd = "systemd-boot"
+bootloader_refind = "rEFInd (EXPÉRIMENTAL)"
+bootloader_bulba = "bulba-boot (EXPÉRIMENTAL)"
+
+# Page de confirmation
+confirm_group = "Confirmer l'installation"
+confirm_group_description = "Revenez en arrière et choisissez un disque pour continuer."
+whole_disk = "Disque entier uniquement"
+whole_disk_description = "BulbaOS ne peut pas réduire un disque ni s'installer à côté d'un autre système. Le disque entier sera effacé."
+erase_title = "Effacer {} ?"
+erase_description = "{} · {}. Cela effacera tout le disque, y compris tout autre système d'exploitation et tous les fichiers personnels qu'il contient."
+
+# Boutons du pied de page
+back = "Retour"
+continue = "Continuer"
+erase_install = "Effacer et installer"
+close = "Fermer"
+installing = "Installation..."
+
+# Sélection du disque
+choose_disk = "Choisir un disque"
+choose_disk_description = "BulbaOS s'installe sur un disque entier. Le disque sélectionné sera effacé ; les autres disques resteront intacts."
+no_disks = "Aucun disque physique trouvé"
+no_disks_description = "Connectez un disque et redémarrez l'installateur."
+
+# Page d'accueil
+welcome_title = "Bienvenue dans BulbaOS"
+welcome_text = "Choisissez le disque d'installation, puis confirmez l'effacement. La configuration continue au premier démarrage."
+vm_detected = "Machine virtuelle détectée. Essayez aussi BulbaOS sur du matériel réel."
+
+# Avertissement d'effacement
+warning = "Le disque entier sera effacé, y compris tout autre système d'exploitation et tous les fichiers personnels. Cette action est irréversible."
+
+# Progression et résultat
+progress_title = "Installation de BulbaOS"
+progress_description = "Partitionnement du disque, copie du système et installation du chargeur d'amorçage."
+finished_title = "Installation terminée"
+finished_description = "Fermez l'installateur et redémarrez votre ordinateur."
+install_start_error = "Impossible de lancer bulba-install : {}"
+install_finished = "Installation terminée."
+install_exit = "bulba-install s'est terminé avec {}."
+install_stopped = "L'installateur s'est arrêté de manière inattendue."

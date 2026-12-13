@@ -1,0 +1,55 @@
+# Deutsche Übersetzung für bulba-installer. Alle Schlüssel aus en.toml
+# müssen mit derselben Anzahl an {}-Platzhaltern übersetzt sein.
+
+# Fenster und Kopfzeile
+app_title = "BulbaOS installieren"
+page_welcome = "Willkommen"
+page_confirm = "Bestätigen"
+advanced = "Erweitert"
+
+# Bootloader-Einstellungen
+bootloader_group = "Bootloader"
+bootloader_description = "systemd-boot ist der geprüfte und empfohlene Standard. Warnung: rEFInd ist EXPERIMENTELL und startet das installierte System möglicherweise nicht (root= erreicht den Kernel nicht zuverlässig, ein bekanntes Problem). bulba-boot (der BulbaOS-Bootmanager) ist ebenfalls EXPERIMENTELL."
+bootloader_row = "Bootloader"
+bootloader_systemd = "systemd-boot"
+bootloader_refind = "rEFInd (EXPERIMENTELL)"
+bootloader_bulba = "bulba-boot (EXPERIMENTELL)"
+
+# Bestätigungsseite
+confirm_group = "Installation bestätigen"
+confirm_group_description = "Gehen Sie zurück und wählen Sie eine Festplatte, um fortzufahren."
+whole_disk = "Nur gesamte Festplatte"
+whole_disk_description = "BulbaOS kann eine Festplatte nicht verkleinern oder neben einem anderen Betriebssystem installieren. Die gesamte Festplatte wird gelöscht."
+erase_title = "{} löschen?"
+erase_description = "{} · {}. Dadurch wird die gesamte Festplatte gelöscht, einschließlich aller anderen Betriebssysteme und aller persönlichen Dateien darauf."
+
+# Schaltflächen der Fußzeile
+back = "Zurück"
+continue = "Weiter"
+erase_install = "Löschen & installieren"
+close = "Schließen"
+installing = "Installation läuft..."
+
+# Festplattenauswahl
+choose_disk = "Festplatte wählen"
+choose_disk_description = "BulbaOS wird auf einer gesamten Festplatte installiert. Die gewählte Festplatte wird gelöscht; andere Festplatten bleiben unberührt."
+no_disks = "Keine physischen Festplatten gefunden"
+no_disks_description = "Schließen Sie eine Festplatte an und starten Sie den Installer neu."
+
+# Willkommensseite
+welcome_title = "Willkommen bei BulbaOS"
+welcome_text = "Wählen Sie die Festplatte für die Installation und bestätigen Sie dann das Löschen. Die Einrichtung wird beim ersten Start fortgesetzt."
+vm_detected = "Virtuelle Maschine erkannt. Testen Sie BulbaOS auch auf echter Hardware."
+
+# Warnung vor dem Löschen
+warning = "Die gesamte Festplatte wird gelöscht, einschließlich aller anderen Betriebssysteme und aller persönlichen Dateien. Das kann nicht rückgängig gemacht werden."
+
+# Fortschritt und Ergebnis
+progress_title = "BulbaOS wird installiert"
+progress_description = "Festplatte partitionieren, System kopieren und Bootloader installieren."
+finished_title = "Installation abgeschlossen"
+finished_description = "Schließen Sie den Installer und starten Sie Ihren Computer neu."
+install_start_error = "bulba-install konnte nicht gestartet werden: {}"
+install_finished = "Installation abgeschlossen."
+install_exit = "bulba-install wurde mit {} beendet."
+install_stopped = "Der Installer wurde unerwartet beendet."

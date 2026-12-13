@@ -1,5 +1,8 @@
 use std::cell::{Cell, RefCell};
+use std::collections::BTreeMap;
+use std::fmt::Display;
 use std::io::Cursor;
+use std::path::PathBuf;
 use std::process::Command;
 use std::rc::Rc;
 use std::sync::mpsc;
@@ -7,6 +10,7 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use adw::prelude::*;
+use bulba_i18n::Catalog;
 use gtk::glib;
 use gtk4 as gtk;
 use libadwaita as adw;
@@ -49,10 +53,10 @@ impl Page {
         }
     }
 
-    fn title(self) -> &'static str {
+    fn title_key(self) -> &'static str {
         match self {
-            Self::Welcome => "Welcome",
-            Self::Confirm => "Confirm",
+            Self::Welcome => "page_welcome",
+            Self::Confirm => "page_confirm",
         }
     }
 
@@ -67,6 +71,55 @@ impl Page {
         match self {
             Self::Welcome => Self::Welcome,
             Self::Confirm => Self::Welcome,
+        }
+    }
+}
+
+/// English reference catalog, embedded so the UI stays English even when
+/// the installed catalogs are missing. A detected catalog overrides it.
+const EMBEDDED_EN: &str = include_str!("../../bulba-i18n/catalogs/installer/en.toml");
+
+/// UI strings: the catalog for the detected locale (with English in its
+/// fallback chain) and the embedded English reference as the last resort.
+#[derive(Clone)]
+struct Text {
+    catalog: Catalog,
+    english: BTreeMap<String, String>,
+}
+
+impl Text {
+    fn load() -> Self {
+        let locale = bulba_i18n::detect();
+        let root = std::env::var_os("BULBA_I18N_CATALOGS")
+            .map(PathBuf::from)
+            .unwrap_or_else(|| PathBuf::from(bulba_i18n::DEFAULT_CATALOGS_ROOT));
+        Self {
+            catalog: Catalog::load("installer", &bulba_i18n::fallback_chain(&locale), &root),
+            english: bulba_i18n::parse_catalog(EMBEDDED_EN),
+        }
+    }
+
+    fn t(&self, key: &str) -> String {
+        self.f(key, &[])
+    }
+
+    fn f(&self, key: &str, args: &[&dyn Display]) -> String {
+        if self.catalog.get(key).is_some() {
+            return self.catalog.t(key, args);
+        }
+        match self.english.get(key) {
+            Some(template) => bulba_i18n::format_template(template, args),
+            None => key.to_string(),
+        }
+    }
+
+    /// Display label for the English action name from [`primary_action`].
+    fn action(&self, label: &str) -> String {
+        match label {
+            "Continue" => self.t("continue"),
+            "Erase & Install" => self.t("erase_install"),
+            "Close" => self.t("close"),
+            other => other.to_string(),
         }
     }
 }
@@ -193,13 +246,13 @@ fn installer_command(disk: &str, bootloader: Bootloader) -> Command {
     command
 }
 
-fn install(disk: &str, bootloader: Bootloader) -> InstallResult {
+fn install(disk: &str, bootloader: Bootloader, strings: &Text) -> InstallResult {
     let output = match installer_command(disk, bootloader).output() {
         Ok(output) => output,
         Err(error) => {
             return InstallResult {
                 succeeded: false,
-                output: format!("Could not start bulba-install: {error}"),
+                output: strings.f("install_start_error", &[&error]),
             };
         }
     };
@@ -207,9 +260,9 @@ fn install(disk: &str, bootloader: Bootloader) -> InstallResult {
     text.push_str(&String::from_utf8_lossy(&output.stderr));
     if text.trim().is_empty() {
         text = if output.status.success() {
-            "Installation finished.".to_string()
+            strings.t("install_finished")
         } else {
-            format!("bulba-install exited with {}.", output.status)
+            strings.f("install_exit", &[&output.status])
         };
     }
     InstallResult {
@@ -238,7 +291,10 @@ fn theme_color_scheme(mode: &str) -> adw::ColorScheme {
 
 fn saved_theme_mode() -> String {
     let home = std::env::var("HOME").unwrap_or_else(|_| "/root".into());
-    for path in [format!("{home}/.config/bulba/theme"), "/etc/bulba/theme".to_string()] {
+    for path in [
+        format!("{home}/.config/bulba/theme"),
+        "/etc/bulba/theme".to_string(),
+    ] {
         if let Ok(mode) = std::fs::read_to_string(&path) {
             let mode = mode.trim();
             if !mode.is_empty() {
@@ -278,7 +334,10 @@ fn palette_accent(text: &str, section: &str) -> Option<String> {
 fn load_palette_accent(light: bool) -> String {
     let section = if light { "light" } else { "dark" };
     let home = std::env::var("HOME").unwrap_or_else(|_| "/root".into());
-    for path in [format!("{home}/.config/bulba/palette"), "/etc/bulba/palette".to_string()] {
+    for path in [
+        format!("{home}/.config/bulba/palette"),
+        "/etc/bulba/palette".to_string(),
+    ] {
         if let Ok(text) = std::fs::read_to_string(&path) {
             if let Some(accent) = palette_accent(&text, section) {
                 return accent;
@@ -290,9 +349,15 @@ fn load_palette_accent(light: bool) -> String {
 
 fn accent_fg(accent: &str) -> &'static str {
     let hex = accent.strip_prefix('#').unwrap_or(accent);
-    let channel = |start: usize| u8::from_str_radix(hex.get(start..start + 2).unwrap_or("00"), 16).unwrap_or(0) as f32;
+    let channel = |start: usize| {
+        u8::from_str_radix(hex.get(start..start + 2).unwrap_or("00"), 16).unwrap_or(0) as f32
+    };
     let luminance = (0.2126 * channel(0) + 0.7152 * channel(2) + 0.0722 * channel(4)) / 255.0;
-    if luminance > 0.55 { "black" } else { "white" }
+    if luminance > 0.55 {
+        "black"
+    } else {
+        "white"
+    }
 }
 
 fn primary_action(page: Page, has_disk: bool, complete: bool) -> (&'static str, bool) {
@@ -311,17 +376,21 @@ fn update_footer(
     complete: bool,
     back: &gtk::Button,
     primary: &gtk::Button,
+    text: &Text,
 ) {
     back.set_visible(page != Page::Welcome && !complete);
     let (label, sensitive) = primary_action(page, has_disk, complete);
-    primary.set_label(label);
+    primary.set_label(&text.action(label));
     primary.set_sensitive(sensitive);
 }
 
 /// Maps BULBA_INSTALLER_PAGE to a page. 1 was the old Disk page, now merged
 /// into Welcome, so 0 and 1 land on Welcome and 2+ on Confirm.
 fn page_from_env(value: Option<&str>) -> Page {
-    match value.and_then(|value| value.parse::<usize>().ok()).unwrap_or(0) {
+    match value
+        .and_then(|value| value.parse::<usize>().ok())
+        .unwrap_or(0)
+    {
         2.. => Page::Confirm,
         _ => Page::Welcome,
     }
@@ -333,9 +402,10 @@ fn main() -> glib::ExitCode {
         .build();
 
     app.connect_activate(|app| {
+        let text = Text::load();
         let window = adw::ApplicationWindow::builder()
             .application(app)
-            .title("Install BulbaOS")
+            .title(text.t("app_title"))
             .default_width(820)
             .default_height(620)
             .build();
@@ -365,11 +435,11 @@ fn main() -> glib::ExitCode {
 
         let toolbar = adw::ToolbarView::new();
         let header = adw::HeaderBar::new();
-        let window_title = adw::WindowTitle::new("Install BulbaOS", "Welcome");
+        let window_title = adw::WindowTitle::new(&text.t("app_title"), &text.t("page_welcome"));
         header.set_title_widget(Some(&window_title));
         let bootloader = Rc::new(Cell::new(Bootloader::SystemdBoot));
         let advanced = gtk::Button::from_icon_name("preferences-system-symbolic");
-        advanced.set_tooltip_text(Some("Advanced"));
+        advanced.set_tooltip_text(Some(&text.t("advanced")));
         header.pack_end(&advanced);
         toolbar.add_top_bar(&header);
 
@@ -384,21 +454,23 @@ fn main() -> glib::ExitCode {
         let complete = Rc::new(Cell::new(false));
         let busy = Rc::new(Cell::new(false));
         let advanced_window = adw::PreferencesWindow::builder()
-            .title("Advanced")
+            .title(text.t("advanced"))
             .default_width(520)
             .default_height(320)
             .build();
         let advanced_page = adw::PreferencesPage::new();
         let advanced_group = adw::PreferencesGroup::new();
-        advanced_group.set_title("Boot loader");
-        advanced_group.set_description(Some("systemd-boot is the verified recommended default. Warning: rEFInd is EXPERIMENTAL and may not boot the installed system (root= does not reliably reach the kernel, a known issue). bulba-boot (the BulbaOS boot manager) is EXPERIMENTAL too."));
+        advanced_group.set_title(&text.t("bootloader_group"));
+        advanced_group.set_description(Some(&text.t("bootloader_description")));
         let bootloader_row = adw::ComboRow::new();
-        bootloader_row.set_title("Boot loader");
-        bootloader_row.set_model(Some(&gtk::StringList::new(&[
-            "systemd-boot",
-            "rEFInd (EXPERIMENTAL)",
-            "bulba-boot (EXPERIMENTAL)",
-        ])));
+        bootloader_row.set_title(&text.t("bootloader_row"));
+        let bootloader_labels = [
+            text.t("bootloader_systemd"),
+            text.t("bootloader_refind"),
+            text.t("bootloader_bulba"),
+        ];
+        let bootloader_choices: Vec<&str> = bootloader_labels.iter().map(String::as_str).collect();
+        bootloader_row.set_model(Some(&gtk::StringList::new(&bootloader_choices)));
         advanced_group.add(&bootloader_row);
         advanced_page.add(&advanced_group);
         advanced_window.add(&advanced_page);
@@ -419,11 +491,11 @@ fn main() -> glib::ExitCode {
         // The confirmation page names the disk and is the only consent: its
         // single Erase & Install button is the destructive action itself.
         let confirm_group = adw::PreferencesGroup::new();
-        confirm_group.set_title("Confirm installation");
-        confirm_group.set_description(Some("Go back and choose a disk to continue."));
+        confirm_group.set_title(&text.t("confirm_group"));
+        confirm_group.set_description(Some(&text.t("confirm_group_description")));
         let whole_disk_row = adw::ActionRow::builder()
-            .title("Whole disk only")
-            .subtitle("BulbaOS cannot shrink a disk or install next to another OS. The entire disk is erased.")
+            .title(text.t("whole_disk"))
+            .subtitle(text.t("whole_disk_description"))
             .build();
         whole_disk_row.add_prefix(&gtk::Image::from_icon_name("dialog-warning-symbolic"));
         confirm_group.add(&whole_disk_row);
@@ -434,15 +506,13 @@ fn main() -> glib::ExitCode {
         error_label.set_selectable(true);
         error_label.set_visible(false);
 
-        let back = gtk::Button::with_label("Back");
-        let primary = gtk::Button::with_label("Continue");
+        let back = gtk::Button::with_label(&text.t("back"));
+        let primary = gtk::Button::with_label(&text.t("continue"));
         primary.add_css_class("suggested-action");
 
         let disk_group = adw::PreferencesGroup::new();
-        disk_group.set_title("Choose a disk");
-        disk_group.set_description(Some(
-            "BulbaOS installs on one whole disk. The selected disk will be erased; other disks stay untouched.",
-        ));
+        disk_group.set_title(&text.t("choose_disk"));
+        disk_group.set_description(Some(&text.t("choose_disk_description")));
         let found = Rc::new(disks());
         let disk_list = Rc::new(RefCell::new(None::<gtk::ListBox>));
         // Armed while a programmatic focus grab may select a row: focusing a
@@ -451,8 +521,8 @@ fn main() -> glib::ExitCode {
         let suppress_focus_selection = Rc::new(Cell::new(preselect_disk(&found).is_none()));
         if found.is_empty() {
             let empty = adw::ActionRow::new();
-            empty.set_title("No physical disks found");
-            empty.set_subtitle("Connect a disk and restart the installer.");
+            empty.set_title(&text.t("no_disks"));
+            empty.set_subtitle(&text.t("no_disks_description"));
             empty.add_prefix(&gtk::Image::from_icon_name("drive-harddisk-symbolic"));
             disk_group.add(&empty);
         } else {
@@ -475,6 +545,7 @@ fn main() -> glib::ExitCode {
             let page_row = page.clone();
             let complete_row = complete.clone();
             let primary_activate = primary.clone();
+            let text_row = text.clone();
             // Several disks are an explicit choice, so the one selection
             // that focus causes is discarded; later selections from clicks
             // or keys are the user's.
@@ -490,6 +561,7 @@ fn main() -> glib::ExitCode {
                         complete_row.get(),
                         &back_row,
                         &primary_row,
+                        &text_row,
                     );
                     return;
                 }
@@ -501,16 +573,17 @@ fn main() -> glib::ExitCode {
                         complete_row.get(),
                         &back_row,
                         &primary_row,
+                        &text_row,
                     );
                     return;
                 };
                 let Some(disk) = found_row.get(row.index() as usize).cloned() else {
                     return;
                 };
-                confirm_group_row.set_title(&format!("Erase {}?", disk.device));
-                confirm_group_row.set_description(Some(&format!(
-                    "{} · {}. This erases the entire disk, including any other operating system and all personal files on it.",
-                    disk.model, disk.size
+                confirm_group_row.set_title(&text_row.f("erase_title", &[&disk.device]));
+                confirm_group_row.set_description(Some(&text_row.f(
+                    "erase_description",
+                    &[&disk.model, &disk.size],
                 )));
                 *selected_row.borrow_mut() = Some(disk);
                 update_footer(
@@ -519,6 +592,7 @@ fn main() -> glib::ExitCode {
                     complete_row.get(),
                     &back_row,
                     &primary_row,
+                    &text_row,
                 );
             });
             // With nothing selected, the first arrow enters the list at the
@@ -556,11 +630,9 @@ fn main() -> glib::ExitCode {
         welcome.set_margin_bottom(24);
         let hero = gtk::Box::new(gtk::Orientation::Vertical, 6);
         hero.set_halign(gtk::Align::Center);
-        let welcome_title = gtk::Label::new(Some("Welcome to BulbaOS"));
+        let welcome_title = gtk::Label::new(Some(&text.t("welcome_title")));
         welcome_title.add_css_class("title-1");
-        let welcome_text = gtk::Label::new(Some(
-            "Pick the disk to install on, then confirm the erase. Setup continues on first boot.",
-        ));
+        let welcome_text = gtk::Label::new(Some(&text.t("welcome_text")));
         welcome_text.add_css_class("dim-label");
         welcome_text.set_wrap(true);
         welcome_text.set_max_width_chars(48);
@@ -569,7 +641,7 @@ fn main() -> glib::ExitCode {
         hero.append(&welcome_title);
         hero.append(&welcome_text);
         if is_vm() {
-            let vm = gtk::Label::new(Some("Virtual machine detected. Try BulbaOS on real hardware, too."));
+            let vm = gtk::Label::new(Some(&text.t("vm_detected")));
             vm.add_css_class("dim-label");
             vm.set_wrap(true);
             vm.set_max_width_chars(48);
@@ -581,11 +653,9 @@ fn main() -> glib::ExitCode {
         disk_clamp.set_maximum_size(560);
         disk_clamp.set_child(Some(&disk_group));
         welcome.append(&disk_clamp);
-        stack.add_titled(&welcome, Some("welcome"), "Welcome");
+        stack.add_titled(&welcome, Some("welcome"), &text.t("page_welcome"));
 
-        let warning = adw::Banner::new(
-            "The entire disk will be erased, including any other operating system and all personal files. This cannot be undone.",
-        );
+        let warning = adw::Banner::new(&text.t("warning"));
         warning.add_css_class("bulba-warning");
         warning.set_revealed(true);
         let confirm_page = adw::PreferencesPage::new();
@@ -602,10 +672,8 @@ fn main() -> glib::ExitCode {
         confirm_content.append(&error_clamp);
 
         let progress = adw::StatusPage::new();
-        progress.set_title("Installing BulbaOS");
-        progress.set_description(Some(
-            "Partitioning the disk, copying the system and installing the boot loader.",
-        ));
+        progress.set_title(&text.t("progress_title"));
+        progress.set_description(Some(&text.t("progress_description")));
         progress.set_icon_name(Some("system-software-install-symbolic"));
         let spinner = gtk::Spinner::new();
         spinner.set_size_request(36, 36);
@@ -620,8 +688,8 @@ fn main() -> glib::ExitCode {
         progress.set_child(Some(&progress_box));
 
         let finished = adw::StatusPage::new();
-        finished.set_title("Installation complete");
-        finished.set_description(Some("Close the installer and restart your computer."));
+        finished.set_title(&text.t("finished_title"));
+        finished.set_description(Some(&text.t("finished_description")));
         // Previous finished icon name is absent from target Adwaita
         // stock; checkbox-checked-symbolic is present (symbolic/ui).
         finished.set_icon_name(Some("checkbox-checked-symbolic"));
@@ -637,7 +705,7 @@ fn main() -> glib::ExitCode {
         confirm_stack.add_named(&progress, Some("progress"));
         confirm_stack.add_named(&finished, Some("finished"));
         confirm_stack.set_visible_child_name("confirm");
-        stack.add_titled(&confirm_stack, Some("confirm"), "Confirm");
+        stack.add_titled(&confirm_stack, Some("confirm"), &text.t("page_confirm"));
 
         let buttons = gtk::Box::new(gtk::Orientation::Horizontal, 12);
         buttons.set_homogeneous(true);
@@ -668,6 +736,7 @@ fn main() -> glib::ExitCode {
             let back_disk_list = disk_list.clone();
             let back_error = error_label.clone();
             let back_suppress = suppress_focus_selection.clone();
+            let text_back = text.clone();
             move || {
                 if back_page.get() == Page::Welcome {
                     return;
@@ -675,13 +744,14 @@ fn main() -> glib::ExitCode {
                 let previous = back_page.get().previous();
                 back_page.set(previous);
                 back_stack.set_visible_child_name(previous.name());
-                back_title.set_subtitle(previous.title());
+                back_title.set_subtitle(&text_back.t(previous.title_key()));
                 update_footer(
                     previous,
                     back_selected.borrow().is_some(),
                     back_complete.get(),
                     &back_button,
                     &back_primary,
+                    &text_back,
                 );
                 // A failed install's error belongs to the Confirm visit that
                 // produced it; never carry it into the next one.
@@ -785,6 +855,7 @@ fn main() -> glib::ExitCode {
         let primary_button = primary.clone();
         let primary_window = window.clone();
         let primary_bootloader = bootloader.clone();
+        let text_primary = text.clone();
         primary.connect_clicked(move |_| {
             if primary_complete.get() {
                 primary_window.close();
@@ -799,7 +870,7 @@ fn main() -> glib::ExitCode {
                     let next = primary_page.get().next();
                     primary_page.set(next);
                     primary_stack.set_visible_child_name(next.name());
-                    primary_title.set_subtitle(next.title());
+                    primary_title.set_subtitle(&text_primary.t(next.title_key()));
                     // The click that switched pages must not also consent on
                     // the page it switched to.
                     primary_armed_at.set(Some(Instant::now()));
@@ -809,6 +880,7 @@ fn main() -> glib::ExitCode {
                         primary_complete.get(),
                         &primary_back,
                         &primary_button,
+                        &text_primary,
                     );
                     // The stack switch re-runs the page focus chain, so grab
                     // focus once it has settled.
@@ -829,12 +901,13 @@ fn main() -> glib::ExitCode {
                     primary_confirm_stack.set_visible_child_name("progress");
                     primary_spinner.start();
                     primary_back.set_visible(false);
-                    primary_button.set_label("Installing...");
+                    primary_button.set_label(&text_primary.t("installing"));
                     primary_button.set_sensitive(false);
                     let (sender, receiver) = mpsc::channel();
                     let bootloader = primary_bootloader.get();
+                    let install_text = text_primary.clone();
                     thread::spawn(move || {
-                        let _ = sender.send(install(&disk.device, bootloader));
+                        let _ = sender.send(install(&disk.device, bootloader, &install_text));
                     });
                     let result_stack = primary_confirm_stack.clone();
                     let result_spinner = primary_spinner.clone();
@@ -847,13 +920,14 @@ fn main() -> glib::ExitCode {
                     let result_page = primary_page.clone();
                     let result_back = primary_back.clone();
                     let result_button = primary_button.clone();
+                    let result_text = text_primary.clone();
                     glib::timeout_add_local(Duration::from_millis(100), move || {
                         let result = match receiver.try_recv() {
                             Ok(result) => result,
                             Err(mpsc::TryRecvError::Empty) => return glib::ControlFlow::Continue,
                             Err(mpsc::TryRecvError::Disconnected) => InstallResult {
                                 succeeded: false,
-                                output: "The installer stopped unexpectedly.".to_string(),
+                                output: result_text.t("install_stopped"),
                             },
                         };
                         result_busy.set(false);
@@ -874,6 +948,7 @@ fn main() -> glib::ExitCode {
                             result_complete.get(),
                             &result_back,
                             &result_button,
+                            &result_text,
                         );
                         result_button.grab_focus();
                         glib::ControlFlow::Break
@@ -885,13 +960,14 @@ fn main() -> glib::ExitCode {
         let initial_page = page_from_env(std::env::var("BULBA_INSTALLER_PAGE").ok().as_deref());
         page.set(initial_page);
         stack.set_visible_child_name(initial_page.name());
-        window_title.set_subtitle(initial_page.title());
+        window_title.set_subtitle(&text.t(initial_page.title_key()));
         update_footer(
             initial_page,
             selected.borrow().is_some(),
             complete.get(),
             &back,
             &primary,
+            &text,
         );
 
         window.present();
@@ -1085,5 +1161,40 @@ mod tests {
         assert_eq!(entry_row(gtk::gdk::Key::Down, 0), None);
         assert_eq!(entry_row(gtk::gdk::Key::Up, 0), None);
         assert_eq!(entry_row(gtk::gdk::Key::Tab, 2), None);
+    }
+
+    #[test]
+    fn every_locale_translates_every_key_with_matching_placeholders() {
+        let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../bulba-i18n/catalogs/installer");
+        let locales = ["en", "ru", "de", "fr", "es"];
+        let catalogs: Vec<(String, BTreeMap<String, String>)> = locales
+            .iter()
+            .map(|locale| {
+                let path = root.join(format!("{locale}.toml"));
+                let text = std::fs::read_to_string(&path)
+                    .unwrap_or_else(|error| panic!("{}: {error}", path.display()));
+                (locale.to_string(), bulba_i18n::parse_catalog(&text))
+            })
+            .collect();
+        assert_eq!(bulba_i18n::validate(&catalogs), Vec::<String>::new());
+        for (locale, entries) in &catalogs {
+            assert_eq!(
+                entries.len(),
+                catalogs[0].1.len(),
+                "{locale} must translate every en key"
+            );
+        }
+    }
+
+    #[test]
+    fn text_falls_back_to_english_then_the_key() {
+        let text = Text {
+            catalog: Catalog::empty("ru"),
+            english: bulba_i18n::parse_catalog(EMBEDDED_EN),
+        };
+        assert_eq!(text.t("app_title"), "Install BulbaOS");
+        assert_eq!(text.f("erase_title", &[&"dev/sda"]), "Erase dev/sda?");
+        assert_eq!(text.t("no_such_key"), "no_such_key");
     }
 }
