@@ -38,9 +38,9 @@
       "report": ""
     },
     "v2": {
-      "status": "done",
-      "verdict": "PASS",
-      "report": ".bulba/reports/wave0-v2f.md"
+      "status": "pending",
+      "verdict": "",
+      "report": ""
     },
     "r7": {
       "status": "done",
@@ -136,6 +136,11 @@
       "status": "done",
       "verdict": "PASS",
       "report": ".bulba/pipelines/wave0-f2.md"
+    },
+    "f3": {
+      "status": "pending",
+      "verdict": "",
+      "report": ""
     }
   }
 }

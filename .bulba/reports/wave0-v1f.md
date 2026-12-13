@@ -1,0 +1,13 @@
+# wave0 final v1 (general) — claims against code tests tampering
+
+1. Errata verified. r2,r4,r5,r19,r13,r20 each Errata 2026-12-13 exactly1 (6/6). Commit 16f5f74 5+/0- per file (30+/0-) no original rewritten. Worktree matches HEAD reports clean.
+2. Citations match: 077ac20 log primary DRM failure removes udev expect. abae4b2 parse_search_line+Install button+●+3 tests (center0 parent 3 HEAD). 6363492 durable journal sync_all pkg:321 sync_dir util:86 used pkg:325 corrupt bail test pkg:841. 087bda5 uppercase MEM_SLEEP set+honoured. 7336749 five codecs SBC/FDK_AAC/LIBLC3/OPUS/LIBSNDFILE allowed-rates WP 50-alsa/51-bluetooth.
+3. Six superseded now correct HEAD: r2 panic gone log udev:406, center fixed 3 tests, r4 sync/corrupt/counts fixed (rust63 pkg9 repo16), r5 MEM_SLEEP honoured bulba-sleep:6,10,19,31, r19 codecs/allowed/WP present, r13 whitelist defconfig:144-145 r20 connector_connected udev:998. Prior ISSUES1,3 resolved six scoped; ISSUE2 resolved r4+r2.
+4. Still-current pass: r6 no .github holds (ls-tree HEAD .github empty 0 files), r22 sizes hold (43 recipe.toml 31927B HEAD).
+5. Residual stale no errata: r1:3 timeout drift dead HEAD README:9 1.2s matches logic:4 MENU_TIMEOUT_MS=1200 fixed 4f90595. r11:4 orange band only superseded HEAD main:106-114 embedded logo first band fallback also 4f90595. Neither r1/r11 Errata (grep0). r13:7,44 center0 stale HEAD3 errata only defconfig shift prior ISSUE2 named r2/r13 not fully closed r13. Minor r4 errata "58→63 by6363492" conflates: @6363492^ totals60(pkg6,repo16) →63(pkg9,repo16) alone; 58/pkg6/repo14 true report-time 4b0ca0a. HEAD endpoints correct.
+6. Tampering none scope errata commit only appends+pipeline bookkeeping 0 test deletions abae4b2/6363492. Judge errata resolves ISSUES1-3 six scoped except r13 center, new loader drift r1/r11 after errata. Reports not fully match HEAD.
+
+Agent: v1
+Status: ISSUES
+Evidence: read-only light HEAD 0 builds/tests/QEMU. grep Errata6/6; git show --numstat16f5f74 reports30+/0-; git show --stat 5 commits titles/diff keywords5/5; HEAD spot6 superseded pass still-current r6/r22 2pass stale residuals r1/r11/r13-center3fail; HEAD moved 22e2010→34ddcc3→1b2199a pipeline only code claims stable1b2199a.
+Issues: 1. r13:7,44 center0 stale HEAD3 abae4b2 errata doesn't cover prior ISSUE2 r2/r13 stays open r13. 2. r1:3 timeout drift superseded HEAD 4f90595 README1.2s logic:4 no errata. 3. r11:4 orange-band-only superseded 4f90595 full logo first band fallback main:106-124 no errata needs further dated errata r1,r11,r13-center. 4. Minor r4 errata full58→63 attributed6363492 alone moved60→63(pkg6→9) HEAD endpoints correct attribution conflated.
