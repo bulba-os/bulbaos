@@ -247,8 +247,9 @@ fn split_exec(exec: &str) -> Vec<String> {
 /// `--icon <icon>` (only as a standalone argument: the spec defines %i as
 /// expanding to two arguments). Unknown and deprecated codes are removed.
 /// Quoting is undone before this runs, as the spec requires, so a code
-/// embedded in an argument expands in place; an argument that expands to
-/// nothing is dropped, which is what GLib does too.
+/// embedded in an argument expands in place. An argument consisting only of
+/// field codes that expand to nothing is dropped, but an explicitly quoted
+/// empty argument (`""`) is kept as an empty argv element, matching GLib.
 fn expand_field_codes(argument: &str, entry: &DesktopEntry) -> Vec<String> {
     if argument == "%i" {
         return entry
@@ -278,7 +279,9 @@ fn expand_field_codes(argument: &str, entry: &DesktopEntry) -> Vec<String> {
             None => expanded.push('%'),
         }
     }
-    if expanded.is_empty() {
+    // An empty argument can only come from explicit quotes, which GLib keeps;
+    // a nonempty argument that expanded to nothing was pure field codes.
+    if expanded.is_empty() && !argument.is_empty() {
         Vec::new()
     } else {
         vec![expanded]
@@ -755,7 +758,12 @@ mod tests {
             ("app %i", vec!["app", "--icon", "stub-icon"]),
             ("app --file=%f", vec!["app", "--file="]),
             ("app %d %D %n %N %v %m", vec!["app"]),
-            (r#"app """#, vec!["app"]),
+            // A quoted empty argument survives; field codes that expand to
+            // nothing do not, even next to one.
+            (r#"app """#, vec!["app", ""]),
+            ("app %f", vec!["app"]),
+            (r#"app %f """#, vec!["app", ""]),
+            (r#"app "" %u"#, vec!["app", ""]),
             ("   ", Vec::new()),
         ];
         for (exec, expected) in cases {

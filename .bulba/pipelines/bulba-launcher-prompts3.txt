@@ -1,0 +1,66 @@
+===== stage 3 'verify' - agent v1 (1 of 2) =====
+Dispatch as: bulba-reviewer (fresh context, read-only)
+Task bulba-launcher - stage 3 'verify' (parallel) - agent v1 (1 of 2)
+
+ANGLE: claims against code tests tampering
+You own only this angle. Other agents cover different angles; do not duplicate them.
+
+RULES
+- Read-only: never edit, fix, or commit.
+- Run every command yourself. No claim counts without fresh output in your reply.
+- Do not weaken, skip, delete, or xfail a test or fixture.
+- A missing acceptance check is ISSUES. If evidence is unavailable, return incomplete.
+- incomplete does not count as a pass; the stage stays open.
+
+PREVIOUS STAGE REPORTS (claims to verify, not truth)
+### f2 - empty quoted arg keep parity GLib
+# bulba-launcher fix2 f2 (general) — implementer report
+
+Fallback Exec expansion keeps explicitly quoted empty argument while still dropping field-code-only tokens expand nothing.
+- Cause expand_field_codes dropped every argument whose expansion empty "" and %f indistinguishable.
+- Fix empty split token can only come explicit quotes kept nonempty token expanded nothing pure field codes dropped Doc comments updated real GLib parity.
+- Tests added existing table app ""→[app,""] app %f→[app] app %f ""→[app,""] app "" %u→[app,""] app "two words" unchanged.
+Agent: f2
+Status: PASS
+Evidence: cargo test -p bulba-launcher7 passed0 failed0 ignored cargo fmt -p bulba-launcher -- --check clean (no output).
+Report Files de/bulba-launcher/src/main.rs only (+12/-4) No git operations Risk keep rule keys token empty after shell-style splitting %f"" still drops like %f matching GLib post-parse argv.
+
+Reply: findings first (path:line, what breaks, why), then exactly:
+Agent: v1
+Status: PASS | ISSUES | incomplete
+Evidence: <commands and pass/fail/skip counts>
+Issues: <numbered list, or none>
+
+===== stage 3 'verify' - agent v2 (2 of 2) =====
+Dispatch as: bulba-verifier (fresh context, read-only)
+Task bulba-launcher - stage 3 'verify' (parallel) - agent v2 (2 of 2)
+
+ANGLE: behaviour under escape focus loss empty query launch missing app
+You own only this angle. Other agents cover different angles; do not duplicate them.
+
+RULES
+- Read-only: never edit, fix, or commit.
+- Run every command yourself. No claim counts without fresh output in your reply.
+- Do not weaken, skip, delete, or xfail a test or fixture.
+- A missing acceptance check is ISSUES. If evidence is unavailable, return incomplete.
+- incomplete does not count as a pass; the stage stays open.
+
+PREVIOUS STAGE REPORTS (claims to verify, not truth)
+### f2 - empty quoted arg keep parity GLib
+# bulba-launcher fix2 f2 (general) — implementer report
+
+Fallback Exec expansion keeps explicitly quoted empty argument while still dropping field-code-only tokens expand nothing.
+- Cause expand_field_codes dropped every argument whose expansion empty "" and %f indistinguishable.
+- Fix empty split token can only come explicit quotes kept nonempty token expanded nothing pure field codes dropped Doc comments updated real GLib parity.
+- Tests added existing table app ""→[app,""] app %f→[app] app %f ""→[app,""] app "" %u→[app,""] app "two words" unchanged.
+Agent: f2
+Status: PASS
+Evidence: cargo test -p bulba-launcher7 passed0 failed0 ignored cargo fmt -p bulba-launcher -- --check clean (no output).
+Report Files de/bulba-launcher/src/main.rs only (+12/-4) No git operations Risk keep rule keys token empty after shell-style splitting %f"" still drops like %f matching GLib post-parse argv.
+
+Reply: findings first (path:line, what breaks, why), then exactly:
+Agent: v2
+Status: PASS | ISSUES | incomplete
+Evidence: <commands and pass/fail/skip counts>
+Issues: <numbered list, or none>
+
