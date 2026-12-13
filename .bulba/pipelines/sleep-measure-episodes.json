@@ -1,0 +1,12 @@
+{
+  "task": "sleep-measure-episodes",
+  "stages": [
+    {"name": "implement", "parallel": false, "agents": [
+      {"id": "i1", "angle": "sleep episodes keyed log persistence last10 report HW fields"}
+    ]},
+    {"name": "verify", "parallel": true, "agents": [
+      {"id": "v1", "angle": "claims against code tests tampering"},
+      {"id": "v2", "angle": "behaviour under nested suspend hibernate AC charge old logs"}
+    ]}
+  ]
+}
