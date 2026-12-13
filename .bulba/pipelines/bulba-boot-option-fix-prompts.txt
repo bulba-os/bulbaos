@@ -1,0 +1,28 @@
+===== stage 1 'fix' - agent f1 (1 of 1) =====
+Dispatch as: bulba-implementer (fresh context)
+Task bulba-boot-installer-option - stage 1 'fix' (serial) - agent f1 (1 of 1)
+
+ANGLE: mkiso stages bulba-boot efi clean rebuild gate
+You own only this angle. Other agents cover different angles; do not duplicate them.
+
+RULES
+- Exactly one task, smallest diff. No git commit, push, reset, or checkout.
+- Test-first where practical; run the task's tests and read the real output.
+- Do not tick the plan. Report files, commands, counts, risks.
+- If blocked, stop and name the missing fact.
+
+PREVIOUS STAGE REPORTS (inputs; do not re-derive them)
+### i1 - installer bulba-boot branch NVRAM entry QEMU boot README timeout fix
+# bulba-boot-installer-option i1 (general) — implementer report
+
+Agent: i1
+Status: PASS
+Evidence: bash -n installer OK py_compile OK bulba-boot cargo test (crate dir pinned toolchain wrapper) 24 passed 0 failed (logic8/8 decoder16/16) 0 skipped GUI cargo test -p bulba-installer 3 passed 0 failed (incl extended backend_invocation_selects_bootloader) QEMU test/uefi-install.py --bootloader bulba-boot exit0 — B10 PASS: ESP BOOTX64.EFI sha256 == ISO bulba-boot.efi sha256 == 6e228248... PASS: live install and persistent-NVRAM installed boot (bulba-boot) (entry/cmdline/no-failed-units/session/seatd/NM/Wayland/comp/shell/zen checks all required set) SKIP: bulba-boot hold-R recovery selection QEMU --bootloader systemd-boot exit0 — installed boot PASS + PASS: recovery entry reached rescue mode B03 PASS both. Red first harness rejected --bootloader bulba-boot before change.
+Report: Branch installer: --bootloader bulba-boot accepted :45 fail-closed prereq before wipefs :209-216 (after uki_signed mirrors installed/recovery blocks) /bulba/bootmnt/EFI/Linux/bulba-boot.efi then squashfs fallback /bulba/rootfs/usr/share/bulba/bulba-boot.efi non-empty PE security-dir signature (uki_signed) sbverify db.crt when available. ESP branch :400-410 copies /EFI/BOOT/BOOTX64.EFI writes no loader.conf/entries (bulba-boot enumerates \EFI\Linux ignores loader/). NVRAM ordering fallback BOOTX64 installed branch long before ESP unmount efibootmgr -c -d $DISK -p1 -L BulbaOS -l \EFI\BOOT\BOOTX64.EFI :544 after unmount ||fail (no ||true) before INSTALL_DONE line existing efibootmgr -v|grep BulbaOS follows entry failure exits nonzero without success fallback already bootable. QEMU gate proved entry exists live+installed boot via it login/DE. Discovery preference code-read no boot/ edit logic.rs:123-131 sorts non-recovery before recovery exact bulbaos.efi first non-recovery then case-insensitive name MenuState index0 auto-boots main.rs:153-167 enumerates \EFI\Linux skips bulba-boot.efi itself installed bulbaos.efi wins recovery/live-named. Hold-R (1500ms repeat hold logic.rs:19-41) not scriptable serial harness gated SKIP code-read test:302-317. README timeout current already 1.2s (1200ms) README:9,:75 matching MENU_TIMEOUT_MS=1200 no 5s text no timeout edit added 2-line installer-option note. GUI trivial enum/string de/bulba-installer (BulbaBoot variant:25 name:33 Advanced combo "bulba-boot (EXPERIMENTAL)":303 index-2 mapping:312 extended test:790-794) release binary rebuilt de/target/usr/bin/bulba-installer. Residual: neither mkiso.sh nor squashfs currently stages bulba-boot.efi (UEFI ISO signed binary only ESP image unreadable live no mtools live image verified). Gate ISO produced running mkiso.sh staging already-signed binary (1 signature sbverify --list OK) build/iso/EFI/Linux/bulba-boot.efi re-running mkiso grub-mkrescue+--sign-iso final step. Plain mkiso.sh rebuild loses staging bulba-boot branch fail-closed by design until mkiso.sh one-line staged copy next to recovery UKI install (outside partition not edited) → FIX STAGE. Concurrent unrelated changes (M06 plymouth cmdlines comp/session post-build) other sessions untouched concurrent ISO rebuild landed between two gate runs (installed-UKI hash changed) doesn't affect recorded bulba-boot gate evidence.
+
+Reply: report first (facts, commands, counts), then exactly:
+Agent: f1
+Status: PASS | incomplete
+Evidence: <commands and pass/fail/skip counts, or sources>
+Report: <findings, files, risks>
+
