@@ -1,18 +1,17 @@
-===== stage 1 'verify' - agent v1 (1 of 2) =====
-Dispatch as: bulba-reviewer (fresh context, read-only)
-Task hardware-coverage-audit - stage 1 'verify' (parallel) - agent v1 (1 of 2)
+===== stage 1 'fix' - agent f1 (1 of 1) =====
+Dispatch as: bulba-implementer (fresh context)
+Task hardware-coverage-audit - stage 1 'fix' (serial) - agent f1 (1 of 1)
 
-ANGLE: claims against code tests tampering
+ANGLE: append 11 missed class rows userspace partial notes
 You own only this angle. Other agents cover different angles; do not duplicate them.
 
 RULES
-- Read-only: never edit, fix, or commit.
-- Run every command yourself. No claim counts without fresh output in your reply.
-- Do not weaken, skip, delete, or xfail a test or fixture.
-- A missing acceptance check is ISSUES. If evidence is unavailable, return incomplete.
-- incomplete does not count as a pass; the stage stays open.
+- Exactly one task, smallest diff. No git commit, push, reset, or checkout.
+- Test-first where practical; run the task's tests and read the real output.
+- Do not tick the plan. Report files, commands, counts, risks.
+- If blocked, stop and name the missing fact.
 
-PREVIOUS STAGE REPORTS (claims to verify, not truth)
+PREVIOUS STAGE REPORTS (inputs; do not re-derive them)
 ### i1 - exhaustive hardware coverage matrix kernel firmware mesa audio wifi
 # hardware-coverage-audit i1 (general) — auditor report (full matrix in docs/HARDWARE.md persisted by manager from /tmp/hardware-audit.md)
 
@@ -21,38 +20,9 @@ Status: PASS (audit complete)
 Evidence: python3 /tmp/opencode/audit_collect.py→2773 lines /tmp/opencode/audit_raw.txt (kernel/config symbol grep firmware walks module find Mesa checks) follow-up shell counts find target/usr/lib/modules -name '*.ko.zst'=4384 (usr/lib path no double-count lib/modules symlink) firmware per-dir find -type f (iwlwifi194 brcm56 ath10k46 ath11k85 ath12k19 mediatek120 rtlwifi38 rtw88=12 rtw89=19 rtl_bt34 qca145 intel384/ibt126 amdgpu677 radeon247 i915126 xe10 nvidia311) ls target/usr/lib/dri (54 xe_dri.so=0 iris/radeonsi/nouveau/virtio_gpu present) cat vulkan ICDs (intel/lvp/nouveau/radeon/nvidia present virtio=0) find libvulkan_nouveau.so=usr/lib/libvulkan_nouveau.so (verified) readelf busybox ISA=baseline/v2 grep hwdetect/prime/cmdline overlay+scripts Skipped HW measurements (no hardware) rebuild reproducibility test.
 Report TOP GAPS shippable config/fw enables (no HW) 1 Intel SOF firmware absent (driver in) add sof/intel+sof-tplg fw select Breaks modern Intel laptop audio 2 DRM_XE not set while XE fw ships enable DRM_XE=m+Mesa xe driver or drop fw Arc/Lunar/Arrow gap 3 MT7925E/U not set (kernel/config:4122-4123) despite fw+defconfig:141 one-symbol enable 4 Intel microcode fw absent (AMD present) enable INTEL_UCODE 5 Firmware reproducibility drift buildroot/output/.config MISSING buildroot/.defconfig (2026-11-17)0 firmware selects bulba_defconfig only18 selects (:125-142) yet target (2026-12-13 linux-firmware-20260810) full upstream fw Clean rebuild may silently lose most "supported" fw Pin/save real output config 6 bluetoothctl/rfkill absent despite bluetoothd 7 mkfs.xfs/fsck.xfs absent (XFS=m) ntfs-3g tools absent (NTFS3=m) 8 x86-64-v3/v4 detect-only isa never consumed main image baseline (busybox readelf) Decide ship-v3 or drop claim HW/ecosystem-only fingerprint (libfprint per-model) libcamera/MIPI IPA switcheroo GUI (switcherooctl/DE) S3 on s2idle-only BIOS Misconfig risks XE fw without driver MT7925 fw without driver (intent mismatch hw-prune keeps xe/ Intel) nouveau=m AND proprietary nvidia both loadable overlay/etc/modprobe.d/nvidia.conf:1-2 modeset/fbdev NO nouveau blacklist first binder wins silently NVK vs proprietary conflict mem_sleep_default=deep forced (build-uki) vs auto (mkiso-uefi) failed-suspend risk s2idle-only machines hw-prune wifi=none removes fw/mediatek wholesale (BT+SOF fw too) intel/iwlwifi leaving dangling top-level symlinks rtlwifi/ never pruned NetworkManager+systemd-networkd both enabled (defconfig:104-105+:155) wait-online drop-ins both nowatchdog every cmdline nullifies WATCHDOG=y installed UKI i915 DRM_I915_FORCE_PROBE="*" partial fallback Xe-era iGPUs until DRM_XE enabled Full per-class matrix in docs/HARDWARE.md.
 
-Reply: findings first (path:line, what breaks, why), then exactly:
-Agent: v1
-Status: PASS | ISSUES | incomplete
-Evidence: <commands and pass/fail/skip counts>
-Issues: <numbered list, or none>
-
-===== stage 1 'verify' - agent v2 (2 of 2) =====
-Dispatch as: bulba-verifier (fresh context, read-only)
-Task hardware-coverage-audit - stage 1 'verify' (parallel) - agent v2 (2 of 2)
-
-ANGLE: behaviour under false coverage module built not loaded
-You own only this angle. Other agents cover different angles; do not duplicate them.
-
-RULES
-- Read-only: never edit, fix, or commit.
-- Run every command yourself. No claim counts without fresh output in your reply.
-- Do not weaken, skip, delete, or xfail a test or fixture.
-- A missing acceptance check is ISSUES. If evidence is unavailable, return incomplete.
-- incomplete does not count as a pass; the stage stays open.
-
-PREVIOUS STAGE REPORTS (claims to verify, not truth)
-### i1 - exhaustive hardware coverage matrix kernel firmware mesa audio wifi
-# hardware-coverage-audit i1 (general) — auditor report (full matrix in docs/HARDWARE.md persisted by manager from /tmp/hardware-audit.md)
-
-Agent: i1
-Status: PASS (audit complete)
-Evidence: python3 /tmp/opencode/audit_collect.py→2773 lines /tmp/opencode/audit_raw.txt (kernel/config symbol grep firmware walks module find Mesa checks) follow-up shell counts find target/usr/lib/modules -name '*.ko.zst'=4384 (usr/lib path no double-count lib/modules symlink) firmware per-dir find -type f (iwlwifi194 brcm56 ath10k46 ath11k85 ath12k19 mediatek120 rtlwifi38 rtw88=12 rtw89=19 rtl_bt34 qca145 intel384/ibt126 amdgpu677 radeon247 i915126 xe10 nvidia311) ls target/usr/lib/dri (54 xe_dri.so=0 iris/radeonsi/nouveau/virtio_gpu present) cat vulkan ICDs (intel/lvp/nouveau/radeon/nvidia present virtio=0) find libvulkan_nouveau.so=usr/lib/libvulkan_nouveau.so (verified) readelf busybox ISA=baseline/v2 grep hwdetect/prime/cmdline overlay+scripts Skipped HW measurements (no hardware) rebuild reproducibility test.
-Report TOP GAPS shippable config/fw enables (no HW) 1 Intel SOF firmware absent (driver in) add sof/intel+sof-tplg fw select Breaks modern Intel laptop audio 2 DRM_XE not set while XE fw ships enable DRM_XE=m+Mesa xe driver or drop fw Arc/Lunar/Arrow gap 3 MT7925E/U not set (kernel/config:4122-4123) despite fw+defconfig:141 one-symbol enable 4 Intel microcode fw absent (AMD present) enable INTEL_UCODE 5 Firmware reproducibility drift buildroot/output/.config MISSING buildroot/.defconfig (2026-11-17)0 firmware selects bulba_defconfig only18 selects (:125-142) yet target (2026-12-13 linux-firmware-20260810) full upstream fw Clean rebuild may silently lose most "supported" fw Pin/save real output config 6 bluetoothctl/rfkill absent despite bluetoothd 7 mkfs.xfs/fsck.xfs absent (XFS=m) ntfs-3g tools absent (NTFS3=m) 8 x86-64-v3/v4 detect-only isa never consumed main image baseline (busybox readelf) Decide ship-v3 or drop claim HW/ecosystem-only fingerprint (libfprint per-model) libcamera/MIPI IPA switcheroo GUI (switcherooctl/DE) S3 on s2idle-only BIOS Misconfig risks XE fw without driver MT7925 fw without driver (intent mismatch hw-prune keeps xe/ Intel) nouveau=m AND proprietary nvidia both loadable overlay/etc/modprobe.d/nvidia.conf:1-2 modeset/fbdev NO nouveau blacklist first binder wins silently NVK vs proprietary conflict mem_sleep_default=deep forced (build-uki) vs auto (mkiso-uefi) failed-suspend risk s2idle-only machines hw-prune wifi=none removes fw/mediatek wholesale (BT+SOF fw too) intel/iwlwifi leaving dangling top-level symlinks rtlwifi/ never pruned NetworkManager+systemd-networkd both enabled (defconfig:104-105+:155) wait-online drop-ins both nowatchdog every cmdline nullifies WATCHDOG=y installed UKI i915 DRM_I915_FORCE_PROBE="*" partial fallback Xe-era iGPUs until DRM_XE enabled Full per-class matrix in docs/HARDWARE.md.
-
-Reply: findings first (path:line, what breaks, why), then exactly:
-Agent: v2
-Status: PASS | ISSUES | incomplete
-Evidence: <commands and pass/fail/skip counts>
-Issues: <numbered list, or none>
+Reply: report first (facts, commands, counts), then exactly:
+Agent: f1
+Status: PASS | incomplete
+Evidence: <commands and pass/fail/skip counts, or sources>
+Report: <findings, files, risks>
 
