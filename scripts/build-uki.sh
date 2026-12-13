@@ -8,6 +8,9 @@ STUB=${STUB:-/usr/lib/systemd/boot/efi/linuxx64.efi.stub}
 SPLASH=${SPLASH:-$ROOT/assets/boot-splash.bmp}
 TMP_DIR=
 IMAGE_TMP=
+TARGET=
+IMAGES=
+UKI_OK=
 
 die() {
 	echo "uki: $*" >&2
@@ -15,10 +18,39 @@ die() {
 }
 
 cleanup() {
-	[ -z "$TMP_DIR" ] || rm -rf "$TMP_DIR"
-	[ -z "$IMAGE_TMP" ] || rm -f "$IMAGE_TMP"
+	[ -z "$TMP_DIR" ] || rm -rf "$TMP_DIR" || true
+	[ -z "$IMAGE_TMP" ] || rm -f "$IMAGE_TMP" || true
 }
-trap cleanup 0 1 2 3 15
+
+# Remove any stale recovery UKI so mkiso fallbacks (which stage
+# $IMAGES/bulbaos-recovery.efi by signature only) fail closed after any
+# failed run instead of shipping the previous run's copy. Live/installed
+# copies are never touched here, so previous good ones stay byte-identical
+# on guard/preflight/verify failures.
+quarantine_recovery() {
+	[ -z "$TARGET" ] || rm -f "$TARGET/usr/share/bulba/bulbaos-recovery.efi" || true
+	[ -z "$IMAGES" ] || rm -f "$IMAGES/bulbaos-recovery.efi" || true
+}
+
+# EXIT trap quarantines recovery on every non-zero exit (die, verify,
+# and set -e exits such as mkdir/mktemp) unless UKI_OK is set after the
+# final successful build_one. Original exit status is preserved; signal
+# traps exit 128+signo so the EXIT trap still runs and keeps that code.
+# TARGET/IMAGES are empty during --check, so quarantine is a no-op there.
+on_exit() {
+	status=$?
+	trap - 0 1 2 3 15
+	cleanup
+	if [ "$status" -ne 0 ] && [ -z "$UKI_OK" ]; then
+		quarantine_recovery
+	fi
+	exit "$status"
+}
+trap on_exit 0
+trap 'exit 129' 1
+trap 'exit 130' 2
+trap 'exit 131' 3
+trap 'exit 143' 15
 
 if [ "${1:-}" = "--check" ]; then
 	[ "$#" -ge 1 ] && [ "$#" -le 3 ] || die "usage: $0 --check [TARGET IMAGES]"
@@ -41,6 +73,12 @@ IMAGES=${2:-$ROOT/buildroot/output/images}
 KERNEL="$IMAGES/bzImage"
 INITRD="$TARGET/boot/initramfs-linux.img"
 [ -f "$INITRD" ] || INITRD=""
+# Every UKI must embed the current initramfs. Refuse before any build_one
+# call so a missing/empty initramfs leaves the previously built
+# live/installed UKIs untouched instead of overwriting the good copies
+# with initrd-less ones (signing proves provenance, not initrd). Recovery
+# is quarantined first so no stale copy can be staged after this failure.
+[ -n "$INITRD" ] && [ -s "$INITRD" ] || { quarantine_recovery; die "UKI build requires an embedded initramfs (missing: $TARGET/boot/initramfs-linux.img)"; }
 [ -f "$SPLASH" ] || SPLASH=""
 
 [ -s "$KERNEL" ] || die "kernel image missing: $KERNEL"
@@ -62,6 +100,12 @@ uname_release=$(cat "$RELEASE_FILE")
 # Secure Boot stub kernels ignore loader-supplied options.
 cmdline_live='root=LABEL=BULBAOS-ROOT rw quiet loglevel=3 console=tty0 console=ttyS0,115200 fbcon=logo-pos:center rootflags=compress=zstd:15,ssd,discard=async zswap.enabled=0 nvidia-drm.modeset=1 split_lock_detect=off nowatchdog amd_pstate=active mem_sleep_default=deep resume=LABEL=BULBAOS-SWAP'
 cmdline_installed='root=LABEL=BULBAOS-A rootflags=subvol=@root rw quiet loglevel=0 splash plymouth.ignore-serial-consoles systemd.show_status=0 vt.global_cursor_default=0 fbcon=logo-pos:center fbcon=nodefer nvidia-drm.modeset=1 console=tty0 console=ttyS0,115200 zswap.enabled=0 split_lock_detect=off nowatchdog amd_pstate=active mem_sleep_default=deep resume=LABEL=BULBAOS-SWAP'
+# Recovery UKI (r18/B06): same installed root + rescue target, same
+# quiet/splash. It must embed the initramfs like the other UKIs: a loader
+# initrd= sidecar would replace this cmdline, so no sidecar is ever staged
+# for recovery. Recovery environment content (rescue shell/tools on @root)
+# is a later task; this only produces the signed, embedded-initrd image.
+cmdline_recovery='root=LABEL=BULBAOS-A rootflags=subvol=@root systemd.unit=rescue.target rw quiet loglevel=0 splash plymouth.ignore-serial-consoles systemd.show_status=0 vt.global_cursor_default=0 fbcon=logo-pos:center fbcon=nodefer nvidia-drm.modeset=1 console=tty0 console=ttyS0,115200 zswap.enabled=0 split_lock_detect=off nowatchdog amd_pstate=active mem_sleep_default=deep resume=LABEL=BULBAOS-SWAP'
 
 build_one() {
 	name=$1
@@ -80,18 +124,24 @@ build_one() {
 	[ -z "$INITRD" ] || set -- "$@" --initrd "$INITRD"
 	[ -z "$SPLASH" ] || set -- "$@" --splash "$SPLASH"
 
-	"$UKIFY" build "$@" --output "$tmp_out" >/dev/null || die "ukify failed for $name"
-	"$ROOT/scripts/sign-secureboot.sh" --sign-efi "$tmp_out" || die "UKI signing failed: $name"
-	mv -f "$tmp_out" "$out" || die "cannot replace $out"
-	"$ROOT/scripts/sign-secureboot.sh" --verify-efi "$out" || die "cannot verify $out"
+	# Production failures (ukify/sign/move) quarantine the stale recovery
+	# UKI explicitly; verify/mkdir/mktemp failures quarantine it via the
+	# EXIT trap. Verification runs on the temp bytes before either copy is
+	# moved into place, so a verify failure leaves the previous live/
+	# installed copies intact and never installs an unverified replacement
+	# (mv renames the exact verified bytes, so no post-move verify needed).
+	"$UKIFY" build "$@" --output "$tmp_out" >/dev/null || { quarantine_recovery; die "ukify failed for $name"; }
+	"$ROOT/scripts/sign-secureboot.sh" --sign-efi "$tmp_out" || { quarantine_recovery; die "UKI signing failed: $name"; }
+	"$ROOT/scripts/sign-secureboot.sh" --verify-efi "$tmp_out" || die "cannot verify $tmp_out"
+	mv -f "$tmp_out" "$out" || { quarantine_recovery; die "cannot replace $out"; }
 
 	mkdir -p "$IMAGES"
 	IMAGE_TMP=$(mktemp "$IMAGES/.$name.XXXXXX")
-	cp "$out" "$IMAGE_TMP"
-	chmod --reference="$out" "$IMAGE_TMP"
-	mv -f "$IMAGE_TMP" "$IMAGES/$name" || die "cannot replace $IMAGES/$name"
+	cp "$out" "$IMAGE_TMP" || { quarantine_recovery; die "cannot stage $IMAGES/$name"; }
+	chmod --reference="$out" "$IMAGE_TMP" || { quarantine_recovery; die "cannot stage $IMAGES/$name"; }
+	"$ROOT/scripts/sign-secureboot.sh" --verify-efi "$IMAGE_TMP" || die "cannot verify $IMAGE_TMP"
+	mv -f "$IMAGE_TMP" "$IMAGES/$name" || { quarantine_recovery; die "cannot replace $IMAGES/$name"; }
 	IMAGE_TMP=
-	"$ROOT/scripts/sign-secureboot.sh" --verify-efi "$IMAGES/$name" || die "cannot verify $IMAGES/$name"
 
 	rm -rf "$TMP_DIR"
 	TMP_DIR=
@@ -100,3 +150,8 @@ build_one() {
 
 build_one bulba.efi "$cmdline_live"
 build_one bulbaos-installed.efi "$cmdline_installed"
+# build_one already embeds $INITRD (the current $TARGET/boot/initramfs-linux.img
+# at build time, guarded above before the first build_one) and signs+verifies
+# both output copies, so recovery needs no separate builder.
+build_one bulbaos-recovery.efi "$cmdline_recovery"
+UKI_OK=1

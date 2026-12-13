@@ -59,9 +59,12 @@ fi
 "$ROOT/scripts/build-uki.sh" "$TARGET" "$IMAGES"
 # Stage the signed installed-system UKI on the live medium at the path
 # the installer reads (/bulba/bootmnt/EFI/Linux/bulbaos-installed.efi in
-# the live system). grub-mkrescue carries EFI/Linux into the ISO tree.
+# the live system), plus the signed recovery UKI next to it (B06; EFI
+# only, embedded initrd, no .initrd sidecar). grub-mkrescue carries
+# EFI/Linux into the ISO tree.
 mkdir -p "$ISODIR/EFI/Linux"
 install -Dm644 "$IMAGES/bulbaos-installed.efi" "$ISODIR/EFI/Linux/bulbaos-installed.efi"
+install -Dm644 "$IMAGES/bulbaos-recovery.efi" "$ISODIR/EFI/Linux/bulbaos-recovery.efi"
 "$ROOT/scripts/sign-secureboot.sh" --check-release "$TARGET" "$IMAGES"
 "$ROOT/scripts/sign-secureboot.sh" "$TARGET" "$IMAGES"
 

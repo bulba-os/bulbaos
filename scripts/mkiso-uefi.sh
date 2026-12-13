@@ -63,6 +63,20 @@ if [ "$SIGN_EFI" -eq 1 ]; then
 	"$ROOT/scripts/sign-secureboot.sh" --verify-efi "$ISODIR/EFI/Linux/bulbaos-installed.efi" >/dev/null || { echo "mkiso-uefi: installed UKI verification failed; refusing unsigned ISO" >&2; exit 1; }
 fi
 
+# Recovery UKI: staged like the installed UKI above (signed by
+# build-uki.sh; embedded initrd, no sidecar). Fail closed if absent, and
+# when signing is requested, if the signature does not verify.
+RECOVERY_UKI_SRC="$ISODIR/EFI/Linux/bulbaos-recovery.efi"
+if [ ! -s "$RECOVERY_UKI_SRC" ]; then
+	RECOVERY_UKI_SRC="${BR_OUT:-$ROOT/buildroot/output}/images/bulbaos-recovery.efi"
+	[ -s "$RECOVERY_UKI_SRC" ] || { echo "mkiso-uefi: recovery UKI missing; run scripts/mkiso.sh first" >&2; exit 1; }
+	mkdir -p "$(dirname "$ISODIR/EFI/Linux/bulbaos-recovery.efi")"
+	cp "$RECOVERY_UKI_SRC" "$ISODIR/EFI/Linux/bulbaos-recovery.efi"
+fi
+if [ "$SIGN_EFI" -eq 1 ]; then
+	"$ROOT/scripts/sign-secureboot.sh" --verify-efi "$ISODIR/EFI/Linux/bulbaos-recovery.efi" >/dev/null || { echo "mkiso-uefi: recovery UKI verification failed; refusing unsigned ISO" >&2; exit 1; }
+fi
+
 echo "creating ESP"
 rm -f "$ESP"
 truncate -s 256M "$ESP"
@@ -71,6 +85,7 @@ mmd -i "$ESP" ::/EFI ::/EFI/BOOT ::/EFI/Linux
 mcopy -i "$ESP" "$BULBA_BOOT" ::/EFI/BOOT/BOOTX64.EFI
 mcopy -i "$ESP" "$UKI" ::/EFI/Linux/bulbaos-live.efi
 mcopy -i "$ESP" "$ISODIR/EFI/Linux/bulbaos-installed.efi" ::/EFI/Linux/bulbaos-installed.efi
+mcopy -i "$ESP" "$ISODIR/EFI/Linux/bulbaos-recovery.efi" ::/EFI/Linux/bulbaos-recovery.efi
 
 echo "creating UEFI-only ISO"
 rm -f "$OUT"
