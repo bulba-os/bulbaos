@@ -13,9 +13,9 @@
       "report": ""
     },
     "v2": {
-      "status": "pending",
-      "verdict": "",
-      "report": ""
+      "status": "done",
+      "verdict": "ISSUES",
+      "report": ".bulba/pipelines/roadmap-refresh-v2.md"
     },
     "f1": {
       "status": "pending",
