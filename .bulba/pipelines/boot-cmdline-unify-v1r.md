@@ -1,0 +1,8 @@
+# boot-cmdline-unify reverify v1 (post-errata) — claims
+
+Findings none blocking.
+Notes non-blocking boot-cmdline-unify-i1.md:4 still literal row uki-installed-b19→19 0 appended errata:14 states unsupported before/after comparison relabels NEW site normalized comparison Record-only fix original table intentionally untouched errata correction "9 variables" subset count not file total grep -cE '^BULBA_CMDLINE_[A-Z0-9_]+=' scripts/boot-cmdline.sh=23 enumerated9 all exist8 site variables (7 pre-existing+B)+1 fragment BULBA_CMDLINE_UKI_INSTALLED_COMMON 7+1+1=9 accurate "9 sites".
+Agent: v1
+Status: PASS
+Evidence: git diff 5028aa6..HEAD -- scripts/boot-cmdline.sh scripts/build-uki.sh scripts/mkiso.sh scripts/mkiso-uefi.sh=>0 lines d614c1d touched only .bulba pipeline files git show 5028aa6 --numstat=>11 files+169/-35 (boot-cmdline.sh+44 build-uki.sh+11/-3 mkiso.sh+9/-5 mkiso-uefi.sh+2/-3) git diff 5028aa6..HEAD -- boot-cmdline-unify-i1.md=>+6 appended errata lines (commit d614c1d) Re-extracted ed0da77 (5028aa6^) literals vs current boot-cmdline.sh uki-live16=16 uki-installed19=19 uki-recovery20=20 grub-live15=15 grub-safe10=10 grub-console10=10 uefi-live16=16 installed-common17=17 B normalized @root-next→@root19=19=>9/9 STRING-IDENTICAL (exact equality not just counts) grub.cfg old quoted heredoc vs new expanded cmp identical1162 bytes Attribution ab-slot-management-i1.md:7 names slot B UKI bulbaos-installed-b.efi/@root-next "concurrent pipeline committed5028aa6" hello-wiring-prompts.txt:5 covers bulba-hello mkiso copy matches scripts/build-uki.sh:169 scripts/mkiso.sh:41,44 Parent build-uki.sh no slot-B literal (grep0) test/ unchanged since 5028aa6 no test references boot cmdline.
+Issues: none
