@@ -130,6 +130,31 @@ pub fn sort_entries(entries: &mut Vec<BootEntry>) {
     entries.dedup_by(|left, right| eq_names_case(&left.name, &right.name));
 }
 
+/// Pinned GOP mode (M04): largest advertised area not exceeding
+/// 3840x2160, first advertised wins ties. If every advertised mode
+/// exceeds the cap, the largest advertised mode overall wins. GOP
+/// exposes no refresh rate, so resolution is the whole pin; the
+/// kernel fbcon inherits this framebuffer mode and the compositor
+/// then prefers the CRTC's current mode over EDID preferred.
+pub fn pick_gop_mode(modes: &[(u32, u32)]) -> Option<usize> {
+    fn best(modes: &[(u32, u32)], capped: bool) -> Option<usize> {
+        let mut best: Option<usize> = None;
+        let mut best_area: u64 = 0;
+        for (index, &(width, height)) in modes.iter().enumerate() {
+            if capped && (width > 3840 || height > 2160) {
+                continue;
+            }
+            let area = u64::from(width) * u64::from(height);
+            if best.is_none() || area > best_area {
+                best = Some(index);
+                best_area = area;
+            }
+        }
+        best
+    }
+    best(modes, true).or_else(|| best(modes, false))
+}
+
 pub fn initrd_name(name: &[u16]) -> Option<Vec<u16>> {
     is_efi(name).then(|| {
         let mut initrd = name[..name.len() - 4].to_vec();

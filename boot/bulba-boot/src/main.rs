@@ -106,6 +106,26 @@ fn prepare_console() {
 fn draw_logo() -> uefi::Result {
     let handle = boot::get_handle_for_protocol::<GraphicsOutput>()?;
     let mut gop = boot::open_protocol_exclusive::<GraphicsOutput>(handle)?;
+    // Pin GOP before the first frame (M04): deterministic largest
+    // mode <=3840x2160 (`logic::pick_gop_mode`, host-tested). The
+    // kernel fbcon inherits this framebuffer mode; the compositor
+    // prefers the CRTC current mode, so no stage re-modesets. Only
+    // call set_mode when firmware left a different mode (set_mode
+    // clears to black, so a same-mode call would just flash).
+    let advertised: Vec<_> = gop.modes().collect();
+    let resolutions: Vec<(u32, u32)> = advertised
+        .iter()
+        .map(|mode| {
+            let (width, height) = mode.info().resolution();
+            (width as u32, height as u32)
+        })
+        .collect();
+    if let Some(index) = logic::pick_gop_mode(&resolutions) {
+        let (width, height) = gop.current_mode_info().resolution();
+        if (width as u32, height as u32) != resolutions[index] {
+            let _ = gop.set_mode(&advertised[index]);
+        }
+    }
     let (width, height) = gop.current_mode_info().resolution();
 
     if draw_embedded_logo(&mut gop, width, height).is_ok() {

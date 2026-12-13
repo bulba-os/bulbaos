@@ -22,6 +22,11 @@ use tracing::{info, warn};
 
 pub const PROGRESS_PATH: &str = "/run/bulba/splash-progress";
 pub const DONE_PATH: &str = "/run/bulba/splash-done";
+/// Written by bulba-session before the compositor starts while OOBE is
+/// pending. While present the splash stays up as the OOBE wallpaper:
+/// first-toplevel mapping and the done file must not end it, because
+/// OOBE is a toplevel sitting on this background, not the desktop.
+pub const OOBE_MODE_PATH: &str = "/run/bulba/oobe-mode";
 /// After this long without a client, log once but keep the splash on screen:
 /// a stuck logo beats a black screen (M06).
 pub const TIMEOUT: Duration = Duration::from_secs(60);
@@ -91,6 +96,70 @@ pub fn read_progress() -> Option<f32> {
     parse_progress(&std::fs::read_to_string(PROGRESS_PATH).ok()?)
 }
 
+pub fn oobe_mode_active() -> bool {
+    if Path::new(OOBE_MODE_PATH).exists() {
+        return true;
+    }
+    // The installed session runs as bulba and cannot create
+    // /run/bulba; bulba-session also drops the flag in its runtime
+    // dir, which comp inherits through the environment.
+    match std::env::var_os("XDG_RUNTIME_DIR") {
+        Some(dir) => Path::new(&dir).join("bulba-oobe-mode").exists(),
+        None => false,
+    }
+}
+
+/// Wallpaper frame for OOBE mode: the splash art cropped to its
+/// non-black bounding box, scaled cover (centre-cropped overflow) to
+/// the whole output, opaque everywhere. Black source margins are not
+/// painted, so a mostly-black logo sheet still fills the screen with
+/// the art itself instead of a black rectangle.
+pub fn render_wallpaper_frame(logo: &Logo, width: u32, height: u32) -> Vec<u8> {
+    let (w, h) = (width as usize, height as usize);
+    let mut px = vec![0u8; w * h * 4];
+    if w == 0 || h == 0 || logo.width == 0 || logo.height == 0 {
+        return px;
+    }
+    for p in px.chunks_exact_mut(4) {
+        p[3] = 255;
+    }
+    let (lw, lh) = (logo.width as usize, logo.height as usize);
+    let (mut min_x, mut min_y) = (lw, lh);
+    let (mut max_x, mut max_y) = (0usize, 0usize);
+    let mut any = false;
+    for y in 0..lh {
+        for x in 0..lw {
+            if logo.pixels[y * lw + x] != (0, 0, 0) {
+                any = true;
+                min_x = min_x.min(x);
+                max_x = max_x.max(x);
+                min_y = min_y.min(y);
+                max_y = max_y.max(y);
+            }
+        }
+    }
+    if !any {
+        return px;
+    }
+    let crop_w = (max_x - min_x + 1) as f64;
+    let crop_h = (max_y - min_y + 1) as f64;
+    let scale = f64::max(w as f64 / crop_w, h as f64 / crop_h);
+    let off_x = (crop_w * scale - w as f64) / 2.0;
+    let off_y = (crop_h * scale - h as f64) / 2.0;
+    for y in 0..h {
+        let src_y = min_y + (((off_y + y as f64) / scale) as usize).min(max_y - min_y);
+        for x in 0..w {
+            let src_x = min_x + (((off_x + x as f64) / scale) as usize).min(max_x - min_x);
+            let (r, g, b) = logo.pixels[src_y * lw + src_x];
+            let i = (y * w + x) * 4;
+            px[i] = r;
+            px[i + 1] = g;
+            px[i + 2] = b;
+        }
+    }
+    px
+}
+
 /// Render one splash frame as RGBA bytes (Fourcc::Abgr8888 memory order):
 /// black background, logo centred, thin bar near the bottom.
 pub fn render_frame(logo: &Logo, width: u32, height: u32, progress: f32) -> Vec<u8> {
@@ -150,8 +219,14 @@ pub struct Splash {
     logo: Logo,
     progress: f32,
     done: bool,
+    /// M07: a mapped toplevel / done file was seen, but the splash
+    /// must stay until a frame containing client elements has been
+    /// rendered (`client_frame_presented`). Finishing at map time
+    /// would let the next frame be the bare clear colour.
+    pending_finish: bool,
     started: Instant,
     timeout_logged: bool,
+    wallpaper_logged: bool,
     buffer_key: Option<(u32, u32, i32)>,
     buffer: Option<MemoryRenderBuffer>,
 }
@@ -163,8 +238,10 @@ impl Splash {
                 logo,
                 progress: 0.0,
                 done: false,
+                pending_finish: false,
                 started: Instant::now(),
                 timeout_logged: false,
+                wallpaper_logged: false,
                 buffer_key: None,
                 buffer: None,
             }),
@@ -193,28 +270,68 @@ impl Splash {
     fn finish(&mut self, why: &str) {
         if !self.done {
             self.done = true;
+            self.pending_finish = false;
             self.progress = 100.0;
             info!("splash: transition to desktop ({why}), progress=100");
         }
     }
 
+    /// M07: called by the udev render path after a frame containing
+    /// client elements was rendered (and queued for presentation).
+    /// Only then may a pending finish take effect, so the splash
+    /// exits on the first presented desktop frame, never merely
+    /// because a toplevel mapped or the done file appeared.
+    pub fn client_frame_presented(&mut self) {
+        if self.pending_finish && !self.done {
+            self.finish("first client frame presented");
+        }
+    }
+
     /// Backend hook: the first toplevel was mapped (shell/xdg new_toplevel).
+    /// In OOBE mode the mapped toplevel is OOBE itself, which sits ON
+    /// the wallpaper: stay active until the session drops the flag.
     pub fn on_toplevel_mapped(&mut self) {
-        self.finish("first toplevel mapped");
+        if oobe_mode_active() {
+            self.enter_wallpaper();
+            return;
+        }
+        // M07: mapping precedes the first client frame; defer.
+        self.pending_finish = true;
+    }
+
+    fn enter_wallpaper(&mut self) {
+        if !self.wallpaper_logged {
+            self.wallpaper_logged = true;
+            info!("splash: oobe-mode flag present, wallpaper behind OOBE");
+        }
     }
 
     /// Poll the progress/done files (called from the render path). Keeps
     /// rendering past TIMEOUT; only logs once there.
     pub fn update(&mut self, first_mapped: bool) {
+        self.update_state(
+            first_mapped,
+            Path::new(DONE_PATH).exists(),
+            oobe_mode_active(),
+        );
+    }
+
+    fn update_state(&mut self, first_mapped: bool, done_file: bool, oobe_mode: bool) {
         if self.done {
             return;
         }
-        if first_mapped {
-            self.finish("first toplevel mapped");
+        if oobe_mode {
+            self.enter_wallpaper();
             return;
         }
-        if Path::new(DONE_PATH).exists() {
-            self.finish("splash-done file");
+        if first_mapped {
+            self.pending_finish = true;
+            return;
+        }
+        if done_file {
+            // M07: the done file is written at shell-exec time, still
+            // before the first frame; defer like a mapping.
+            self.pending_finish = true;
             return;
         }
         self.apply_progress(read_progress());
@@ -233,11 +350,23 @@ impl Splash {
         if width == 0 || height == 0 {
             return None;
         }
-        let pct = self.progress.round() as i32;
+        // Wallpaper mode shares the splash element/buffer path; pct=-1
+        // keys it apart from every progress frame so the mode switch
+        // rebuilds even at the same output size.
+        let wallpaper = oobe_mode_active();
+        let pct = if wallpaper {
+            -1
+        } else {
+            self.progress.round() as i32
+        };
         if self.buffer_key == Some((width, height, pct)) {
             return self.buffer.clone();
         }
-        let pixels = render_frame(&self.logo, width, height, self.progress);
+        let pixels = if wallpaper {
+            render_wallpaper_frame(&self.logo, width, height)
+        } else {
+            render_frame(&self.logo, width, height, self.progress)
+        };
         let buffer = MemoryRenderBuffer::from_slice(
             &pixels,
             Fourcc::Abgr8888,
@@ -295,8 +424,75 @@ mod tests {
         assert_eq!(splash.progress(), 100.0);
         assert!(splash.is_active());
         splash.on_toplevel_mapped();
+        // M07: mapped is not presented; splash stays until the
+        // render path acknowledges a frame with client elements.
+        assert!(splash.is_active());
+        splash.client_frame_presented();
         assert!(!splash.is_active());
         assert_eq!(splash.progress(), 100.0);
+    }
+
+    #[test]
+    fn wallpaper_crops_black_margins_and_covers() {
+        // 4x4 sheet: black border, 2x2 art at (1,1)..(2,2).
+        let mut pixels = vec![(0, 0, 0); 16];
+        pixels[1 * 4 + 1] = (255, 0, 0);
+        pixels[1 * 4 + 2] = (0, 255, 0);
+        pixels[2 * 4 + 1] = (0, 0, 255);
+        pixels[2 * 4 + 2] = (255, 255, 0);
+        let logo = Logo {
+            width: 4,
+            height: 4,
+            pixels,
+        };
+        // Cover a 4x2 output: scale 2, centre crop vertically.
+        let px = render_wallpaper_frame(&logo, 4, 2);
+        let at = |x: usize, y: usize| {
+            let i = (y * 4 + x) * 4;
+            (px[i], px[i + 1], px[i + 2], px[i + 3])
+        };
+        assert_eq!(at(0, 0), (255, 0, 0, 255));
+        assert_eq!(at(3, 0), (0, 255, 0, 255));
+        assert_eq!(at(0, 1), (0, 0, 255, 255));
+        assert_eq!(at(3, 1), (255, 255, 0, 255));
+        // All-black sheet stays opaque black, never transparent.
+        let dark = Logo {
+            width: 2,
+            height: 2,
+            pixels: vec![(0, 0, 0); 4],
+        };
+        assert_eq!(
+            render_wallpaper_frame(&dark, 2, 2),
+            vec![0, 0, 0, 255, 0, 0, 0, 255, 0, 0, 0, 255, 0, 0, 0, 255]
+        );
+    }
+
+    #[test]
+    fn oobe_mode_holds_splash_past_first_mapping_and_done_file() {
+        let mut splash = Splash::new().expect("splash");
+        splash.update_state(true, true, true);
+        assert!(splash.is_active(), "OOBE first mapped must not end wallpaper");
+        splash.update_state(true, true, false);
+        assert!(splash.is_active(), "flag drop + mapped toplevel only pends (M07)");
+        splash.client_frame_presented();
+        assert!(!splash.is_active(), "first presented client frame finishes");
+        assert_eq!(splash.progress(), 100.0);
+    }
+
+    #[test]
+    fn done_file_alone_does_not_finish_until_client_frame() {
+        let mut splash = Splash::new().expect("splash");
+        splash.update_state(false, true, false);
+        assert!(splash.is_active(), "done file before any client frame must not exit");
+        splash.client_frame_presented();
+        assert!(!splash.is_active());
+    }
+
+    #[test]
+    fn client_frame_without_pending_does_not_finish() {
+        let mut splash = Splash::new().expect("splash");
+        splash.client_frame_presented();
+        assert!(splash.is_active());
     }
 
     #[test]

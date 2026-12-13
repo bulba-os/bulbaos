@@ -118,3 +118,23 @@ fn menu_timeout_boots_the_default_until_the_user_interacts() {
     menu.key(logic::MenuKey::Down, 2);
     assert_eq!(menu.key(logic::MenuKey::Enter, 2), Some(1));
 }
+
+#[test]
+fn gop_pin_picks_largest_mode_at_or_under_4k_first_wins_ties() {
+    let modes = [(640, 480), (2560, 1440), (3840, 2160), (1920, 1080), (3840, 2160)];
+    assert_eq!(logic::pick_gop_mode(&modes), Some(2));
+    // Over-cap modes are skipped even when larger.
+    let modes = [(5120, 2880), (1920, 1080), (3840, 2160)];
+    assert_eq!(logic::pick_gop_mode(&modes), Some(2));
+    // Area decides, not width: 2560x1440 (3.69Mpx) beats 3840x900 (3.46Mpx).
+    let modes = [(3840, 900), (2560, 1440)];
+    assert_eq!(logic::pick_gop_mode(&modes), Some(1));
+}
+
+#[test]
+fn gop_pin_falls_back_to_largest_when_all_modes_exceed_cap() {
+    let modes = [(5120, 2160), (7680, 4320)];
+    assert_eq!(logic::pick_gop_mode(&modes), Some(1));
+    assert_eq!(logic::pick_gop_mode(&[]), None);
+    assert_eq!(logic::pick_gop_mode(&[(800, 600)]), Some(0));
+}

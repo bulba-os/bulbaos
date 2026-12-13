@@ -37,6 +37,7 @@ use smithay::{
         drm::{
             CreateDrmNodeError, DrmAccessError, DrmDevice, DrmDeviceFd, DrmError, DrmEvent,
             DrmEventMetadata, DrmEventTime, DrmNode, DrmSurface, GbmBufferedSurface, NodeType,
+            VrrSupport,
             compositor::{DrmCompositor, FrameFlags},
             exporter::gbm::GbmFramebufferExporter,
             output::{DrmOutput, DrmOutputManager, DrmOutputRenderElements},
@@ -68,15 +69,15 @@ use smithay::{
         keyboard::LedState,
         pointer::{CursorImageAttributes, CursorImageStatus},
     },
-    output::{Mode as WlMode, Output, PhysicalProperties},
+    output::{Mode as WlMode, Output, PhysicalProperties, Scale as OutputScale},
     reexports::{
         calloop::{
-            EventLoop, RegistrationToken,
+            EventLoop, LoopHandle, RegistrationToken,
             timer::{TimeoutAction, Timer},
         },
         drm::{
             Device as _,
-            control::{Device, ModeTypeFlags, connector, crtc},
+            control::{Device, Mode as DrmMode, ModeFlags, ModeTypeFlags, connector, crtc},
         },
         input::{DeviceCapability, Libinput},
         rustix::fs::OFlags,
@@ -227,6 +228,100 @@ struct UdevOutputId {
     crtc: crtc::Handle,
 }
 
+/// DRM modes and VRR capability for one desktop connector, stashed in
+/// the output user data so IPC `display-set` can modeset live.
+/// `specs` mirrors `drm_modes` with the interlaced flag read from the
+/// DRM flags before the Smithay `WlMode` conversion drops it.
+#[derive(Debug)]
+pub(crate) struct DisplayModes {
+    specs: Vec<crate::ipc::ModeSpec>,
+    drm_modes: Vec<DrmMode>,
+    vrr_supported: bool,
+}
+
+fn spec_from_drm(mode: DrmMode) -> crate::ipc::ModeSpec {
+    let wl_mode = WlMode::from(mode);
+    crate::ipc::ModeSpec {
+        width: wl_mode.size.w,
+        height: wl_mode.size.h,
+        refresh_mhz: wl_mode.refresh,
+        interlaced: mode.flags().contains(ModeFlags::INTERLACE),
+    }
+}
+
+/// Initial mode pick (M04 one pinned mode per stage): a saved
+/// display.conf choice (`saved_match`, already resolved through
+/// `ipc::find_mode`) wins; otherwise the mode the CRTC is already
+/// running (`current`, from drmModeGetCrtc: the firmware GOP /
+/// kernel fbcon handoff mode) wins over the EDID preferred mode,
+/// so connecting the output needs no panel re-sync. Current match
+/// is exact-spec first, else highest refresh at the current size
+/// (progressive first, earliest advertised wins refresh ties).
+/// Returns `(mode_id, source)` with source `saved|current|preferred`
+/// for the `mode-selected` log line.
+fn pick_initial_mode(
+    specs: &[crate::ipc::ModeSpec],
+    saved_match: Option<crate::ipc::ModeSpec>,
+    current: Option<crate::ipc::ModeSpec>,
+    preferred_id: usize,
+) -> (usize, &'static str) {
+    if let Some(target) = saved_match
+        && let Some(id) = specs.iter().position(|spec| spec == &target)
+    {
+        return (id, "saved");
+    }
+    if let Some(current) = current {
+        if let Some(id) = specs.iter().position(|spec| spec == &current) {
+            return (id, "current");
+        }
+        let mut best: Option<(usize, i32, bool)> = None;
+        for (id, spec) in specs.iter().enumerate() {
+            if spec.width != current.width || spec.height != current.height {
+                continue;
+            }
+            let better = match best {
+                None => true,
+                Some((_, best_refresh, best_interlaced)) => {
+                    // Progressive beats interlaced outright; then refresh.
+                    (!spec.interlaced && best_interlaced)
+                        || (spec.interlaced == best_interlaced
+                            && spec.refresh_mhz > best_refresh)
+                }
+            };
+            if better {
+                best = Some((id, spec.refresh_mhz, spec.interlaced));
+            }
+        }
+        if let Some((id, _, _)) = best {
+            return (id, "current");
+        }
+    }
+    let fallback = if specs.is_empty() {
+        0
+    } else {
+        preferred_id.min(specs.len() - 1)
+    };
+    (fallback, "preferred")
+}
+
+/// Parse an efifb/simplefb `virtual_size` (`1280,800`).
+fn parse_virtual_size(text: &str) -> Option<(i32, i32)> {
+    let (width, height) = text.trim().split_once(',')?;
+    Some((width.trim().parse().ok()?, height.trim().parse().ok()?))
+}
+
+/// Current framebuffer size from sysfs (firmware GOP -> kernel fbcon
+/// handoff). Fallback for when the CRTC already reports no mode at
+/// pick time (measured: unprivileged Smithay device creation
+/// disables connectors before `connector_connected`, so
+/// `get_crtc` returns `mode_valid=0` in QEMU boots). Returned as a
+/// refresh-0 spec: `pick_initial_mode` then takes its size branch
+/// (highest progressive refresh at the current size).
+fn current_framebuffer_size() -> Option<(i32, i32)> {
+    let text = std::fs::read_to_string("/sys/class/graphics/fb0/virtual_size").ok()?;
+    parse_virtual_size(&text)
+}
+
 pub struct UdevData {
     pub session: LibSeatSession,
     dh: DisplayHandle,
@@ -330,6 +425,79 @@ impl Backend for UdevData {
         for keyboard in self.keyboards.iter_mut() {
             keyboard.led_update(led_state.into());
         }
+    }
+
+    fn display_entries(&self, outputs: &[Output]) -> Vec<crate::ipc::DisplayEntry> {
+        outputs
+            .iter()
+            .map(|output| {
+                let modes = output.user_data().get::<DisplayModes>();
+                let vrr = modes.is_some_and(|modes| modes.vrr_supported);
+                match modes {
+                    Some(modes) => {
+                        crate::ipc::entry_from_output_with_modes(output, vrr, &modes.specs)
+                    }
+                    None => crate::ipc::entry_from_output(output, vrr),
+                }
+            })
+            .collect()
+    }
+
+    fn display_apply(
+        &mut self,
+        handle: &LoopHandle<'static, AnvilState<UdevData>>,
+        output: &Output,
+        mode: crate::ipc::ModeSpec,
+        scale: Option<OutputScale>,
+    ) -> Result<(), String> {
+        let wl_mode = mode.to_wl();
+        let Some(id) = output.user_data().get::<UdevOutputId>() else {
+            output.change_current_state(Some(wl_mode), None, scale, None);
+            return Ok(());
+        };
+        let Some(modes) = output.user_data().get::<DisplayModes>() else {
+            output.change_current_state(Some(wl_mode), None, scale, None);
+            return Ok(());
+        };
+        // Exact spec match first (interlaced flag included, so an
+        // explicit interlaced set modesets the interlaced DRM mode
+        // even when a progressive mode shares the doubled refresh);
+        // wl-mode equality is the fallback.
+        let drm_mode = modes
+            .specs
+            .iter()
+            .zip(&modes.drm_modes)
+            .find(|(spec, _)| **spec == mode)
+            .map(|(_, drm_mode)| *drm_mode)
+            .or_else(|| {
+                modes
+                    .drm_modes
+                    .iter()
+                    .find(|drm_mode| WlMode::from(**drm_mode) == wl_mode)
+                    .copied()
+            });
+        let Some(drm_mode) = drm_mode else {
+            return Err(format!(
+                "mode {} not a connector mode",
+                crate::ipc::format_mode(mode)
+            ));
+        };
+        let (device_id, crtc) = (id.device_id, id.crtc);
+        let Some(device) = self.backends.get_mut(&device_id) else {
+            return Err("unknown device".into());
+        };
+        let Some(surface) = device.surfaces.get_mut(&crtc) else {
+            return Err("output has no DRM surface".into());
+        };
+        surface
+            .drm_output
+            .with_compositor(|compositor| compositor.use_mode(drm_mode))
+            .map_err(|err| format!("modeset failed: {err:?}"))?;
+        output.change_current_state(Some(wl_mode), None, scale, None);
+        let _ = handle.insert_idle(move |state| {
+            state.render_surface(device_id, crtc, state.clock.now());
+        });
+        Ok(())
     }
 }
 
@@ -1312,17 +1480,72 @@ impl AnvilState<UdevData> {
                 );
             }
         } else {
-            let mode_id = connector
+            // Specs carry DRM interlace flags (read before the wl_mode
+            // conversion); reused for the saved match and user data.
+            let specs: Vec<crate::ipc::ModeSpec> =
+                connector.modes().iter().map(|mode| spec_from_drm(*mode)).collect();
+            // Pick precedence (M04): saved display.conf choice for
+            // this EDID identity (nearest advertised mode within
+            // tolerance via `find_mode`) > the CRTC current mode
+            // (firmware GOP / kernel fbcon handoff: same panel mode,
+            // no re-sync) > EDID preferred. On a stale-saved miss
+            // the current/preferred fallback runs at default scale
+            // 1.0 and does NOT apply the saved scale; the saved
+            // section in display.conf is left untouched (read-only).
+            let saved = crate::ipc::load_saved_display(&make, &model, &serial_number, &output_name);
+            let saved_match = saved.and_then(|(spec, scale)| {
+                crate::ipc::find_mode(&specs, spec).map(|target| (target, scale))
+            });
+            let preferred_id = connector
                 .modes()
                 .iter()
                 .position(|mode| mode.mode_type().contains(ModeTypeFlags::PREFERRED))
                 .unwrap_or(0);
+            let current_spec = drm_device
+                .device_fd()
+                .get_crtc(crtc)
+                .ok()
+                .and_then(|info| info.mode())
+                .map(spec_from_drm)
+                .or_else(|| {
+                    current_framebuffer_size().map(|(width, height)| crate::ipc::ModeSpec {
+                        width,
+                        height,
+                        refresh_mhz: 0,
+                        interlaced: false,
+                    })
+                });
+            let (mode_id, source) = pick_initial_mode(
+                &specs,
+                saved_match.as_ref().map(|(target, _)| *target),
+                current_spec,
+                preferred_id,
+            );
+            let scale = match &saved_match {
+                Some((_, saved_scale)) => saved_scale.map(OutputScale::Fractional),
+                None => Some(OutputScale::Fractional(1.0)),
+            };
+            let saved_hit = saved_match.is_some();
 
             let Some(&drm_mode) = connector.modes().get(mode_id) else {
                 warn!(?node, "connector {} has no modes yet; skipping until EDID arrives", output_name);
                 return;
             };
             let wl_mode = WlMode::from(drm_mode);
+            info!(
+                "mode-selected {} {} modes={} saved={} source={} current={}",
+                output_name,
+                specs
+                    .get(mode_id)
+                    .map(|spec| crate::ipc::format_mode(*spec))
+                    .unwrap_or_else(|| crate::ipc::format_mode(crate::ipc::ModeSpec::from_wl(wl_mode))),
+                connector.modes().len(),
+                saved_hit,
+                source,
+                current_spec
+                    .map(|spec| crate::ipc::format_mode(spec))
+                    .unwrap_or_else(|| "none".into()),
+            );
 
             let (phys_w, phys_h) = connector.size().unwrap_or((0, 0));
             let output = Output::new(
@@ -1341,7 +1564,10 @@ impl AnvilState<UdevData> {
             let position = (x, 0).into();
 
             output.set_preferred(wl_mode);
-            output.change_current_state(Some(wl_mode), None, None, Some(position));
+            for mode in connector.modes() {
+                output.add_mode(WlMode::from(*mode));
+            }
+            output.change_current_state(Some(wl_mode), None, scale, Some(position));
             self.space.map_output(&output, position);
 
             output.user_data().insert_if_missing(|| UdevOutputId {
@@ -1401,6 +1627,18 @@ impl AnvilState<UdevData> {
                     return;
                 }
             };
+
+            let vrr_supported = matches!(
+                drm_output.with_compositor(|compositor| {
+                    compositor.vrr_supported(connector.handle())
+                }),
+                Ok(VrrSupport::Supported | VrrSupport::RequiresModeset)
+            );
+            output.user_data().insert_if_missing(|| DisplayModes {
+                specs,
+                drm_modes: connector.modes().to_vec(),
+                vrr_supported,
+            });
 
             let disable_direct_scanout = std::env::var("ANVIL_DISABLE_DIRECT_SCANOUT").is_ok();
 
@@ -1951,9 +2189,10 @@ impl AnvilState<UdevData> {
                 buffer
             });
 
-        // Splash (M06): same process/CRTC, drawn under everything until the
-        // first toplevel maps or splash-done appears. Polling here also
-        // drives the reschedule loop, so no extra timer source is needed.
+        // Splash (M06/M07): same process/CRTC, drawn under everything.
+        // A mapped toplevel / splash-done only pends the finish; the
+        // splash ends after the first rendered client frame (below).
+        // Polling here also drives the reschedule loop, no extra timer.
         let splash_buffer = {
             let first_mapped = self.space.elements().next().is_some();
             match self.backend_data.splash.as_mut() {
@@ -1990,7 +2229,16 @@ impl AnvilState<UdevData> {
             splash_buffer.as_ref(),
         );
         let reschedule = match result {
-            Ok((has_rendered, states)) => {
+            Ok((has_rendered, has_client_elements, states)) => {
+                // M07: finish the splash only now that a frame with
+                // client elements rendered (queue_frame below in the
+                // free fn already ran for it); the splash buffer was
+                // still drawn underneath that frame.
+                if has_rendered && has_client_elements
+                    && let Some(splash) = self.backend_data.splash.as_mut()
+                {
+                    splash.client_frame_presented();
+                }
                 reset_attempt_counters(&mut surface.context_lost_attempts, &mut surface.renderer_retry_attempts);
                 device.device_inactive_attempts = 0;
                 // Successful render: backend recovered (see frame_finish).
@@ -2134,7 +2382,7 @@ fn render_surface<'a>(
     cursor_status: &mut CursorImageStatus,
     show_window_preview: bool,
     splash_buffer: Option<&MemoryRenderBuffer>,
-) -> Result<(bool, RenderElementStates), SwapBuffersError> {
+) -> Result<(bool, bool, RenderElementStates), SwapBuffersError> {
     let output_geometry = match space.output_geometry(output) {
         Some(geometry) => geometry,
         None => {
@@ -2232,6 +2480,17 @@ fn render_surface<'a>(
         show_window_preview,
     );
 
+    // M07: a frame counts as a presented desktop frame only when
+    // it carries Space/Window (client) elements, not merely the
+    // splash/pointer custom elements. Computed before render_frame
+    // consumes the element list.
+    let has_client_elements = elements.iter().any(|element| {
+        matches!(
+            element,
+            OutputRenderElements::Space(_) | OutputRenderElements::Window(_)
+        )
+    });
+
     let frame_mode = if surface.disable_direct_scanout {
         FrameFlags::empty()
     } else {
@@ -2267,7 +2526,7 @@ fn render_surface<'a>(
             .map_err(Into::<SwapBuffersError>::into)?;
     }
 
-    Ok((rendered, states))
+    Ok((rendered, has_client_elements, states))
 }
 
 #[cfg(test)]
@@ -2275,8 +2534,26 @@ mod resume_decision_tests {
     use super::{
         ActivateOutcome, ContextLostAction, DEVICE_INACTIVE_MAX_RENDERS, DeviceInactiveAction,
         RENDERER_RETRY_MAX_ATTEMPTS, activate_outcome, backend_is_active, context_lost_action,
-        device_inactive_action, renderer_retry_exhausted, reset_attempt_counters,
+        device_inactive_action, parse_virtual_size, pick_initial_mode, renderer_retry_exhausted,
+        reset_attempt_counters,
     };
+
+    #[test]
+    fn virtual_size_parses_fb0_format() {
+        assert_eq!(parse_virtual_size("1280,800"), Some((1280, 800)));
+        assert_eq!(parse_virtual_size(" 1920,1080\n"), Some((1920, 1080)));
+        assert_eq!(parse_virtual_size("1280x800"), None);
+        assert_eq!(parse_virtual_size(""), None);
+    }
+
+    fn spec(width: i32, height: i32, refresh_mhz: i32, interlaced: bool) -> crate::ipc::ModeSpec {
+        crate::ipc::ModeSpec {
+            width,
+            height,
+            refresh_mhz,
+            interlaced,
+        }
+    }
 
     #[test]
     fn activate_optimistic_success_skips_reset() {
@@ -2373,5 +2650,54 @@ mod resume_decision_tests {
         reset_attempt_counters(&mut context_lost, &mut renderer_retry);
         assert_eq!(context_lost, 0);
         assert_eq!(renderer_retry, 0);
+    }
+
+    #[test]
+    fn initial_pick_saved_beats_current_and_preferred() {
+        let modes = [
+            spec(1920, 1080, 60_000, false),
+            spec(2560, 1440, 60_000, false),
+            spec(1280, 800, 75_000, false),
+        ];
+        // Saved 1440p wins even though the CRTC runs 800p now.
+        assert_eq!(
+            pick_initial_mode(&modes, Some(modes[1]), Some(modes[2]), 0),
+            (1, "saved")
+        );
+    }
+
+    #[test]
+    fn initial_pick_current_beats_preferred_exact_then_size() {
+        let modes = [
+            spec(3840, 2160, 60_000, false), // EDID preferred
+            spec(1280, 800, 60_000, false),
+            spec(1280, 800, 75_000, false),  // current exact
+            spec(1280, 800, 120_000, true),  // interlaced: never beats progressive
+        ];
+        assert_eq!(
+            pick_initial_mode(&modes, None, Some(modes[2]), 0),
+            (2, "current")
+        );
+        // Current refresh not advertised: highest progressive at size.
+        assert_eq!(
+            pick_initial_mode(&modes, None, Some(spec(1280, 800, 50_000, false)), 0),
+            (2, "current")
+        );
+    }
+
+    #[test]
+    fn initial_pick_falls_back_to_preferred() {
+        let modes = [spec(1920, 1080, 60_000, false), spec(1280, 800, 75_000, false)];
+        assert_eq!(pick_initial_mode(&modes, None, None, 0), (0, "preferred"));
+        // Current size not advertised at all -> preferred.
+        assert_eq!(
+            pick_initial_mode(&modes, None, Some(spec(640, 480, 60_000, false)), 1),
+            (1, "preferred")
+        );
+        // Stale saved target not in the list -> current still applies.
+        assert_eq!(
+            pick_initial_mode(&modes, Some(spec(640, 480, 60_000, false)), Some(modes[1]), 0),
+            (1, "current")
+        );
     }
 }
