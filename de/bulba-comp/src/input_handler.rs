@@ -108,6 +108,8 @@ impl<BackendData: Backend> AnvilState<BackendData> {
 
             KeyAction::CloseFocused => self.close_focused_window(),
 
+            KeyAction::CycleFocus { backwards } => self.cycle_window_focus(backwards),
+
             KeyAction::ToggleDecorations => {
                 for element in self.space.elements() {
                     #[allow(irrefutable_let_patterns)]
@@ -140,6 +142,30 @@ impl<BackendData: Backend> AnvilState<BackendData> {
                 action
             ),
         }
+    }
+
+    /// Move keyboard focus to the next (or previous) window in focus order.
+    ///
+    /// The space keeps windows in stacking order, topmost first, and focusing
+    /// a window raises it, so the top of the stack is the most recently
+    /// focused window.
+    fn cycle_window_focus(&mut self, backwards: bool) {
+        let Some(keyboard) = self.seat.get_keyboard() else {
+            return;
+        };
+        let current = keyboard.current_focus().and_then(|focus| {
+            let surface = focus.wl_surface()?.into_owned();
+            self.space
+                .elements()
+                .find(|element| element.wl_surface().as_deref() == Some(&surface))
+                .cloned()
+        });
+        let order: Vec<_> = self.space.elements().rev().cloned().collect();
+        let Some(target) = cycle_focus(&order, current.as_ref(), backwards) else {
+            return;
+        };
+        self.space.raise_element(&target, true);
+        keyboard.set_focus(self, Some(target.into()), SCOUNTER.next_serial());
     }
 
     fn keyboard_key_to_action<B: InputBackend>(&mut self, evt: B::KeyboardKeyEvent) -> KeyAction {
@@ -759,6 +785,7 @@ impl<BackendData: Backend> AnvilState<BackendData> {
                     | KeyAction::TogglePreview
                     | KeyAction::ToggleDecorations
                     | KeyAction::Workspace(_)
+                    | KeyAction::CycleFocus { .. }
                     | KeyAction::CloseFocused => self.process_common_key_action(action),
 
                     _ => tracing::warn!(
@@ -1016,6 +1043,7 @@ impl AnvilState<UdevData> {
                     | KeyAction::TogglePreview
                     | KeyAction::ToggleDecorations
                     | KeyAction::Workspace(_)
+                    | KeyAction::CycleFocus { .. }
                     | KeyAction::CloseFocused => self.process_common_key_action(action),
 
                     _ => unreachable!(),
@@ -1443,6 +1471,10 @@ enum KeyAction {
     Workspace(usize),
     /// Close the focused toplevel
     CloseFocused,
+    /// Cycle keyboard focus through the window stack
+    CycleFocus {
+        backwards: bool,
+    },
     ScaleUp,
     ScaleDown,
     TogglePreview,
@@ -1451,6 +1483,30 @@ enum KeyAction {
     ToggleDecorations,
     /// Do nothing more
     None,
+}
+
+/// Pick the next window in a most-recently-focused-first `order`.
+///
+/// Forward cycling walks towards older entries and wraps at the end;
+/// backwards walks towards newer entries and wraps at the front. A `current`
+/// that is no longer in `order` (a stale id) starts at the front for a forward
+/// cycle and at the back for a backward one.
+fn cycle_focus<T: PartialEq + Clone>(
+    order: &[T],
+    current: Option<&T>,
+    backwards: bool,
+) -> Option<T> {
+    if order.is_empty() {
+        return None;
+    }
+    let index = current.and_then(|current| order.iter().position(|entry| entry == current));
+    let next = match (index, backwards) {
+        (Some(index), false) => (index + 1) % order.len(),
+        (Some(index), true) => (index + order.len() - 1) % order.len(),
+        (None, false) => 0,
+        (None, true) => order.len() - 1,
+    };
+    Some(order[next].clone())
 }
 
 fn process_keyboard_shortcut(modifiers: ModifiersState, keysym: Keysym) -> Option<KeyAction> {
@@ -1469,6 +1525,17 @@ fn process_keyboard_shortcut(modifiers: ModifiersState, keysym: Keysym) -> Optio
     } else if modifiers.logo && keysym == Keysym::space {
         // run the application launcher
         Some(KeyAction::Run("bulba-launcher".into()))
+    } else if modifiers.logo && keysym == Keysym::s {
+        // run the settings app
+        Some(KeyAction::Run("bulba-settings".into()))
+    } else if modifiers.logo && keysym == Keysym::c {
+        // run the control center app
+        Some(KeyAction::Run("bulba-center".into()))
+    } else if modifiers.alt && (keysym == Keysym::Tab || keysym == Keysym::ISO_Left_Tab) {
+        // cycle keyboard focus, Shift reverses the direction
+        Some(KeyAction::CycleFocus {
+            backwards: modifiers.shift,
+        })
     } else if modifiers.logo
         && !modifiers.shift
         && (xkb::KEY_1..=xkb::KEY_4).contains(&keysym.raw())
@@ -1586,6 +1653,63 @@ mod tests {
         assert!(matches!(
             process_keyboard_shortcut(logo(), Keysym::space),
             Some(KeyAction::Run(command)) if command == "bulba-launcher"
+        ));
+    }
+
+    #[test]
+    fn alt_tab_cycles_focus_and_shift_reverses() {
+        let alt = ModifiersState {
+            alt: true,
+            ..ModifiersState::default()
+        };
+        assert!(matches!(
+            process_keyboard_shortcut(alt, Keysym::Tab),
+            Some(KeyAction::CycleFocus { backwards: false })
+        ));
+        let shift_alt = ModifiersState {
+            alt: true,
+            shift: true,
+            ..ModifiersState::default()
+        };
+        assert!(matches!(
+            process_keyboard_shortcut(shift_alt, Keysym::ISO_Left_Tab),
+            Some(KeyAction::CycleFocus { backwards: true })
+        ));
+    }
+
+    #[test]
+    fn cycle_focus_wraps_both_directions() {
+        // front is the most recently focused window
+        let order = ["editor", "browser", "terminal"];
+        assert_eq!(cycle_focus(&order, Some(&"editor"), false), Some("browser"));
+        assert_eq!(
+            cycle_focus(&order, Some(&"terminal"), false),
+            Some("editor")
+        );
+        assert_eq!(cycle_focus(&order, Some(&"editor"), true), Some("terminal"));
+        assert_eq!(cycle_focus(&order, Some(&"browser"), true), Some("editor"));
+    }
+
+    #[test]
+    fn cycle_focus_handles_empty_single_and_stale_entries() {
+        assert_eq!(cycle_focus::<&str>(&[], Some(&"gone"), false), None);
+        assert_eq!(cycle_focus(&["only"], Some(&"only"), false), Some("only"));
+        assert_eq!(cycle_focus(&["only"], Some(&"only"), true), Some("only"));
+        // a closed window is no longer in the stack
+        assert_eq!(cycle_focus(&["a", "b"], Some(&"gone"), false), Some("a"));
+        assert_eq!(cycle_focus(&["a", "b"], Some(&"gone"), true), Some("b"));
+        assert_eq!(cycle_focus(&["a", "b"], None, false), Some("a"));
+    }
+
+    #[test]
+    fn super_s_opens_settings_and_super_c_opens_center() {
+        assert!(matches!(
+            process_keyboard_shortcut(logo(), Keysym::s),
+            Some(KeyAction::Run(command)) if command == "bulba-settings"
+        ));
+        assert!(matches!(
+            process_keyboard_shortcut(logo(), Keysym::c),
+            Some(KeyAction::Run(command)) if command == "bulba-center"
         ));
     }
 }
