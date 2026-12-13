@@ -160,8 +160,8 @@ def main():
             test -x /mnt/check/usr/bin/bulba-oobe &&
             test -f /mnt/check/usr/lib/booster/init &&
             case '%s' in
-                systemd-boot) test -f /mnt/esp/loader/entries/bulba.conf ;;
-                refind) test -f /mnt/esp/EFI/refind/refind.conf && test -f /mnt/esp/EFI/refind/refind_x64.efi ;;
+                systemd-boot) test -f /mnt/esp/loader/entries/bulba.conf && test -f /mnt/esp/loader/entries/bulba-recovery.conf && grep -qx 'default bulba' /mnt/esp/loader/loader.conf && grep -qx 'linux /EFI/Linux/bulbaos-recovery.efi' /mnt/esp/loader/entries/bulba-recovery.conf && test -s /mnt/esp/EFI/Linux/bulbaos-recovery.efi && ! grep -qE '^(initrd|options) ' /mnt/esp/loader/entries/bulba-recovery.conf ;;
+                refind) test -f /mnt/esp/EFI/refind/refind.conf && test -f /mnt/esp/EFI/refind/refind_x64.efi && test -s /mnt/esp/EFI/Linux/bulbaos-recovery.efi && grep -q 'menuentry "BulbaOS recovery"' /mnt/esp/EFI/refind/refind.conf && grep -q 'loader /EFI/Linux/bulbaos-recovery.efi' /mnt/esp/EFI/refind/refind.conf && ! grep -q 'options' /mnt/esp/EFI/refind/refind.conf ;;
             esac &&
             test "$(stat -c %%a /mnt/check/usr/bin/sudo)" = 4755 &&
             umount /mnt/esp && umount /mnt/check/home && umount /mnt/check""" % args.bootloader,
@@ -202,7 +202,72 @@ def main():
             raise RuntimeError("installed system checks failed: " + ", ".join(missing) + "\n" + report[-2500:].decode("utf-8", "replace"))
         run_command(sock, "cat /proc/cmdline; systemctl --failed --no-legend --no-pager; free -m; zen --version", 60)
         print(f"PASS: live install and persistent-NVRAM installed boot ({args.bootloader})", flush=True)
+
+        # B07: prove the recovery entry boots. Switch the boot default on
+        # the ESP from the running installed system (bulba + sudo over the
+        # serial shell): systemd-boot via loader.conf `default`, rEFInd
+        # via `default_selection` (documented in the shipped sample
+        # refind.conf). Root is locked in the installed system and the
+        # rescue shell needs a root password, so recovery is judged from
+        # serial-log evidence of rescue.target/sulogin, not a shell login.
+        # ESP is mounted umask=0077 at /boot/efi in the installed system
+        # (fstab), so every ESP read/write here goes through sudo and the
+        # existing mount is reused; /tmp/espcheck is only a fallback mount
+        # if /boot/efi is not the ESP (avoid double-mounting the vfat ESP).
+        # systemd-boot `default` is a glob matched against the entry id
+        # including the .conf suffix (loader.conf(5)), hence
+        # bulba-recovery.conf below; the installer's own `default bulba`
+        # line is left as installed until this test switches it.
+        if args.bootloader == "systemd-boot":
+            switch_chain = (
+                "SUDO grep -qx 'default bulba' \"$ESP/loader/loader.conf\" && "
+                "SUDO test -f \"$ESP/loader/entries/bulba-recovery.conf\" && "
+                "SUDO grep -qx 'linux /EFI/Linux/bulbaos-recovery.efi' \"$ESP/loader/entries/bulba-recovery.conf\" && "
+                "! SUDO grep -qE '^(initrd|options) ' \"$ESP/loader/entries/bulba-recovery.conf\" && "
+                "SUDO sed -i 's/^default bulba$/default bulba-recovery.conf/' \"$ESP/loader/loader.conf\" && "
+                "SUDO grep -qx 'default bulba-recovery.conf' \"$ESP/loader/loader.conf\""
+            )
+        else:
+            switch_chain = (
+                "SUDO grep -q 'menuentry \"BulbaOS recovery\"' \"$ESP/EFI/refind/refind.conf\" && "
+                "SUDO grep -q 'loader /EFI/Linux/bulbaos-recovery.efi' \"$ESP/EFI/refind/refind.conf\" && "
+                "printf '%s\\n' 'default_selection \"BulbaOS recovery\"' | SUDO tee -a \"$ESP/EFI/refind/refind.conf\" \"$ESP/EFI/BOOT/refind.conf\" >/dev/null && "
+                "SUDO grep -q 'default_selection \"BulbaOS recovery\"' \"$ESP/EFI/refind/refind.conf\" && "
+                "SUDO grep -q 'default_selection \"BulbaOS recovery\"' \"$ESP/EFI/BOOT/refind.conf\""
+            )
+        run_command(
+            sock,
+            "SUDO() { printf '%s\\n' '" + PASSWORD + "' | sudo -S \"$@\"; }\n"
+            "ESP=/boot/efi; MOUNTED=0; "
+            "SUDO test -s \"$ESP/EFI/Linux/bulbaos-recovery.efi\" || { ESP=/tmp/espcheck; SUDO mkdir -p \"$ESP\" && SUDO mount -o rw /dev/vda1 \"$ESP\" && MOUNTED=1; }; "
+            + switch_chain + " && { [ \"$MOUNTED\" = 0 ] || SUDO umount \"$ESP\"; } && sync",
+            120,
+        )
         stop_vm(proc, sock, log)
+        proc = sock = log = None
+
+        proc, sock, log = start_vm(run_dir, "recovery", disk, vars_file)
+        # sulogin banner on the serial console proves rescue.target ran.
+        # Root is locked in the installed system, so sulogin prints
+        # "Cannot open access to console, the root account is locked."
+        # and waits at "Press Enter to continue." instead of offering a
+        # shell: gate on that evidence, never fake a rescue login.
+        output, hit = read_until(sock, [b"You are in rescue mode"], time.monotonic() + 180)
+        if hit is None:
+            raise RuntimeError("recovery boot: no rescue-mode banner on serial\n" + output[-4000:].decode("utf-8", "replace"))
+        more, hit = read_until(sock, [b"Press Enter to continue"], time.monotonic() + 60)
+        output += more
+        if hit is None or b"root account is locked" not in output:
+            raise RuntimeError("recovery boot: sulogin locked-root evidence missing on serial\n" + output[-4000:].decode("utf-8", "replace"))
+        print("PASS: recovery entry reached rescue mode (serial: 'You are in rescue mode' + locked-root sulogin); root locked, so no rescue shell exists to log into", flush=True)
+        proc.terminate()
+        try:
+            proc.wait(timeout=10)
+        except subprocess.TimeoutExpired:
+            proc.kill()
+            proc.wait()
+        sock.close()
+        log.close()
         proc = sock = log = None
         return 0
     except Exception as error:

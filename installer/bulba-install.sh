@@ -138,6 +138,17 @@ uki_signed "$INSTALLED_UKI" || fail "installed UKI is unsigned: $INSTALLED_UKI; 
 if command -v sbverify >/dev/null 2>&1 && [ -s /bulba/rootfs/usr/share/bulba/secureboot/db.crt ]; then
 	sbverify --cert /bulba/rootfs/usr/share/bulba/secureboot/db.crt "$INSTALLED_UKI" >/dev/null 2>&1 || fail "installed UKI signature verification failed: $INSTALLED_UKI"
 fi
+# Same fail-closed prereq for the signed recovery UKI (B06/B07), staged
+# by mkiso like the installed UKI with the squashfs fallback. Recovery
+# must never be the only way back in if it is missing or unsigned, so
+# refuse before partitioning rather than installing a broken entry.
+RECOVERY_UKI=/bulba/bootmnt/EFI/Linux/bulbaos-recovery.efi
+[ -s "$RECOVERY_UKI" ] || RECOVERY_UKI=/bulba/rootfs/usr/share/bulba/bulbaos-recovery.efi
+[ -s "$RECOVERY_UKI" ] || fail "signed recovery UKI is missing on the live medium (expected /bulba/bootmnt/EFI/Linux/bulbaos-recovery.efi); refusing to partition $DISK"
+uki_signed "$RECOVERY_UKI" || fail "recovery UKI is unsigned: $RECOVERY_UKI; refusing to partition $DISK"
+if command -v sbverify >/dev/null 2>&1 && [ -s /bulba/rootfs/usr/share/bulba/secureboot/db.crt ]; then
+	sbverify --cert /bulba/rootfs/usr/share/bulba/secureboot/db.crt "$RECOVERY_UKI" >/dev/null 2>&1 || fail "recovery UKI signature verification failed: $RECOVERY_UKI"
+fi
 
 MOUNTED_ROOT=0
 MOUNTED_ESP=0
@@ -239,6 +250,7 @@ fi
 # initramfs stays in $TARGET/boot for in-system use. Loader entries
 # below reference the UKI only, with no initrd=/options lines.
 install -Dm644 "$INSTALLED_UKI" "$BOOT/EFI/Linux/bulbaos.efi"
+install -Dm644 "$RECOVERY_UKI" "$BOOT/EFI/Linux/bulbaos-recovery.efi"
 
 case "$BOOTLOADER" in
 systemd-boot)
@@ -256,6 +268,12 @@ EOF
 		printf 'title BulbaOS\n'
 		printf 'linux /EFI/Linux/bulbaos.efi\n'
 	} > "$BOOT/loader/entries/bulba.conf"
+	# Recovery entry (B07): UKI carries rescue.target in its cmdline, so
+	# no initrd=/options lines. loader.conf default stays `bulba` above.
+	{
+		printf 'title BulbaOS recovery\n'
+		printf 'linux /EFI/Linux/bulbaos-recovery.efi\n'
+	} > "$BOOT/loader/entries/bulba-recovery.conf"
 	;;
 refind)
 	REFIND="$TARGET/usr/lib/refind"
@@ -266,6 +284,11 @@ refind)
 	{
 		printf 'timeout 5\nmenuentry "BulbaOS" {\n'
 		printf '    loader /EFI/Linux/bulbaos.efi\n'
+		printf '}\n'
+		# Recovery entry (B07): UKI carries rescue.target itself; no options.
+		# BulbaOS stays the first entry, so the default boot is unchanged.
+		printf 'menuentry "BulbaOS recovery" {\n'
+		printf '    loader /EFI/Linux/bulbaos-recovery.efi\n'
 		printf '}\n'
 	} > "$BOOT/EFI/refind/refind.conf"
 	# rEFInd resolves refind.conf next to its own binary; the fallback copy in
