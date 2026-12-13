@@ -108,6 +108,11 @@ done
 case "$BOOTLOADER" in
 	systemd-boot)
 		[ -s /bulba/rootfs/usr/lib/systemd/boot/efi/systemd-bootx64.efi ] || fail "systemd-boot is missing from the live image"
+		# Boot counting (B12) is only sound if a successful boot is marked
+		# good: without the generator/service below every boot would just
+		# burn a try and the entry would turn bad after 3 good boots.
+		[ -x /bulba/rootfs/usr/lib/systemd/system-generators/systemd-bless-boot-generator ] || fail "systemd-bless-boot generator is missing from the live image (boot counting cannot mark boots good)"
+		[ -s /bulba/rootfs/usr/lib/systemd/system/systemd-bless-boot.service ] || fail "systemd-bless-boot.service is missing from the live image (boot counting cannot mark boots good)"
 		;;
 	refind)
 		[ -s /bulba/rootfs/usr/lib/refind/refind_x64.efi ] || fail "rEFInd is missing from the live image"
@@ -366,17 +371,41 @@ systemd-boot)
 	[ -f "$SB" ] || fail "systemd-boot binary not found in the live image"
 	install -Dm644 "$SB" "$BOOT/EFI/systemd/systemd-bootx64.efi"
 	install -Dm644 "$SB" "$BOOT/EFI/BOOT/BOOTX64.EFI"
+	# Boot counting (B12), systemd-boot 258 semantics (in-tree
+	# man/systemd-boot.xml "Automatic Boot Assessment" + src/boot/boot.c):
+	# a name `+<tries-left>[-<tries-done>]` before .conf is counted, the
+	# loader decrements left (and increments done) on each boot attempt,
+	# e.g. bulba+3.conf -> bulba+2-1.conf -> bulba+1-2.conf ->
+	# bulba+0-3.conf, and tries-left 0 is `bad`. Bad entries sort after
+	# good/indeterminate ones. The entry *id* seen by loader.conf glob
+	# matching has the counters stripped (boot.c entry id = prefix +
+	# suffix), so `bulba*.conf` below matches both entry ids in every
+	# counter state; config_find_entry returns the first glob match in
+	# sorted order, which is the normal entry while it is good or
+	# indeterminate and the recovery entry once the normal entry is bad.
+	# (Pinning `default bulba.conf` alone would still match the bad
+	# bulba+0-*.conf id and defeat the fallback.) On a successful boot
+	# systemd-bless-boot-generator (pulled in from basic.target when
+	# LoaderBootCountPath is set; no symlink needed) runs
+	# systemd-bless-boot.service, which renames the counted entry to
+	# plain bulba.conf = `good`, counting off, until the next install.
 	cat > "$BOOT/loader/loader.conf" <<'EOF'
-default bulba.conf
+default bulba*.conf
 timeout 0
 editor no
 EOF
 	{
 		printf 'title BulbaOS\n'
 		printf 'linux /EFI/Linux/bulbaos.efi\n'
-	} > "$BOOT/loader/entries/bulba.conf"
+	} > "$BOOT/loader/entries/bulba+3.conf"
 	# Recovery entry (B07): UKI carries rescue.target in its cmdline, so
-	# no initrd=/options lines. loader.conf default stays `bulba.conf` above.
+	# no initrd=/options lines. Deliberately UNCOUNTED (no +N): the
+	# bless-boot generator never pulls systemd-bless-boot.service into
+	# rescue.target, so a counted recovery entry would burn one try per
+	# rescue boot and never reset to good, turning the last-resort entry
+	# bad after 3 rescues. Uncounted it stays `good` and is always the
+	# eligible fallback when the counted entry above goes bad. rEFInd
+	# (below) has no boot counting; its entry names are unchanged.
 	{
 		printf 'title BulbaOS recovery\n'
 		printf 'linux /EFI/Linux/bulbaos-recovery.efi\n'

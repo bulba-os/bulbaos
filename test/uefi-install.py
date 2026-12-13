@@ -60,6 +60,103 @@ def login(sock, username, password, timeout=90):
     wait_for_shell(sock, 20)
 
 
+def recovery_gate_unlock(sock, prompt_seen=False):
+    """Drive the rescue password gate on the serial console.
+
+    One wrong password must fail (attempt 1/3) with no shell, the
+    harness password must unlock the uid=0(root) rescue shell
+    (passwords are read silently, never echoed). Returns the wrong
+    password sent, for the serial-log echo check. prompt_seen=True
+    when the caller already consumed the first gate prompt (B12
+    attempt loop), so no second prompt is waited for.
+    """
+    wrong_password = "wrong-token"
+    if not prompt_seen:
+        output, hit = read_until(sock, [b"BulbaOS recovery password:"], time.monotonic() + 180)
+        if hit is None:
+            raise RuntimeError("recovery boot: no recovery gate prompt on serial\n" + output[-4000:].decode("utf-8", "replace"))
+    sock.sendall((wrong_password + "\n").encode())
+    output, hit = read_until(sock, [b"BulbaOS recovery password:"], time.monotonic() + 60)
+    if hit is None or b"authentication failure (attempt 1/3)" not in output:
+        raise RuntimeError("recovery boot: wrong password did not fail (attempt 1/3) on serial\n" + output[-4000:].decode("utf-8", "replace"))
+    if b"shell unlocked" in output or b"bulba-recovery#" in output or b"uid=0(root)" in output:
+        raise RuntimeError("recovery boot: wrong password yielded a shell on serial\n" + output[-4000:].decode("utf-8", "replace"))
+    sock.sendall((PASSWORD + "\n").encode())
+    output, hit = read_until(sock, [b"bulba-recovery# "], time.monotonic() + 60)
+    if hit is None or b"shell unlocked" not in output:
+        raise RuntimeError("recovery boot: correct password did not unlock shell on serial\n" + output[-4000:].decode("utf-8", "replace"))
+    id_output = run_command(sock, "id", 60)
+    if "uid=0(root)" not in id_output:
+        raise RuntimeError("recovery boot: rescue shell id is not uid=0(root)\n" + id_output[-2000:])
+    return wrong_password
+
+
+def rescue_poweroff(proc, sock):
+    """Power off from the rescue shell (see B07): systemctl may lack a
+    scope bus in rescue.target, fall through to busybox poweroff and
+    finally the sysrq poweroff (kernel.sysrq=1)."""
+    sock.sendall(b"sync; systemctl poweroff; sync; busybox poweroff; sync; echo o > /proc/sysrq-trigger\n")
+    try:
+        return proc.wait(timeout=60)
+    except subprocess.TimeoutExpired:
+        raise RuntimeError("recovery boot: poweroff from rescue shell timed out")
+
+
+def rescue_reboot(proc, sock):
+    """Reboot from the rescue shell; with QEMU -no-reboot the guest
+    reboot exits the QEMU process. Same fallback chain as poweroff."""
+    sock.sendall(b"sync; systemctl reboot\n")
+    try:
+        return proc.wait(timeout=30)
+    except subprocess.TimeoutExpired:
+        pass
+    try:
+        sock.sendall(b"sync; busybox reboot\n")
+    except OSError:
+        pass
+    try:
+        return proc.wait(timeout=30)
+    except subprocess.TimeoutExpired:
+        pass
+    try:
+        sock.sendall(b"echo b > /proc/sysrq-trigger\n")
+    except OSError:
+        pass
+    try:
+        return proc.wait(timeout=30)
+    except subprocess.TimeoutExpired:
+        raise RuntimeError("recovery boot: reboot from rescue shell timed out")
+
+
+def serial_clean_lines(text):
+    """Stripped lines of serial output with escape sequences removed.
+
+    The guest shell emits OSC shell-integration sequences glued
+    directly to the first output line of a command, so a plain
+    splitlines() set misses that line (e.g. the first `ls -1`
+    entry name on the ESP checks below).
+    """
+    esc = chr(27)
+    out = []
+    i = 0
+    while i < len(text):
+        if text[i] == esc and i + 1 < len(text) and text[i + 1] == "]":
+            j = i + 2
+            while j < len(text) and text[j] != chr(7) and not (text[j] == esc and j + 1 < len(text) and text[j + 1] == chr(92)):
+                j += 1
+            i = j + 2 if j < len(text) and text[j] == esc else j + 1
+            continue
+        if text[i] == esc:
+            j = i + 1
+            while j < len(text) and not ("@" <= text[j] <= "~"):
+                j += 1
+            i = j + 1
+            continue
+        out.append(text[i])
+        i += 1
+    return {line.strip() for line in "".join(out).splitlines()}
+
+
 def start_vm(run_dir, name, disk, vars_file, iso=None):
     serial = run_dir / f"{name}.serial"
     serial_log = run_dir / f"{name}.serial.log"
@@ -219,7 +316,7 @@ def main():
             test -x /mnt/check/usr/bin/bulba-oobe &&
             test -f /mnt/check/usr/lib/booster/init &&
             case '%s' in
-                systemd-boot) test -f /mnt/esp/loader/entries/bulba.conf && test -f /mnt/esp/loader/entries/bulba-recovery.conf && grep -qx 'default bulba.conf' /mnt/esp/loader/loader.conf && grep -qx 'linux /EFI/Linux/bulbaos-recovery.efi' /mnt/esp/loader/entries/bulba-recovery.conf && test -s /mnt/esp/EFI/Linux/bulbaos-recovery.efi && ! grep -qE '^(initrd|options) ' /mnt/esp/loader/entries/bulba-recovery.conf ;;
+                systemd-boot) test -f '/mnt/esp/loader/entries/bulba+3.conf' && test -f /mnt/esp/loader/entries/bulba-recovery.conf && grep -qx 'default bulba\\*\\.conf' /mnt/esp/loader/loader.conf && grep -qx 'linux /EFI/Linux/bulbaos.efi' '/mnt/esp/loader/entries/bulba+3.conf' && ! grep -qE '^(initrd|options) ' '/mnt/esp/loader/entries/bulba+3.conf' && grep -qx 'linux /EFI/Linux/bulbaos-recovery.efi' /mnt/esp/loader/entries/bulba-recovery.conf && test -s /mnt/esp/EFI/Linux/bulbaos-recovery.efi && ! grep -qE '^(initrd|options) ' /mnt/esp/loader/entries/bulba-recovery.conf ;;
                 refind) test -f /mnt/esp/EFI/refind/refind.conf && test -f /mnt/esp/EFI/refind/refind_x64.efi && test -s /mnt/esp/EFI/Linux/bulbaos-recovery.efi && grep -q 'default_selection bulbaos.efi' /mnt/esp/EFI/refind/refind.conf && grep -q 'menuentry "BulbaOS recovery"' /mnt/esp/EFI/refind/refind.conf && grep -q 'loader /EFI/Linux/bulbaos-recovery.efi' /mnt/esp/EFI/refind/refind.conf && ! grep -q 'options' /mnt/esp/EFI/refind/refind.conf ;;
                 bulba-boot) test -s /mnt/esp/EFI/BOOT/BOOTX64.EFI && test -s /mnt/esp/EFI/Linux/bulbaos.efi && test -s /mnt/esp/EFI/Linux/bulbaos-recovery.efi && test ! -e /mnt/esp/loader/loader.conf ;;
             esac &&
@@ -306,6 +403,32 @@ def main():
         run_command(sock, "cat /proc/cmdline; systemctl --failed --no-legend --no-pager; free -m; zen --version", 60)
         print(f"PASS: live install and persistent-NVRAM installed boot ({args.bootloader})", flush=True)
 
+        if args.bootloader == "systemd-boot":
+            # B12 normal path: the successful boot above must have been
+            # marked good by systemd-bless-boot.service (auto-pulled by
+            # systemd-bless-boot-generator from basic.target), which
+            # renames the counted entry bulba+2-1.conf to plain
+            # bulba.conf (counters stripped = good, counting off).
+            # loader.conf default is left exactly as the installer wrote
+            # it. ESP is root-only (umask=0077 at /boot/efi), hence sudo;
+            # /tmp/espnorm is only a fallback mount if /boot/efi is not
+            # the ESP.
+            esp_text = run_command(
+                sock,
+                "SUDO() { printf '%s\\n' '" + PASSWORD + "' | sudo -S \"$@\"; }\n"
+                "ESP=/boot/efi; MOUNTED=0; "
+                "SUDO test -s \"$ESP/EFI/Linux/bulbaos-recovery.efi\" || { ESP=/tmp/espnorm; SUDO mkdir -p \"$ESP\" && SUDO mount -o rw /dev/vda1 \"$ESP\" && MOUNTED=1; }; "
+                "SUDO ls -1 \"$ESP/loader/entries\"; SUDO cat \"$ESP/loader/loader.conf\"; "
+                "{ [ \"$MOUNTED\" = 0 ] || SUDO umount \"$ESP\"; }",
+                120,
+            )
+            esp_lines = serial_clean_lines(esp_text)
+            if "bulba.conf" not in esp_lines or "bulba-recovery.conf" not in esp_lines or any(
+                line.startswith("bulba+") for line in esp_lines
+            ) or "default bulba*.conf" not in esp_lines:
+                raise RuntimeError("B12 normal path: entry not blessed to bulba.conf / loader.conf default changed\n" + esp_text[-2500:])
+            print("B12 normal-path PASS: successful boot blessed counted entry to bulba.conf (good, no bulba+* left), bulba-recovery.conf present, loader.conf 'default bulba*.conf' unchanged", flush=True)
+
         if args.bootloader == "bulba-boot":
             # B10 recovery selection is NOT gated here: bulba-boot
             # recovery needs R held through firmware key-repeat for
@@ -338,16 +461,17 @@ def main():
         # existing mount is reused; /tmp/espcheck is only a fallback mount
         # if /boot/efi is not the ESP (avoid double-mounting the vfat ESP).
         # systemd-boot `default` is a glob matched against the entry id
-        # including the .conf suffix (loader.conf(5)), hence
-        # bulba-recovery.conf below; the installer's own `default bulba.conf`
-        # line is left as installed until this test switches it.
+        # including the .conf suffix (loader.conf(5); boot-count
+        # counters are stripped from the id), hence bulba-recovery.conf
+        # below; the installer's own `default bulba*.conf` line is left
+        # as installed until this test switches it.
         if args.bootloader == "systemd-boot":
             switch_chain = (
-                "SUDO grep -qx 'default bulba.conf' \"$ESP/loader/loader.conf\" && "
+                "SUDO grep -qx 'default bulba\\*\\.conf' \"$ESP/loader/loader.conf\" && "
                 "SUDO test -f \"$ESP/loader/entries/bulba-recovery.conf\" && "
                 "SUDO grep -qx 'linux /EFI/Linux/bulbaos-recovery.efi' \"$ESP/loader/entries/bulba-recovery.conf\" && "
                 "! SUDO grep -qE '^(initrd|options) ' \"$ESP/loader/entries/bulba-recovery.conf\" && "
-                "SUDO sed -i 's/^default bulba\\.conf$/default bulba-recovery.conf/' \"$ESP/loader/loader.conf\" && "
+                "SUDO sed -i 's/^default bulba\\*\\.conf$/default bulba-recovery.conf/' \"$ESP/loader/loader.conf\" && "
                 "SUDO grep -qx 'default bulba-recovery.conf' \"$ESP/loader/loader.conf\""
             )
         else:
@@ -377,33 +501,8 @@ def main():
         # Recovery gate prompt on the serial console proves rescue.target
         # reached bulba-recovery-gate.sh (root stays locked; the gate
         # verifies a wheel password with read -s, so passwords never echo).
-        wrong_password = "wrong-token"
-        output, hit = read_until(sock, [b"BulbaOS recovery password:"], time.monotonic() + 180)
-        if hit is None:
-            raise RuntimeError("recovery boot: no recovery gate prompt on serial\n" + output[-4000:].decode("utf-8", "replace"))
-        # One wrong password: failure line, next prompt, and no shell.
-        sock.sendall((wrong_password + "\n").encode())
-        output, hit = read_until(sock, [b"BulbaOS recovery password:"], time.monotonic() + 60)
-        if hit is None or b"authentication failure (attempt 1/3)" not in output:
-            raise RuntimeError("recovery boot: wrong password did not fail (attempt 1/3) on serial\n" + output[-4000:].decode("utf-8", "replace"))
-        if b"shell unlocked" in output or b"bulba-recovery#" in output or b"uid=0(root)" in output:
-            raise RuntimeError("recovery boot: wrong password yielded a shell on serial\n" + output[-4000:].decode("utf-8", "replace"))
-        # Correct harness (wheel) password unlocks the root rescue shell.
-        sock.sendall((PASSWORD + "\n").encode())
-        output, hit = read_until(sock, [b"bulba-recovery# "], time.monotonic() + 60)
-        if hit is None or b"shell unlocked" not in output:
-            raise RuntimeError("recovery boot: correct password did not unlock shell on serial\n" + output[-4000:].decode("utf-8", "replace"))
-        id_output = run_command(sock, "id", 60)
-        if "uid=0(root)" not in id_output:
-            raise RuntimeError("recovery boot: rescue shell id is not uid=0(root)\n" + id_output[-2000:])
-        # Power off from the rescue shell: systemctl may lack a scope bus
-        # in rescue.target, so fall through to busybox poweroff (reboot
-        # syscall) and finally the sysrq poweroff (kernel.sysrq=1).
-        sock.sendall(b"sync; systemctl poweroff; sync; busybox poweroff; sync; echo o > /proc/sysrq-trigger\n")
-        try:
-            rc = proc.wait(timeout=60)
-        except subprocess.TimeoutExpired:
-            raise RuntimeError("recovery boot: poweroff from rescue shell timed out")
+        wrong_password = recovery_gate_unlock(sock)
+        rc = rescue_poweroff(proc, sock)
         sock.close()
         log.close()
         sock = log = None
@@ -416,6 +515,116 @@ def main():
         if echoed:
             raise RuntimeError(f"recovery boot: password echoed to recovery serial log ({echoed} occurrences)")
         print("PASS: recovery entry reached gate prompt, wrong password rejected with no shell, correct password unlocked uid=0(root) shell, clean poweroff; recovery serial password occurrences=0", flush=True)
+
+        if args.bootloader != "systemd-boot":
+            # B12 boot counting is systemd-boot-only: rEFInd has no
+            # tries counters and its entry names are unchanged (no
+            # loader/entries/*.conf on the ESP in that branch).
+            print("SKIP: B12 boot counting N/A for rEFInd (entries unchanged, no counted loader entries)", flush=True)
+            return 0
+
+        # B12: automatic fallback after failed boots, no manual default
+        # rewrite. Mechanism (stated, not 3 slow failed boots): rename
+        # the blessed normal entry to bulba+1.conf (one try left) AND
+        # truncate the normal UKI on the ESP to 4096 bytes. The next
+        # boot's loader attempt bumps the counter to bulba+0-1.conf
+        # (bad) and fails to load the truncated PE, so that attempt
+        # exits the VM (loader reboot-on-error auto + QEMU -no-reboot).
+        # The following boot must then select the recovery entry on its
+        # own: the bad entry sorts after good/indeterminate entries and
+        # loader.conf `default bulba*.conf` takes the first glob match
+        # in that sorted order (ids have counters stripped). Proof is
+        # the recovery gate reached within <=3 attempts plus, from the
+        # rescue shell, the ESP still carrying bulba+0-1.conf, the
+        # truncated UKI, and loader.conf unchanged. systemd-boot draws
+        # to the GOP console, not serial, so loader text itself is not
+        # on the serial log; the entry rename + attempt count + gate
+        # are the serial-side evidence.
+        # Setup boots recovery (B07 left `default bulba-recovery.conf`);
+        # restoring the installer default here is test setup only, the
+        # fallback boots below need no further ESP edits.
+        proc, sock, log = start_vm(run_dir, "b12-setup", disk, vars_file)
+        recovery_gate_unlock(sock)
+        run_command(
+            sock,
+            "ESP=/boot/efi; MOUNTED=0; "
+            "test -s \"$ESP/EFI/Linux/bulbaos-recovery.efi\" || { ESP=/tmp/espb12; mkdir -p \"$ESP\" && mount -o rw /dev/vda1 \"$ESP\" && MOUNTED=1; }; "
+            "grep -qx 'default bulba-recovery.conf' \"$ESP/loader/loader.conf\" && "
+            "sed -i 's/^default bulba-recovery\\.conf$/default bulba*.conf/' \"$ESP/loader/loader.conf\" && "
+            "grep -qx 'default bulba\\*\\.conf' \"$ESP/loader/loader.conf\" && "
+            "test -f \"$ESP/loader/entries/bulba.conf\" && "
+            "mv \"$ESP/loader/entries/bulba.conf\" \"$ESP/loader/entries/bulba+1.conf\" && "
+            "head -c 4096 \"$ESP/EFI/Linux/bulbaos.efi\" > /tmp/uki-head && cat /tmp/uki-head > \"$ESP/EFI/Linux/bulbaos.efi\" && "
+            "test \"$(stat -c %s \"$ESP/EFI/Linux/bulbaos.efi\")\" = 4096 && "
+            "ls -1 \"$ESP/loader/entries\" && cat \"$ESP/loader/loader.conf\" && sync && "
+            "{ [ \"$MOUNTED\" = 0 ] || umount \"$ESP\"; }",
+            120,
+        )
+        rc = rescue_reboot(proc, sock)
+        sock.close()
+        log.close()
+        sock = log = None
+        proc = None
+        if rc != 0:
+            raise RuntimeError(f"B12 setup: reboot from rescue shell exited {rc}")
+        print("B12 setup PASS: entry renamed to bulba+1.conf, UKI truncated to 4096 bytes, loader.conf restored to 'default bulba*.conf'", flush=True)
+
+        fallback_attempt = None
+        for attempt in (1, 2, 3):
+            proc, sock, log = start_vm(run_dir, f"b12-attempt{attempt}", disk, vars_file)
+            output, hit = read_until(sock, [b"BulbaOS recovery password:"], time.monotonic() + 180)
+            if hit is not None:
+                fallback_attempt = attempt
+                break
+            # No gate prompt: the broken-entry attempt must have ended
+            # the VM by itself (loader reboot-on-error -> guest reset
+            # -> QEMU -no-reboot exit, serial EOF). A still-running VM
+            # here means the loader looped on the bad entry instead.
+            try:
+                rc = proc.wait(timeout=10)
+            except subprocess.TimeoutExpired:
+                raise RuntimeError(f"B12 attempt {attempt}: no recovery gate prompt and VM still running (loader stuck on broken entry?)\n" + output[-4000:].decode("utf-8", "replace"))
+            sock.close()
+            log.close()
+            sock = log = None
+            proc = None
+            print(f"B12 attempt {attempt}: broken normal entry attempted, no recovery gate, VM exited rc={rc}", flush=True)
+        if fallback_attempt is None:
+            raise RuntimeError("B12: recovery entry not selected automatically within 3 attempts after broken default entry")
+        print(f"B12 fallback PASS: recovery gate reached on attempt {fallback_attempt} of 3 with no manual default rewrite", flush=True)
+
+        wrong_password = recovery_gate_unlock(sock, prompt_seen=True)
+        esp_text = run_command(
+            sock,
+            "ESP=/boot/efi; MOUNTED=0; "
+            "test -s \"$ESP/EFI/Linux/bulbaos-recovery.efi\" || { ESP=/tmp/espb12f; mkdir -p \"$ESP\" && mount -o rw /dev/vda1 \"$ESP\" && MOUNTED=1; }; "
+            "ls -1 \"$ESP/loader/entries\"; cat \"$ESP/loader/loader.conf\"; "
+            "stat -c %s \"$ESP/EFI/Linux/bulbaos.efi\"; "
+            "{ [ \"$MOUNTED\" = 0 ] || umount \"$ESP\"; }",
+            120,
+        )
+        esp_lines = serial_clean_lines(esp_text)
+        if (
+            "bulba+0-1.conf" not in esp_lines
+            or "bulba-recovery.conf" not in esp_lines
+            or "bulba+1.conf" in esp_lines
+            or "bulba.conf" in esp_lines
+            or "default bulba*.conf" not in esp_lines
+            or "4096" not in esp_lines
+        ):
+            raise RuntimeError("B12 fallback proof missing on ESP (bad entry / unchanged default / truncated UKI)\n" + esp_text[-2500:])
+        rc = rescue_poweroff(proc, sock)
+        sock.close()
+        log.close()
+        sock = log = None
+        proc = None
+        if rc != 0:
+            raise RuntimeError(f"B12 fallback: poweroff from rescue shell exited {rc}")
+        serial_log = (run_dir / f"b12-attempt{fallback_attempt}.serial.log").read_bytes()
+        echoed = serial_log.count(PASSWORD.encode()) + serial_log.count(wrong_password.encode())
+        if echoed:
+            raise RuntimeError(f"B12 fallback: password echoed to fallback serial log ({echoed} occurrences)")
+        print(f"B12 PASS: broken counted entry exhausted to bulba+0-1.conf (bad), automatic recovery selection on attempt {fallback_attempt} of 3, gate wrong/correct password OK, loader.conf 'default bulba*.conf' unchanged, UKI 4096 bytes, fallback serial password occurrences=0", flush=True)
         return 0
     except Exception as error:
         print(f"FAIL: {error}", file=sys.stderr)
