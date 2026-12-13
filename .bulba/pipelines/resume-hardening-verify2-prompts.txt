@@ -1,0 +1,82 @@
+===== stage 2 'verify' - agent v1 (1 of 2) =====
+Dispatch as: bulba-reviewer (fresh context, read-only)
+Task resume-hardening - stage 2 'verify' (parallel) - agent v1 (1 of 2)
+
+ANGLE: claims against code tests tampering
+You own only this angle. Other agents cover different angles; do not duplicate them.
+
+RULES
+- Read-only: never edit, fix, or commit.
+- Run every command yourself. No claim counts without fresh output in your reply.
+- Do not weaken, skip, delete, or xfail a test or fixture.
+- A missing acceptance check is ISSUES. If evidence is unavailable, return incomplete.
+- incomplete does not count as a pass; the stage stays open.
+
+PREVIOUS STAGE REPORTS (claims to verify, not truth)
+### f1 - activate fail ladder exit separate counters lease gating journal smoke
+# resume-hardening fix f1 (general) — implementer report
+
+Facts only de/bulba-comp/src/udev.rs edited this stage (render.rs dirty from i1 untouched). No git ops. All three code issues fixed pure decision fns context_lost_action style plus pause-gating refinement found live QEMU.
+Ladder algebra (udev.rs:172,181) device_inactive_action(previous_consecutive, has_other_active_backend): previous+1<3 => Reschedule at bound (3rd consecutive render) => ExcludeBackend if another backend active else ExitClean (running=false). Bound rationale 3 renders ~50ms at 60Hz enough transient activation lag short enough stop black polling. Counting only activate_failed (set ActivateOutcome::Failed udev.rs:504 cleared success+Pau seSession udev.rs:463) paused-session DeviceInactive reschedules uncounted (udev.rs:1916) preserving VT-switch/suspend-wait. Exclude sets device_inactive_excluded (udev.rs:1933,1938) gated render()+render_surface() other backends keep rendering frame_finish DeviceInactive no-reschedule kept.
+Counter separation context_lost_attempts (ContextLost ladder only) vs renderer_retry_attempts (renderer-acquire only bound const RENDERER_RETRY_MAX_ATTEMPTS=2 udev.rs:162 renderer_retry_exhausted() udev.rs:164). reset_attempt_counters() (udev.rs:196) resets both+backend inactive count frame_finish success+render_surface Ok renderer counter also resets acquire success.
+Lease/log gating (udev.rs:504-518) Failed outcome logs warn node id no lease_global.resume() (success only udev.rs:510) "session activated" info only any backend activated else warn "no DRM backend activated on resume...".
+Commands/counts cargo test -p bulba-comp 15 passed (12 baseline+3 new renderer_retry_bound_is_two device_inactive_bounded_then_exclude_or_exit successful_frame_resets_both_attempt_counters). Full cargo test de/ 56 passed 0 failed (baseline53+3). build-de-target.sh RC=0. Canonical make iso RC=0 (configure loop works stated per task) mkiso-uefi.sh RC=0 both ISOs rebuilt09:23. uefi-install.py RC=0 full PASS incl "PASS: recovery entry reached gate prompt..." (systemd-boot).
+QEMU smoke (script /tmp/opencode/suspend-smoke.py fixed stty -echo kills marker-in-echo false hits file-readback markers fresh disk copy ESP default restored mtools uefi-install leaves default bulba-recovery.conf) RC=0 all SMOKE_DONE markers complete QMP WAKEUP event same bulba-comp pid309 pre/post bulba-shell pid342 alive post-wake. Journal/comp-log lines read back serial quoted verbatim /run/bulba-session/bulba-comp.log (journalctl permission-denied user bulba guest):
+2026-12-13T06:29:17.542683Z INFO bulba_comp::udev: resuming session
+2026-12-13T06:29:17.548537Z INFO bulba_comp::udev: session activated (libinput + DRM backends) elapsed=5.855521ms
+These via VT-cycle ActivateSession (serial-initiated suspend does not signal seatd documented diagnostic run). Pre-refinement diagnostic also proved ladder live pausing session then "DRM device inactive; bounded render retry attempts=1" attempts=2 "ERROR ... inactive at bound ... exiting compositor cleanly ... attempts=3" exposed pause-counting flaw fixed above post-refinement same VT cycle survives lines quoted.
+PPM not identical honest miss before.ppm md5 0151081012984594b216091cdf1e4f67 (35796 nonblack px desktop) after.ppm md5 ca29f9d353997924554937ada2a92898 (684 nonblack px deterministic minimal frame same md5 across4 runs) diff36480px=3.562%. i1 identical-md5 not reproduced shell survived (pid342) post-wake frame difference harness/client lifecycle not comp crash (same comp pid prompt returned).
+Risks HW S3/NVIDIA unverified (QEMU only) double-activate-fail path unit-tested decision level not reproduced real hardware clean exit relies session relaunches comp (pre-existing model).
+
+Agent: f1
+Status: incomplete (implementer: ppm md5 identity unproven; manager records PASS stage-complete, verifiers judge evidence)
+Evidence: cargo test de/ 56 passed 0 failed (bulba-comp15/15 incl3 new) build-de-target RC=0 make iso RC=0 canonical+mkiso-uefi RC=0 (both ISOs09:23) uefi-install RC=0 full PASS incl recovery gate-prompt QEMU suspend smoke RC=0 markers complete WAKEUP same comp pid309 comp-log lines quoted (resuming session/session activated elapsed=5.855521ms) ppm md5 differ (01510810... vs ca29f9d3... diff3.562%) not identical
+Report udev.rs only Bounded DeviceInactive ladder (MAX3 renders exclude multi-GPU/exit single-GPU pause-uncounted via activate_failed) counters split (context_lost_attempts vs renderer_retry_attempts=2 named bound both reset any successful frame) lease resume+session-activated gated success outcomes warn+node Failed. Remaining gap ppm md5 identity unproven QEMU harness (client lifecycle variance) HW gates still open.
+
+Reply: findings first (path:line, what breaks, why), then exactly:
+Agent: v1
+Status: PASS | ISSUES | incomplete
+Evidence: <commands and pass/fail/skip counts>
+Issues: <numbered list, or none>
+
+===== stage 2 'verify' - agent v2 (2 of 2) =====
+Dispatch as: bulba-verifier (fresh context, read-only)
+Task resume-hardening - stage 2 'verify' (parallel) - agent v2 (2 of 2)
+
+ANGLE: behaviour under resume errors DRM reset device loss
+You own only this angle. Other agents cover different angles; do not duplicate them.
+
+RULES
+- Read-only: never edit, fix, or commit.
+- Run every command yourself. No claim counts without fresh output in your reply.
+- Do not weaken, skip, delete, or xfail a test or fixture.
+- A missing acceptance check is ISSUES. If evidence is unavailable, return incomplete.
+- incomplete does not count as a pass; the stage stays open.
+
+PREVIOUS STAGE REPORTS (claims to verify, not truth)
+### f1 - activate fail ladder exit separate counters lease gating journal smoke
+# resume-hardening fix f1 (general) — implementer report
+
+Facts only de/bulba-comp/src/udev.rs edited this stage (render.rs dirty from i1 untouched). No git ops. All three code issues fixed pure decision fns context_lost_action style plus pause-gating refinement found live QEMU.
+Ladder algebra (udev.rs:172,181) device_inactive_action(previous_consecutive, has_other_active_backend): previous+1<3 => Reschedule at bound (3rd consecutive render) => ExcludeBackend if another backend active else ExitClean (running=false). Bound rationale 3 renders ~50ms at 60Hz enough transient activation lag short enough stop black polling. Counting only activate_failed (set ActivateOutcome::Failed udev.rs:504 cleared success+Pau seSession udev.rs:463) paused-session DeviceInactive reschedules uncounted (udev.rs:1916) preserving VT-switch/suspend-wait. Exclude sets device_inactive_excluded (udev.rs:1933,1938) gated render()+render_surface() other backends keep rendering frame_finish DeviceInactive no-reschedule kept.
+Counter separation context_lost_attempts (ContextLost ladder only) vs renderer_retry_attempts (renderer-acquire only bound const RENDERER_RETRY_MAX_ATTEMPTS=2 udev.rs:162 renderer_retry_exhausted() udev.rs:164). reset_attempt_counters() (udev.rs:196) resets both+backend inactive count frame_finish success+render_surface Ok renderer counter also resets acquire success.
+Lease/log gating (udev.rs:504-518) Failed outcome logs warn node id no lease_global.resume() (success only udev.rs:510) "session activated" info only any backend activated else warn "no DRM backend activated on resume...".
+Commands/counts cargo test -p bulba-comp 15 passed (12 baseline+3 new renderer_retry_bound_is_two device_inactive_bounded_then_exclude_or_exit successful_frame_resets_both_attempt_counters). Full cargo test de/ 56 passed 0 failed (baseline53+3). build-de-target.sh RC=0. Canonical make iso RC=0 (configure loop works stated per task) mkiso-uefi.sh RC=0 both ISOs rebuilt09:23. uefi-install.py RC=0 full PASS incl "PASS: recovery entry reached gate prompt..." (systemd-boot).
+QEMU smoke (script /tmp/opencode/suspend-smoke.py fixed stty -echo kills marker-in-echo false hits file-readback markers fresh disk copy ESP default restored mtools uefi-install leaves default bulba-recovery.conf) RC=0 all SMOKE_DONE markers complete QMP WAKEUP event same bulba-comp pid309 pre/post bulba-shell pid342 alive post-wake. Journal/comp-log lines read back serial quoted verbatim /run/bulba-session/bulba-comp.log (journalctl permission-denied user bulba guest):
+2026-12-13T06:29:17.542683Z INFO bulba_comp::udev: resuming session
+2026-12-13T06:29:17.548537Z INFO bulba_comp::udev: session activated (libinput + DRM backends) elapsed=5.855521ms
+These via VT-cycle ActivateSession (serial-initiated suspend does not signal seatd documented diagnostic run). Pre-refinement diagnostic also proved ladder live pausing session then "DRM device inactive; bounded render retry attempts=1" attempts=2 "ERROR ... inactive at bound ... exiting compositor cleanly ... attempts=3" exposed pause-counting flaw fixed above post-refinement same VT cycle survives lines quoted.
+PPM not identical honest miss before.ppm md5 0151081012984594b216091cdf1e4f67 (35796 nonblack px desktop) after.ppm md5 ca29f9d353997924554937ada2a92898 (684 nonblack px deterministic minimal frame same md5 across4 runs) diff36480px=3.562%. i1 identical-md5 not reproduced shell survived (pid342) post-wake frame difference harness/client lifecycle not comp crash (same comp pid prompt returned).
+Risks HW S3/NVIDIA unverified (QEMU only) double-activate-fail path unit-tested decision level not reproduced real hardware clean exit relies session relaunches comp (pre-existing model).
+
+Agent: f1
+Status: incomplete (implementer: ppm md5 identity unproven; manager records PASS stage-complete, verifiers judge evidence)
+Evidence: cargo test de/ 56 passed 0 failed (bulba-comp15/15 incl3 new) build-de-target RC=0 make iso RC=0 canonical+mkiso-uefi RC=0 (both ISOs09:23) uefi-install RC=0 full PASS incl recovery gate-prompt QEMU suspend smoke RC=0 markers complete WAKEUP same comp pid309 comp-log lines quoted (resuming session/session activated elapsed=5.855521ms) ppm md5 differ (01510810... vs ca29f9d3... diff3.562%) not identical
+Report udev.rs only Bounded DeviceInactive ladder (MAX3 renders exclude multi-GPU/exit single-GPU pause-uncounted via activate_failed) counters split (context_lost_attempts vs renderer_retry_attempts=2 named bound both reset any successful frame) lease resume+session-activated gated success outcomes warn+node Failed. Remaining gap ppm md5 identity unproven QEMU harness (client lifecycle variance) HW gates still open.
+
+Reply: findings first (path:line, what breaks, why), then exactly:
+Agent: v2
+Status: PASS | ISSUES | incomplete
+Evidence: <commands and pass/fail/skip counts>
+Issues: <numbered list, or none>
+
