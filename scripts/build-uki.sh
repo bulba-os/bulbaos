@@ -93,19 +93,25 @@ RELEASE_FILE="$(dirname "$IMAGES")/build/linux-custom/include/config/kernel.rele
 uname_release=$(cat "$RELEASE_FILE")
 [ -n "$uname_release" ] || die "kernel release is empty: $RELEASE_FILE"
 
-# Live-image cmdline (unchanged). The installed-system UKI gets its own
-# cmdline: root=LABEL=BULBAOS-A (the label the installer sets with
-# mkfs.btrfs) on @root, resume on the BULBAOS-SWAP label, plus the
-# installer's quiet/splash params. Boot loaders must not override it:
-# Secure Boot stub kernels ignore loader-supplied options.
-cmdline_live='root=LABEL=BULBAOS-ROOT rw quiet loglevel=3 console=tty0 console=ttyS0,115200 fbcon=logo-pos:center rootflags=compress=zstd:15,ssd,discard=async zswap.enabled=0 nvidia-drm.modeset=1 split_lock_detect=off nowatchdog amd_pstate=active mem_sleep_default=deep resume=LABEL=BULBAOS-SWAP'
-cmdline_installed='root=LABEL=BULBAOS-A rootflags=subvol=@root rw quiet loglevel=0 splash plymouth.ignore-serial-consoles systemd.show_status=0 vt.global_cursor_default=0 fbcon=logo-pos:center fbcon=nodefer nvidia-drm.modeset=1 console=tty0 console=ttyS0,115200 zswap.enabled=0 split_lock_detect=off nowatchdog amd_pstate=active mem_sleep_default=deep resume=LABEL=BULBAOS-SWAP'
+# Live-image cmdline (no splash param). The installed-system UKI gets
+# its own cmdline: root=LABEL=BULBAOS-A (the label the installer sets
+# with mkfs.btrfs) on @root, resume on the BULBAOS-SWAP label, plus the
+# installer's quiet params. Plymouth stays off the boot path (M06):
+# its DRM renderer presents black here (r11) and bulba-comp's splash
+# mode owns the CRTC instead. Removing the legacy `splash` token is not
+# enough on this systemd: plymouth-start.service is wanted by
+# sysinit.target and only skipped by ConditionKernelCommandLine=
+# !plymouth.enable=0, so every cmdline below carries plymouth.enable=0
+# (the package stays in the image for manual use only). Boot loaders
+# must not override these: stub kernels ignore loader options.
+cmdline_live='root=LABEL=BULBAOS-ROOT rw quiet loglevel=3 plymouth.enable=0 console=tty0 console=ttyS0,115200 fbcon=logo-pos:center rootflags=compress=zstd:15,ssd,discard=async zswap.enabled=0 nvidia-drm.modeset=1 split_lock_detect=off nowatchdog amd_pstate=active mem_sleep_default=deep resume=LABEL=BULBAOS-SWAP'
+cmdline_installed='root=LABEL=BULBAOS-A rootflags=subvol=@root rw quiet loglevel=0 plymouth.enable=0 systemd.show_status=0 vt.global_cursor_default=0 fbcon=logo-pos:center fbcon=nodefer nvidia-drm.modeset=1 console=tty0 console=ttyS0,115200 zswap.enabled=0 split_lock_detect=off nowatchdog amd_pstate=active mem_sleep_default=deep resume=LABEL=BULBAOS-SWAP'
 # Recovery UKI (r18/B06): same installed root + rescue target, same
-# quiet/splash. It must embed the initramfs like the other UKIs: a loader
+# quiet params (no splash, M06). It must embed the initramfs like the other UKIs: a loader
 # initrd= sidecar would replace this cmdline, so no sidecar is ever staged
 # for recovery. Recovery environment content (rescue shell/tools on @root)
 # is a later task; this only produces the signed, embedded-initrd image.
-cmdline_recovery='root=LABEL=BULBAOS-A rootflags=subvol=@root systemd.unit=rescue.target rw quiet loglevel=0 splash plymouth.ignore-serial-consoles systemd.show_status=0 vt.global_cursor_default=0 fbcon=logo-pos:center fbcon=nodefer nvidia-drm.modeset=1 console=tty0 console=ttyS0,115200 zswap.enabled=0 split_lock_detect=off nowatchdog amd_pstate=active mem_sleep_default=deep resume=LABEL=BULBAOS-SWAP'
+cmdline_recovery='root=LABEL=BULBAOS-A rootflags=subvol=@root systemd.unit=rescue.target rw quiet loglevel=0 plymouth.enable=0 systemd.show_status=0 vt.global_cursor_default=0 fbcon=logo-pos:center fbcon=nodefer nvidia-drm.modeset=1 console=tty0 console=ttyS0,115200 zswap.enabled=0 split_lock_detect=off nowatchdog amd_pstate=active mem_sleep_default=deep resume=LABEL=BULBAOS-SWAP'
 
 build_one() {
 	name=$1

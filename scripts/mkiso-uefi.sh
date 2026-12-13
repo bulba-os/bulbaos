@@ -28,7 +28,7 @@ if [ -f "$ROOT/keys/db.key" ]; then
 	done
 fi
 
-CMDLINE="root=LABEL=BULBAOS ro quiet loglevel=0 splash plymouth.ignore-serial-consoles systemd.show_status=0 vt.global_cursor_default=0 fbcon=logo-pos:center fbcon=nodefer zswap.enabled=0 split_lock_detect=off nowatchdog amd_pstate=active console=tty0 console=ttyS0,115200"
+CMDLINE="root=LABEL=BULBAOS ro quiet loglevel=0 plymouth.enable=0 plymouth.ignore-serial-consoles systemd.show_status=0 vt.global_cursor_default=0 fbcon=logo-pos:center fbcon=nodefer zswap.enabled=0 split_lock_detect=off nowatchdog amd_pstate=active console=tty0 console=ttyS0,115200"
 
 echo "building live UKI"
 mkdir -p "$(dirname "$UKI")"

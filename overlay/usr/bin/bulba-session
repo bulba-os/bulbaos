@@ -17,6 +17,17 @@ if [ -r /etc/bulba/keyboard.conf ]; then
 	set +a
 fi
 
+# M06 splash progress: bulba-comp renders these stages until the first
+# toplevel maps. Monotonic by construction (10 -> 30 -> 60 -> 90 -> 100);
+# the renderer clamps too. A stale done-file from a previous session
+# (OOBE restart) must not end the new compositor's splash instantly.
+splash_progress() {
+	mkdir -p /run/bulba 2>/dev/null || return 0
+	printf '%s\n' "$1" > /run/bulba/splash-progress 2>/dev/null || true
+}
+rm -f /run/bulba/splash-done 2>/dev/null || true
+splash_progress 10
+
 bulba-comp --tty-udev >"$XDG_RUNTIME_DIR/bulba-comp.log" 2>&1 &
 COMP=$!
 trap 'kill "$COMP" 2>/dev/null || true' EXIT INT TERM
@@ -51,12 +62,28 @@ done
 	echo "bulba-session: compositor did not start" >&2
 	exit 1
 }
+# 30: Wayland socket ready (the existing socket wait above; seatd has no
+# separate wait in this script, comp binding the socket implies it).
+splash_progress 30
+
+# 60: shell (or first-run OOBE) is about to launch.
+splash_progress 60
 
 if [ ! -f /etc/bulba/oobe-done ]; then
 	dbus-run-session -- bulba-oobe >"$XDG_RUNTIME_DIR/bulba-oobe.log" 2>&1
 	[ -f /etc/bulba/oobe-done ] || exit 1
+	splash_progress 90
+	splash_progress 100
+	touch /run/bulba/splash-done 2>/dev/null || true
 	sudo -n /usr/bin/systemctl restart --no-block bulba-session.service
 	exit 0
 fi
 
+# 90: best signal available in this script is "shell exec happens now" -
+# after exec there is no script left to observe the first frame. The
+# authoritative transition is comp-side (first mapped toplevel forces
+# progress=100); this done-file is the fallback trigger.
+splash_progress 90
+splash_progress 100
+touch /run/bulba/splash-done 2>/dev/null || true
 exec dbus-run-session -- bulba-shell

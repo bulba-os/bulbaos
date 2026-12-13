@@ -47,7 +47,10 @@ use smithay::{
         renderer::{
             DebugFlags, ImportDma, ImportMemWl,
             damage::Error as OutputDamageTrackerError,
-            element::{AsRenderElements, RenderElementStates, memory::MemoryRenderBuffer},
+            element::{
+                AsRenderElements, Kind, RenderElementStates,
+                memory::{MemoryRenderBuffer, MemoryRenderBufferRenderElement},
+            },
             gles::{Capability, GlesRenderer},
             multigpu::{GpuManager, MultiRenderer, gbm::GbmGlesBackend},
         },
@@ -83,7 +86,7 @@ use smithay::{
         },
         wayland_server::{Display, DisplayHandle, backend::GlobalId, protocol::wl_surface},
     },
-    utils::{DeviceFd, IsAlive, Logical, Monotonic, Point, Scale, Time, Transform},
+    utils::{DeviceFd, IsAlive, Logical, Monotonic, Physical, Point, Scale, Time, Transform},
     wayland::{
         compositor,
         dmabuf::{DmabufFeedbackBuilder, DmabufGlobal, DmabufHandler, DmabufState, ImportNotifier},
@@ -143,6 +146,7 @@ pub struct UdevData {
     pointer_image: crate::cursor::Cursor,
     debug_flags: DebugFlags,
     keyboards: Vec<smithay::reexports::input::Device>,
+    splash: Option<crate::splash::Splash>,
 }
 
 impl UdevData {
@@ -211,6 +215,12 @@ impl Backend for UdevData {
     fn early_import(&mut self, surface: &wl_surface::WlSurface) {
         if let Err(err) = self.gpus.early_import(self.primary_gpu, surface) {
             warn!("Early buffer import failed: {}", err);
+        }
+    }
+
+    fn on_toplevel_mapped(&mut self) {
+        if let Some(splash) = self.splash.as_mut() {
+            splash.on_toplevel_mapped();
         }
     }
 
@@ -286,6 +296,7 @@ pub fn run_udev() {
         fps_texture: None,
         debug_flags: DebugFlags::empty(),
         keyboards: Vec::new(),
+        splash: crate::splash::Splash::new(),
     };
     let mut state = AnvilState::init(display, event_loop.handle(), data, true);
 
@@ -1624,6 +1635,31 @@ impl AnvilState<UdevData> {
                 buffer
             });
 
+        // Splash (M06): same process/CRTC, drawn under everything until the
+        // first toplevel maps or splash-done appears. Polling here also
+        // drives the reschedule loop, so no extra timer source is needed.
+        let splash_buffer = {
+            let first_mapped = self.space.elements().next().is_some();
+            match self.backend_data.splash.as_mut() {
+                Some(splash) if splash.is_active() => {
+                    splash.update(first_mapped);
+                    if splash.is_active() {
+                        self.space
+                            .output_geometry(&output)
+                            .and_then(|geo| {
+                                splash.frame_buffer(
+                                    geo.size.w.max(0) as u32,
+                                    geo.size.h.max(0) as u32,
+                                )
+                            })
+                    } else {
+                        None
+                    }
+                }
+                _ => None,
+            }
+        };
+
         let result = render_surface(
             surface,
             &mut renderer,
@@ -1635,6 +1671,7 @@ impl AnvilState<UdevData> {
             &self.dnd_icon,
             &mut self.cursor_status,
             self.show_window_preview,
+            splash_buffer.as_ref(),
         );
         let reschedule = match result {
             Ok((has_rendered, states)) => {
@@ -1718,11 +1755,27 @@ fn render_surface<'a>(
     dnd_icon: &Option<DndIcon>,
     cursor_status: &mut CursorImageStatus,
     show_window_preview: bool,
+    splash_buffer: Option<&MemoryRenderBuffer>,
 ) -> Result<(bool, RenderElementStates), SwapBuffersError> {
     let output_geometry = space.output_geometry(output).unwrap();
     let scale = Scale::from(output.current_scale().fractional_scale());
 
     let mut custom_elements: Vec<CustomRenderElements<_>> = Vec::new();
+
+    // Splash goes under the cursor and every client surface.
+    if let Some(buffer) = splash_buffer
+        && let Ok(element) = MemoryRenderBufferRenderElement::from_buffer(
+            renderer,
+            Point::<f64, Physical>::default(),
+            buffer,
+            None,
+            None,
+            None,
+            Kind::Unspecified,
+        )
+    {
+        custom_elements.push(element.into());
+    }
 
     if output_geometry.to_f64().contains(pointer_location) {
         let cursor_hotspot = if let CursorImageStatus::Surface(surface) = cursor_status {

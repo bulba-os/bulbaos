@@ -17,6 +17,8 @@ mod ipc;
 pub mod libei;
 pub mod render;
 pub mod shell;
+#[cfg(feature = "udev")]
+pub mod splash;
 pub mod state;
 #[cfg(feature = "udev")]
 pub mod udev;

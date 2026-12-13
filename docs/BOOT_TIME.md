@@ -349,3 +349,94 @@ appears within 90 s. Both results measure the current ISOs honestly; the
 harness does not tune its detector to pass, and fixing either chain is
 out of scope for this measurement (single-owner early-comp splash is
 M06).
+
+## M06 early-comp splash measurement (2026-12-13)
+
+Mechanism implemented: bulba-comp (udev backend) is the single CRTC owner.
+From its first GBM/EGL output frame it draws a full-screen splash buffer
+(embedded `assets/boot-splash.bmp` centred, thin progress bar at the
+bottom) under every client surface. Progress is read per render from
+`/run/bulba/splash-progress` (missing/garbage/lower readings never regress;
+monotonic clamp in `de/bulba-comp/src/splash.rs`), written by
+`bulba-session` at stages 10 (compositor/retry loop entry), 30 (Wayland
+socket ready in the existing socket wait), 60 (shell/OOBE launch), 90 (best
+script-side signal; on the `exec` path the script cannot observe the first
+frame, so the comp-side mapped-toplevel hook is authoritative), 100 +
+`/run/bulba/splash-done`. Transition to the normal loop happens in-process
+(no CRTC release) on the first mapped toplevel (`place_new_window` +
+`on_toplevel_mapped` hook) or when splash-done appears; progress is forced
+to exactly 100 there. At 60 s with no client the splash keeps rendering
+(logged once, never black).
+
+Plymouth off-path: the `splash` kernel token was removed from the
+installed/recovery UKI cmdlines (`scripts/build-uki.sh`), the live UKI
+cmdline there (already splash-free) and all three GRUB entries
+(`scripts/mkiso.sh` live, safe-graphics and console). Serial evidence
+from the first rebuilt gate boot showed `plymouth-start` still starting,
+because on this systemd the unit is wanted by sysinit.target and is
+skipped only by `ConditionKernelCommandLine=!plymouth.enable=0`. All
+seven cmdlines now carry `plymouth.enable=0` and none carries `splash`:
+`scripts/build-uki.sh` live/installed/recovery (3), `scripts/mkiso.sh`
+GRUB live/safe-graphics/console (3) and the `scripts/mkiso-uefi.sh` live
+UKI cmdline (1, `splash` replaced by `plymouth.enable=0` in the f1 fix;
+see appendix). The Plymouth package and theme stay in the image.
+
+Installed-path proof (`test/uefi-install.py --bootloader systemd-boot`,
+ISO sha256 `c4b46ab9cf29c1c58a0e66cf07881eff7e59cff62adf5ace9de7b18f5da874b7`):
+PASS (live install + persistent-NVRAM installed boot, recovery entry
+rescue). Installed `/proc/cmdline` has `plymouth.enable=0` and no splash
+token; no plymouth-start line appears in the installed serial log
+(previous rebuilt ISO without `plymouth.enable=0` showed `Started Show
+Plymouth Boot Screen`).
+
+Comp splash frame proof (live ISO, `bulba-session` started manually on the
+serial console after stopping onboarding/getty@tty1, screendumps every
+250 ms from session start; artifacts
+`build/test-tmp/boot-timeline-m06-live3/samples/`): pure-black frames
+until comp starts, then at ~1.25 s the splash frame (potato + wordmark
+centred, orange bar ~60% filled = the real stage-60 reading), and the very
+next sampled frame (~1.50 s) is the compositor clear colour with the first
+client (OOBE) drawing right after: no pure-black frame between splash and
+desktop inside the compositor. The pre-comp black before comp's first
+frame (kernel fbcon gap) is unchanged and belongs to M02-M04.
+
+Harness gate on the standard ISO (`make boot-timeline-check
+BOOT_TIMELINE_ISO=build/bulbaos.iso`, ISO sha256
+`83e6e5a40e588271a97f0b82b188a79fc6f62ff91fd9ad9b7329067310835ca8`,
+artifacts `build/test-tmp/boot-timeline-gate/`): verdict **FAIL**
+(verbatim `boot-timeline-check verdict=FAIL`). 47 frames, first logo-like
+2.987 s after grub_entry 2.847 s (the held TianoCore firmware frame),
+worst continuous pure-black gap open-ended: observed span 5.998 s
+(5.744-11.742 s), lower-bound interval >= 6.254 s (prev non-black 5.488 s),
+0 text-suspect frames after first logo. This is the live-ISO path, which
+never starts bulba-comp (live runs cage+installer via onboarding, which
+presents nothing on QEMU as before); the FAIL is the pre-existing live
+presenter failure (M09/release scope), not the splash mechanism, which
+the installed/manual-session captures above prove. Before M06 the same
+standard-ISO run measured a 3.257 s open-ended lower bound with Plymouth
+frames; the numbers are not directly comparable because Plymouth (now
+disabled) painted ~1 s of gradient before going black, while nothing on
+the live path presents after the firmware frame now. The UEFI ISO was not
+rebuilt here (its 81 s open-ended FAIL above stands; its live UKI cmdline
+in `scripts/mkiso-uefi.sh` now carries `plymouth.enable=0` with no
+`splash` token after the f1 fix, see appendix).
+
+Appendix (f1 fix run, 2026-12-13): superseded claims are the earlier
+"all four cmdlines" count (now seven: build-uki live/installed/recovery,
+mkiso GRUB live/safe-graphics/console, mkiso-uefi live; zero `splash`
+tokens, all `plymouth.enable=0`, the mkiso-uefi `quiet`/`loglevel=0`
+tokens preserved) and the earlier statement that `mkiso-uefi.sh` still
+carries `splash` (replaced with `plymouth.enable=0`). Standard ISO
+rebuilt via `scripts/mkiso.sh` directly (the Makefile `iso` recipe mkiso
+step; `make iso` configure patch is pre-existing broken, full Buildroot
+world rebuild skipped, config unchanged), ISO sha256
+`b105af1c36013a5505d1196bc9a1d948a51d74aa795c4407ccdda6a620ee6b10`
+recorded before the gate at 2026-12-13T07:54:56+03:00. Gate
+`test/uefi-install.py --bootloader systemd-boot --iso build/bulbaos.iso`
+on that exact ISO: PASS (live install + installed boot + recovery
+rescue), artifacts `build/test-tmp/bulba-uefi-test-r0hpqv4y/`; chosen
+tie mechanism: the harness prints `ISO: sha256=...` at start and writes
+the same sha to `iso.sha256` in the artifacts dir (post-gate sha
+unchanged at 2026-12-13T07:59:41+03:00; concurrent rebuilds after this
+run do not move the recorded tie). Boot-timeline standard run not run
+in f1 (optional).

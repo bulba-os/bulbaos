@@ -61,6 +61,7 @@ impl<BackendData: Backend> XdgShellHandler for AnvilState<BackendData> {
             &window,
             true,
         );
+        self.backend_data.on_toplevel_mapped();
 
         compositor::add_post_commit_hook(surface.wl_surface(), |state: &mut Self, _, surface| {
             handle_toplevel_commit(&mut state.space, surface);

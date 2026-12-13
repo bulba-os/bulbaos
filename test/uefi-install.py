@@ -166,7 +166,7 @@ def main():
     parser.add_argument("--iso", type=Path, default=ROOT / "build/bulbaos.iso")
     parser.add_argument("--disk-size-gb", type=int, default=24)
     parser.add_argument("--install-timeout", type=int, default=1200)
-    parser.add_argument("--bootloader", choices=("systemd-boot", "refind"), default="systemd-boot")
+    parser.add_argument("--bootloader", choices=("systemd-boot", "refind", "bulba-boot"), default="systemd-boot")
     args = parser.parse_args()
 
     iso = args.iso.resolve()
@@ -188,6 +188,13 @@ def main():
         image.truncate(args.disk_size_gb * 1024**3)
     shutil.copy(OVMF_VARS, vars_file)
     print(f"artifacts: {run_dir}", flush=True)
+    iso_sha256 = hashlib.sha256()
+    with iso.open("rb") as f:
+        for chunk in iter(lambda: f.read(1024 * 1024), b""):
+            iso_sha256.update(chunk)
+    iso_sha256 = iso_sha256.hexdigest()
+    print(f"ISO: sha256={iso_sha256} path={iso}", flush=True)
+    (run_dir / "iso.sha256").write_text(f"{iso_sha256}  {iso}\n")
 
     proc = sock = log = None
     try:
@@ -214,6 +221,7 @@ def main():
             case '%s' in
                 systemd-boot) test -f /mnt/esp/loader/entries/bulba.conf && test -f /mnt/esp/loader/entries/bulba-recovery.conf && grep -qx 'default bulba.conf' /mnt/esp/loader/loader.conf && grep -qx 'linux /EFI/Linux/bulbaos-recovery.efi' /mnt/esp/loader/entries/bulba-recovery.conf && test -s /mnt/esp/EFI/Linux/bulbaos-recovery.efi && ! grep -qE '^(initrd|options) ' /mnt/esp/loader/entries/bulba-recovery.conf ;;
                 refind) test -f /mnt/esp/EFI/refind/refind.conf && test -f /mnt/esp/EFI/refind/refind_x64.efi && test -s /mnt/esp/EFI/Linux/bulbaos-recovery.efi && grep -q 'default_selection bulbaos.efi' /mnt/esp/EFI/refind/refind.conf && grep -q 'menuentry "BulbaOS recovery"' /mnt/esp/EFI/refind/refind.conf && grep -q 'loader /EFI/Linux/bulbaos-recovery.efi' /mnt/esp/EFI/refind/refind.conf && ! grep -q 'options' /mnt/esp/EFI/refind/refind.conf ;;
+                bulba-boot) test -s /mnt/esp/EFI/BOOT/BOOTX64.EFI && test -s /mnt/esp/EFI/Linux/bulbaos.efi && test -s /mnt/esp/EFI/Linux/bulbaos-recovery.efi && test ! -e /mnt/esp/loader/loader.conf ;;
             esac &&
             test "$(stat -c %%a /mnt/check/usr/bin/sudo)" = 4755 &&
             umount /mnt/esp && umount /mnt/check/home && umount /mnt/check""" % args.bootloader,
@@ -233,6 +241,33 @@ def main():
                 got = esp_match.group(1) if esp_match else None
                 raise RuntimeError(f"B03: ESP UKI sha256 mismatch (serial={got} iso={uki_sha256})")
             print(f"B03: ESP UKI sha256 == ISO UKI sha256 == {uki_sha256}", flush=True)
+        if args.bootloader == "bulba-boot":
+            # B10 tie-in: the BOOTX64.EFI on the ESP must be byte-equal
+            # to the bulba-boot.efi staged in the ISO tree (the file the
+            # installer reads from /bulba/bootmnt/EFI/Linux/).
+            bb_file = run_dir / "bulba-boot.efi"
+            osirrox = shutil.which("osirrox")
+            if osirrox is not None:
+                subprocess.run(
+                    [osirrox, "-indev", str(iso), "-extract", "/EFI/Linux/bulba-boot.efi", str(bb_file)],
+                    check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                )
+                bb_expected = hashlib.sha256(bb_file.read_bytes()).hexdigest()
+            else:
+                bb_src = ROOT / "boot/bulba-boot/target/x86_64-unknown-uefi/release/bulba-boot.efi"
+                if not bb_src.is_file():
+                    raise RuntimeError("B10: osirrox missing and host bulba-boot.efi absent; cannot verify ESP BOOTX64.EFI")
+                bb_expected = hashlib.sha256(bb_src.read_bytes()).hexdigest()
+            bb_text = run_command(
+                sock,
+                "mkdir -p /mnt/espbb && mount -o ro /dev/vda1 /mnt/espbb && sha256sum /mnt/espbb/EFI/BOOT/BOOTX64.EFI && umount /mnt/espbb",
+                120,
+            )
+            bb_match = re.search(r"([0-9a-f]{64})\s+/mnt/espbb/EFI/BOOT/BOOTX64\.EFI", bb_text)
+            if bb_match is None or bb_match.group(1) != bb_expected:
+                got = bb_match.group(1) if bb_match else None
+                raise RuntimeError(f"B10: ESP BOOTX64.EFI sha256 mismatch (serial={got} expected={bb_expected})")
+            print(f"B10 PASS: ESP BOOTX64.EFI sha256 == ISO bulba-boot.efi sha256 == {bb_expected}", flush=True)
         stop_vm(proc, sock, log)
         proc = sock = log = None
 
@@ -270,6 +305,23 @@ def main():
         print(f"B03 PASS: installed /boot/initramfs-linux.img sha256 == embedded .initrd sha256 == {initrd_sha256}", flush=True)
         run_command(sock, "cat /proc/cmdline; systemctl --failed --no-legend --no-pager; free -m; zen --version", 60)
         print(f"PASS: live install and persistent-NVRAM installed boot ({args.bootloader})", flush=True)
+
+        if args.bootloader == "bulba-boot":
+            # B10 recovery selection is NOT gated here: bulba-boot
+            # recovery needs R held through firmware key-repeat for
+            # ~1.5 s during its 1200 ms GOP menu window
+            # (boot/bulba-boot/src/logic.rs RecoveryHold; a recovery
+            # scan-code key selects immediately). This serial harness
+            # has no keyboard input path to hold R in that window, so
+            # the gate proves the normal installed boot only.
+            # Selection preference is code-read evidence:
+            # logic.rs sort_entries puts bulbaos.efi first among
+            # non-recovery names and bulbaos-recovery.efi last, and
+            # MenuState starts at index 0.
+            stop_vm(proc, sock, log)
+            proc = sock = log = None
+            print("SKIP: bulba-boot hold-R recovery selection (not scriptable via serial; code-read only)", flush=True)
+            return 0
 
         # B07: prove the recovery entry boots. Switch the boot default on
         # the ESP from the running installed system (bulba + sudo over the

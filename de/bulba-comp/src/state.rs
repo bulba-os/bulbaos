@@ -1303,4 +1303,6 @@ pub trait Backend {
     fn reset_buffers(&mut self, output: &Output);
     fn early_import(&mut self, surface: &WlSurface);
     fn update_led_state(&mut self, led_state: LedState);
+    /// First toplevel was mapped; splash backends end the splash here.
+    fn on_toplevel_mapped(&mut self) {}
 }
