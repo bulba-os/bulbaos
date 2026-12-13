@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=Bulba Welcome
+Comment=Welcome to BulbaOS and quick links
+Exec=bulba-hello
+Icon=system-software-install
+Terminal=false
+Categories=System;
+Keywords=welcome;start;hello;first-run;

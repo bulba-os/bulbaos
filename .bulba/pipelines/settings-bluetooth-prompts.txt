@@ -1,22 +1,74 @@
-===== stage 0 'implement' - agent i1 (1 of 1) =====
-Dispatch as: bulba-implementer (fresh context)
-Task settings-bluetooth - stage 0 'implement' (serial) - agent i1 (1 of 1)
+===== stage 1 'verify' - agent v1 (1 of 2) =====
+Dispatch as: bulba-reviewer (fresh context, read-only)
+Task settings-bluetooth - stage 1 'verify' (parallel) - agent v1 (1 of 2)
 
-ANGLE: settings Bluetooth page real bluetoothctl power scan list
+ANGLE: claims against code tests tampering
 You own only this angle. Other agents cover different angles; do not duplicate them.
 
 RULES
-- Exactly one task, smallest diff. No git commit, push, reset, or checkout.
-- Test-first where practical; run the task's tests and read the real output.
-- Do not tick the plan. Report files, commands, counts, risks.
-- If blocked, stop and name the missing fact.
+- Read-only: never edit, fix, or commit.
+- Run every command yourself. No claim counts without fresh output in your reply.
+- Do not weaken, skip, delete, or xfail a test or fixture.
+- A missing acceptance check is ISSUES. If evidence is unavailable, return incomplete.
+- incomplete does not count as a pass; the stage stays open.
 
-PREVIOUS STAGE REPORTS (inputs; do not re-derive them)
-none (first stage)
+PREVIOUS STAGE REPORTS (claims to verify, not truth)
+### i1 - settings Bluetooth page real bluetoothctl power scan list
+# settings-bluetooth i1 (general) — implementer report
 
-Reply: report first (facts, commands, counts), then exactly:
+Facts first Partition respected only de/bulba-settings/src/main.rs edited (pre-existing uncommitted Displays work same file preserved) No git mutating ops Disk44G free end.
+- New sidebar PreferencesPage bluetooth_page() de/bulba-settings/src/main.rs:815 inserted between Devices and About (:991,:1005 index map:1022) Choice note in current structure Displays is group inside Devices page not sidebar page so Bluetooth sits directly after Devices (Displays) entry no existing rows/pages removed.
+- Page anatomy group "Bluetooth" (power SwitchRow inline Status row Scan row GtkSpinner+Scan button) group "Adapter" (Name/Address/Discoverable rows No Bluetooth adapter found row) group "Paired devices" (dynamic ActionRows name/address·Connected|Paired·Not connected|Discovered·Not paired No paired devices empty row).
+- Async background() copied bulba-oobe (de/bulba-oobe/src/main.rs:157 pattern) all bluetoothctl calls (show power on/off scan on capped10s spawn+poll+kill then scan off devices Paired supplementary devices Connected/info failures tolerated) run background thread (main:599 main:631) No GTK-thread Command::output.
+- Errors inline Status row not toast Choice recorded code settings window has no AdwToastOverlay (HeaderBar+NavigationSplitView) trimmed bluetoothctl stderr lands Status row subtitle.
+- Adapter absent power/scan controls hidden (no fake controls) Status+Adapter rows show No Bluetooth adapter found device rows cleared.
+- Pure parsers+mapping main:472 :515 parse_bluetooth_show (Controller address Name/Alias Powered Discoverable Err No Bluetooth adapter found) parse_bluetooth_devices parse_bluetooth_info_connected bluetooth_power_arg/bluetooth_status_text/bluetooth_device_subtitle Tests:1080 :1098 :1108 :1122.
+
 Agent: i1
-Status: PASS | incomplete
-Evidence: <commands and pass/fail/skip counts, or sources>
-Report: <findings, files, risks>
+Status: PASS
+Evidence: cargo test -p bulba-settings=7 passed0 failed0 ignored (3 pre-existing+4 new parser/mapping tests) run final code cargo check --workspace=PASS (1 pre-existing dead_code warning bulba-comp none settings) Screenshots (stub bluetoothctl /tmp/bt-fixture/bluetoothctl Xvfb all viewed) /tmp/bt-fixture/bt-on-920.png (920x640 switch on Bluetooth is on adapter name/address first paired device Connected second row below fold page scrolls) /tmp/bt-fixture/bt-off-1280.png (1280x800 switch off both paired rows fully visible speaker Connected keyboard Paired Not connected no clipping) /tmp/bt-fixture/bt-toggle-1280.png (started on clicked switch stub state became off UI re-read shows off) /tmp/bt-fixture/bt-scan-920-scanning.png (spinner spinning Scanning for nearby devices (10 seconds)... controls disabled) /tmp/bt-fixture/bt-scan-920-afterscan.png (spinner gone back to on) /tmp/bt-fixture/bt-noadapter2.png (920x640 empty adapter state no fake controls).
+Report Real Bluetooth page implemented as above de/bulba-settings/src/main.rs only Risks (1) placement interpreted sidebar page after Devices because Displays group inside Devices current code (2) real bluetoothctl scan on stays running handled10s spawn/poll/kill+explicit scan off background thread (3) at920x640 second paired row below fold requires standard PreferencesPage scroll (full list verified1280x800) (4) theme pattern untouched/reused settings still reads theme only.
+
+Reply: findings first (path:line, what breaks, why), then exactly:
+Agent: v1
+Status: PASS | ISSUES | incomplete
+Evidence: <commands and pass/fail/skip counts>
+Issues: <numbered list, or none>
+
+===== stage 1 'verify' - agent v2 (2 of 2) =====
+Dispatch as: bulba-verifier (fresh context, read-only)
+Task settings-bluetooth - stage 1 'verify' (parallel) - agent v2 (2 of 2)
+
+ANGLE: behaviour under bluetooth absent adapter off scan timeout
+You own only this angle. Other agents cover different angles; do not duplicate them.
+
+RULES
+- Read-only: never edit, fix, or commit.
+- Run every command yourself. No claim counts without fresh output in your reply.
+- Do not weaken, skip, delete, or xfail a test or fixture.
+- A missing acceptance check is ISSUES. If evidence is unavailable, return incomplete.
+- incomplete does not count as a pass; the stage stays open.
+
+PREVIOUS STAGE REPORTS (claims to verify, not truth)
+### i1 - settings Bluetooth page real bluetoothctl power scan list
+# settings-bluetooth i1 (general) — implementer report
+
+Facts first Partition respected only de/bulba-settings/src/main.rs edited (pre-existing uncommitted Displays work same file preserved) No git mutating ops Disk44G free end.
+- New sidebar PreferencesPage bluetooth_page() de/bulba-settings/src/main.rs:815 inserted between Devices and About (:991,:1005 index map:1022) Choice note in current structure Displays is group inside Devices page not sidebar page so Bluetooth sits directly after Devices (Displays) entry no existing rows/pages removed.
+- Page anatomy group "Bluetooth" (power SwitchRow inline Status row Scan row GtkSpinner+Scan button) group "Adapter" (Name/Address/Discoverable rows No Bluetooth adapter found row) group "Paired devices" (dynamic ActionRows name/address·Connected|Paired·Not connected|Discovered·Not paired No paired devices empty row).
+- Async background() copied bulba-oobe (de/bulba-oobe/src/main.rs:157 pattern) all bluetoothctl calls (show power on/off scan on capped10s spawn+poll+kill then scan off devices Paired supplementary devices Connected/info failures tolerated) run background thread (main:599 main:631) No GTK-thread Command::output.
+- Errors inline Status row not toast Choice recorded code settings window has no AdwToastOverlay (HeaderBar+NavigationSplitView) trimmed bluetoothctl stderr lands Status row subtitle.
+- Adapter absent power/scan controls hidden (no fake controls) Status+Adapter rows show No Bluetooth adapter found device rows cleared.
+- Pure parsers+mapping main:472 :515 parse_bluetooth_show (Controller address Name/Alias Powered Discoverable Err No Bluetooth adapter found) parse_bluetooth_devices parse_bluetooth_info_connected bluetooth_power_arg/bluetooth_status_text/bluetooth_device_subtitle Tests:1080 :1098 :1108 :1122.
+
+Agent: i1
+Status: PASS
+Evidence: cargo test -p bulba-settings=7 passed0 failed0 ignored (3 pre-existing+4 new parser/mapping tests) run final code cargo check --workspace=PASS (1 pre-existing dead_code warning bulba-comp none settings) Screenshots (stub bluetoothctl /tmp/bt-fixture/bluetoothctl Xvfb all viewed) /tmp/bt-fixture/bt-on-920.png (920x640 switch on Bluetooth is on adapter name/address first paired device Connected second row below fold page scrolls) /tmp/bt-fixture/bt-off-1280.png (1280x800 switch off both paired rows fully visible speaker Connected keyboard Paired Not connected no clipping) /tmp/bt-fixture/bt-toggle-1280.png (started on clicked switch stub state became off UI re-read shows off) /tmp/bt-fixture/bt-scan-920-scanning.png (spinner spinning Scanning for nearby devices (10 seconds)... controls disabled) /tmp/bt-fixture/bt-scan-920-afterscan.png (spinner gone back to on) /tmp/bt-fixture/bt-noadapter2.png (920x640 empty adapter state no fake controls).
+Report Real Bluetooth page implemented as above de/bulba-settings/src/main.rs only Risks (1) placement interpreted sidebar page after Devices because Displays group inside Devices current code (2) real bluetoothctl scan on stays running handled10s spawn/poll/kill+explicit scan off background thread (3) at920x640 second paired row below fold requires standard PreferencesPage scroll (full list verified1280x800) (4) theme pattern untouched/reused settings still reads theme only.
+
+Reply: findings first (path:line, what breaks, why), then exactly:
+Agent: v2
+Status: PASS | ISSUES | incomplete
+Evidence: <commands and pass/fail/skip counts>
+Issues: <numbered list, or none>
 
