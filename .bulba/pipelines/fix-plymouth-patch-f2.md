@@ -1,0 +1,8 @@
+# fix-plymouth-patch fix2 f2 (general) — implementer report
+
+Facts regenerated patches/buildroot/0001-booster-static-baseline.patch only (+9/-7) from pristine upstream dl/buildroot-2026.08.2.tar.xz (no package/booster upstream) temp git repo /tmp/opencode/f2-booster/repo byte-copying tree buildroot/package/booster/* (4 files) + single booster line package/Config.in. No tree files edited no git ops branch develop df48G avail.
+
+Agent: f2
+Status: PASS
+Evidence: pristine /tmp/opencode/f2-booster/test1 forward git apply rc0 (5 files cleanly) diff -r package/booster vs tree rc0 identical reverse rc0+cmp Config.in vs upstream rc0 byte-identical (booster dir removed) real tree GIT_CEILING_DIRECTORIES=$PWD git -C buildroot apply --reverse --check --verbose <abs0001> rc0 (8/8 patches reverse-ok absolute paths) real make configure rc0 second make configure rc0 idempotent .config BR2_PACKAGE_BOOSTER=y PLYMOUTH=y REFIND=y booster source count1.
+Report: Hand edits folded booster.mk combined CGO_ENABLED=0 GOAMD64=v1 \ line ×2 builds (replacing separate GOAMD64/CGO lines old postimage verified extraction diff). Also fixed corrupt old hunk headers package/Config.in dropped extra basu context line (7 pre-lines vs header6) booster/Config.in +1,6→+1,7 booster.mk +1,31→+1,33 added index lines like0005. Preserved verified-equal-to-tree content Config.in BulbaOS help line booster.yaml install /etc/booster.yaml endef/$(eval $(generic-package)) hash+yaml static intent (CGO off GOAMD64=v1) intact. Risk pre-existing stray libadwaita source line tree package/Config.in belongs no patch (pristine+0001 vs tree diff shows only that plus plymouth/refind lines 0005/0003) untouched outside partition → MANAGER QUEUE audit-all-patches-vs-tree task.
