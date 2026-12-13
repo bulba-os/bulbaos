@@ -1,4 +1,5 @@
 use std::cell::{Cell, RefCell};
+use std::collections::HashSet;
 use std::ffi::OsString;
 use std::fs;
 use std::io::{Read, Write};
@@ -84,16 +85,31 @@ window, .root { background: transparent; color: @window_fg_color; }
 .pinned-row { margin-top: 18px; padding: 10px; background: @card_bg_color; color: @card_fg_color; border: 1px solid @borders; border-radius: 14px; }
 "#;
 
-#[derive(Clone)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 struct AppEntry {
+    /// Desktop file id (file name), stable across reloads.
+    id: String,
     name: String,
+    generic_name: Option<String>,
+    keywords: Vec<String>,
     exec: String,
     icon: Option<String>,
+}
+
+fn split_semicolon_list(value: &str) -> Vec<String> {
+    value
+        .split(';')
+        .map(str::trim)
+        .filter(|item| !item.is_empty())
+        .map(str::to_string)
+        .collect()
 }
 
 fn parse_app(text: &str) -> Option<AppEntry> {
     let mut in_entry = false;
     let mut name = None;
+    let mut generic_name = None;
+    let mut keywords = Vec::new();
     let mut exec = None;
     let mut app_type = None;
     let mut hidden = false;
@@ -108,6 +124,12 @@ fn parse_app(text: &str) -> Option<AppEntry> {
         }
         if let Some(value) = line.strip_prefix("Name=") {
             name.get_or_insert_with(|| value.to_string());
+        } else if let Some(value) = line.strip_prefix("GenericName=") {
+            if !value.is_empty() {
+                generic_name.get_or_insert_with(|| value.to_string());
+            }
+        } else if let Some(value) = line.strip_prefix("Keywords=") {
+            keywords = split_semicolon_list(value);
         } else if let Some(value) = line.strip_prefix("Exec=") {
             exec.get_or_insert_with(|| value.to_string());
         } else if let Some(value) = line.strip_prefix("Icon=") {
@@ -124,15 +146,42 @@ fn parse_app(text: &str) -> Option<AppEntry> {
         return None;
     }
     Some(AppEntry {
+        id: String::new(),
         name: name?,
+        generic_name,
+        keywords,
         exec: exec?,
         icon,
     })
 }
 
-fn read_apps() -> Vec<AppEntry> {
+/// Application directories in XDG precedence order: the user's data home
+/// first, then each data dir. A desktop file id in an earlier directory masks
+/// the same id later, as the desktop entry spec requires.
+fn application_dirs() -> Vec<PathBuf> {
+    let mut dirs = Vec::new();
+    match std::env::var_os("XDG_DATA_HOME").filter(|home| !home.is_empty()) {
+        Some(home) => dirs.push(PathBuf::from(home).join("applications")),
+        None => {
+            if let Some(home) = std::env::var_os("HOME") {
+                dirs.push(PathBuf::from(home).join(".local/share/applications"));
+            }
+        }
+    }
+    let data_dirs =
+        std::env::var_os("XDG_DATA_DIRS").unwrap_or_else(|| "/usr/local/share:/usr/share".into());
+    dirs.extend(
+        std::env::split_paths(&data_dirs)
+            .filter(|dir| !dir.as_os_str().is_empty())
+            .map(|dir| dir.join("applications")),
+    );
+    dirs
+}
+
+fn read_apps_from(dirs: &[PathBuf]) -> Vec<AppEntry> {
     let mut apps = Vec::new();
-    for dir in ["/usr/share/applications", "/usr/local/share/applications"] {
+    let mut seen = HashSet::new();
+    for dir in dirs {
         let Ok(entries) = fs::read_dir(dir) else {
             continue;
         };
@@ -141,10 +190,18 @@ fn read_apps() -> Vec<AppEntry> {
             if path.extension().and_then(|extension| extension.to_str()) != Some("desktop") {
                 continue;
             }
+            let Some(id) = path.file_name().and_then(|name| name.to_str()) else {
+                continue;
+            };
+            let id = id.to_string();
+            if !seen.insert(id.clone()) {
+                continue;
+            }
             let Ok(text) = fs::read_to_string(&path) else {
                 continue;
             };
-            if let Some(app) = parse_app(&text) {
+            if let Some(mut app) = parse_app(&text) {
+                app.id = id;
                 apps.push(app);
             }
         }
@@ -152,6 +209,21 @@ fn read_apps() -> Vec<AppEntry> {
     apps.sort_by_key(|app| app.name.to_lowercase());
     apps.dedup_by(|left, right| left.name == right.name && left.exec == right.exec);
     apps
+}
+
+/// Read the full application list. The shell keeps this list in a shared
+/// model and re-reads it when an applications directory changes.
+fn read_apps() -> Vec<AppEntry> {
+    read_apps_from(&application_dirs())
+}
+
+/// The tooltip title for an app: its name plus GenericName when the desktop
+/// entry has one ("Files (file manager)").
+fn app_tooltip(app: &AppEntry) -> String {
+    match app.generic_name.as_deref() {
+        Some(generic) => format!("{} ({generic})", app.name),
+        None => app.name.clone(),
+    }
 }
 
 fn exec_arguments(exec: &str) -> Option<Vec<OsString>> {
@@ -215,25 +287,61 @@ fn parse_workspace_status(response: &str) -> Option<(usize, usize)> {
     (words.next().is_none() && count > 0 && active < count).then_some((active, count))
 }
 
-fn update_workspace_ui(
-    active: &Rc<Cell<usize>>,
-    dots: &Rc<RefCell<Vec<gtk::Button>>>,
-    index: usize,
-) {
-    active.set(index);
-    for (dot_index, dot) in dots.borrow().iter().enumerate() {
-        if dot_index == index {
-            dot.add_css_class("active");
-        } else {
-            dot.remove_css_class("active");
-        }
-    }
+/// Shared workspace state: the active index plus every widget that mirrors
+/// it (topbar dots and overview cards). One `apply` keeps all mirrors in sync,
+/// so a workspace change can never leave a stale card behind.
+#[derive(Clone)]
+struct WorkspaceUi {
+    active: Rc<Cell<usize>>,
+    dots: Rc<RefCell<Vec<gtk::Button>>>,
+    cards: Rc<RefCell<Vec<gtk::Box>>>,
 }
 
-fn switch_workspace(index: usize, active: &Rc<Cell<usize>>, dots: &Rc<RefCell<Vec<gtk::Button>>>) {
-    if let Some(response) = comp_command(&format!("workspace {}", index + 1)) {
-        if let Some((current, _)) = parse_workspace_status(&response) {
-            update_workspace_ui(active, dots, current);
+impl WorkspaceUi {
+    fn new() -> Self {
+        Self {
+            active: Rc::new(Cell::new(0)),
+            dots: Rc::new(RefCell::new(Vec::new())),
+            cards: Rc::new(RefCell::new(Vec::new())),
+        }
+    }
+
+    fn active(&self) -> usize {
+        self.active.get()
+    }
+
+    fn apply(&self, active: usize) {
+        self.active.set(active);
+        for (index, dot) in self.dots.borrow().iter().enumerate() {
+            if index == active {
+                dot.add_css_class("active");
+            } else {
+                dot.remove_css_class("active");
+            }
+        }
+        for (index, card) in self.cards.borrow().iter().enumerate() {
+            if index == active {
+                card.add_css_class("selected");
+            } else {
+                card.remove_css_class("selected");
+            }
+        }
+    }
+
+    /// Re-read the compositor's workspace status and redraw every mirror.
+    fn sync(&self) {
+        if let Some(response) = comp_command("workspace") {
+            if let Some((active, _)) = parse_workspace_status(&response) {
+                self.apply(active);
+            }
+        }
+    }
+
+    fn switch(&self, index: usize) {
+        if let Some(response) = comp_command(&format!("workspace {}", index + 1)) {
+            if let Some((active, _)) = parse_workspace_status(&response) {
+                self.apply(active);
+            }
         }
     }
 }
@@ -370,6 +478,116 @@ fn toggle_mute() {
                 .args(["set-sink-mute", "@DEFAULT_SINK@", "toggle"])
                 .status()
         });
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum BatteryState {
+    Charging,
+    PluggedIn,
+    Discharging,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct Battery {
+    percent: u32,
+    state: BatteryState,
+}
+
+fn battery_state_from_status(status: &str) -> BatteryState {
+    match status.trim() {
+        "Charging" => BatteryState::Charging,
+        "Full" | "Not charging" => BatteryState::PluggedIn,
+        _ => BatteryState::Discharging,
+    }
+}
+
+fn battery_from(percent: u32, status: &str) -> Battery {
+    Battery {
+        percent: percent.min(100),
+        state: battery_state_from_status(status),
+    }
+}
+
+/// Percentage from a `capacity` file, falling back to energy/charge now over
+/// full for drivers that do not expose one.
+fn battery_percent(capacity: Option<&str>, now: Option<&str>, full: Option<&str>) -> Option<u32> {
+    if let Some(capacity) = capacity {
+        if let Ok(percent) = capacity.trim().parse::<u32>() {
+            return Some(percent.min(100));
+        }
+    }
+    let now: f64 = now?.trim().parse().ok()?;
+    let full: f64 = full?.trim().parse().ok()?;
+    (full > 0.0).then(|| ((now / full) * 100.0).round().clamp(0.0, 100.0) as u32)
+}
+
+fn battery_icon(percent: u32, state: BatteryState) -> String {
+    let level = (percent.min(100) / 10) * 10;
+    match state {
+        BatteryState::Charging => format!("battery-level-{level}-charging-symbolic"),
+        BatteryState::PluggedIn if level == 100 => "battery-level-100-charged-symbolic".to_string(),
+        BatteryState::PluggedIn => format!("battery-level-{level}-plugged-in-symbolic"),
+        BatteryState::Discharging => format!("battery-level-{level}-symbolic"),
+    }
+}
+
+fn battery_tooltip(battery: Battery) -> String {
+    let state = match battery.state {
+        BatteryState::Charging => "charging",
+        BatteryState::PluggedIn => "plugged in",
+        BatteryState::Discharging => "on battery",
+    };
+    format!("{}% · {state}", battery.percent)
+}
+
+/// The sysfs root, overridable so a demo or test can point at a fixture.
+fn power_supply_root() -> PathBuf {
+    std::env::var_os("BULBA_POWER_SUPPLY")
+        .map(PathBuf::from)
+        .unwrap_or_else(|| PathBuf::from("/sys/class/power_supply"))
+}
+
+fn battery_state() -> Option<Battery> {
+    for entry in fs::read_dir(power_supply_root()).ok()?.flatten() {
+        if !entry.file_name().to_string_lossy().starts_with("BAT") {
+            continue;
+        }
+        let dir = entry.path();
+        let read = |name: &str| fs::read_to_string(dir.join(name)).ok();
+        let capacity = read("capacity");
+        let now = read("energy_now").or_else(|| read("charge_now"));
+        let full = read("energy_full").or_else(|| read("charge_full"));
+        let percent = battery_percent(capacity.as_deref(), now.as_deref(), full.as_deref())?;
+        let status = read("status").unwrap_or_default();
+        return Some(battery_from(percent, &status));
+    }
+    None
+}
+
+fn build_battery() -> Option<gtk::Button> {
+    battery_state()?;
+    let button = gtk::Button::new();
+    button.add_css_class("battery-button");
+    let refresh: Rc<dyn Fn()> = Rc::new({
+        let button = button.clone();
+        move || {
+            let battery = battery_state();
+            button.set_child(
+                battery
+                    .map(|b| symbolic_icon(&battery_icon(b.percent, b.state), 16))
+                    .as_ref(),
+            );
+            button.set_tooltip_text(battery.map(battery_tooltip).as_deref());
+            button.set_visible(battery.is_some());
+        }
+    });
+    (refresh)();
+    let refresh_for_tick = refresh.clone();
+    glib::timeout_add_seconds_local(30, move || {
+        (refresh_for_tick)();
+        glib::ControlFlow::Continue
+    });
+    Some(button)
 }
 
 fn wifi_enabled() -> bool {
@@ -737,6 +955,7 @@ struct Lazy {
     slot: Rc<RefCell<Option<gtk::Box>>>,
     build: Rc<dyn Fn() -> gtk::Box>,
     on_show: Rc<dyn Fn(bool)>,
+    rebuild_on_show: bool,
 }
 
 impl Lazy {
@@ -746,12 +965,23 @@ impl Lazy {
             slot: Rc::new(RefCell::new(None)),
             build: Rc::new(build),
             on_show: Rc::new(|_| {}),
+            rebuild_on_show: false,
         }
     }
 
     fn on_show(self, f: impl Fn(bool) + 'static) -> Self {
         Self {
             on_show: Rc::new(f),
+            ..self
+        }
+    }
+
+    /// Rebuild the cached widget on every show instead of reusing the first
+    /// build. Panels that display live state (Control Center toggles, volume,
+    /// battery) use this so a reopen never shows stale values.
+    fn rebuild_on_show(self) -> Self {
+        Self {
+            rebuild_on_show: true,
             ..self
         }
     }
@@ -775,6 +1005,11 @@ impl Lazy {
     }
 
     fn show(&self) {
+        if self.rebuild_on_show {
+            if let Some(widget) = self.slot.borrow_mut().take() {
+                self.root.remove_overlay(&widget);
+            }
+        }
         self.widget().set_visible(true);
         (self.on_show)(true);
     }
@@ -830,12 +1065,7 @@ impl Panels {
     }
 }
 
-fn build_topbar(
-    clock: &gtk::Label,
-    panels: &Panels,
-    active: &Rc<Cell<usize>>,
-    dots: &Rc<RefCell<Vec<gtk::Button>>>,
-) -> gtk::CenterBox {
+fn build_topbar(clock: &gtk::Label, panels: &Panels, workspaces: &WorkspaceUi) -> gtk::CenterBox {
     let bar = gtk::CenterBox::new();
     bar.add_css_class("topbar");
 
@@ -855,13 +1085,12 @@ fn build_topbar(
         pill.add_css_class("ws-pill");
         dot.set_child(Some(&pill));
         dot.set_tooltip_text(Some(&format!("Workspace {}", index + 1)));
-        if index == active.get() {
+        if index == workspaces.active() {
             dot.add_css_class("active");
         }
-        let active = active.clone();
-        let dots = dots.clone();
-        dots.borrow_mut().push(dot.clone());
-        dot.connect_clicked(move |_| switch_workspace(index, &active, &dots));
+        let workspaces_for_click = workspaces.clone();
+        workspaces.dots.borrow_mut().push(dot.clone());
+        dot.connect_clicked(move |_| workspaces_for_click.switch(index));
         workspace_dots.append(&dot);
     }
     left.append(&workspace_dots);
@@ -892,6 +1121,9 @@ fn build_topbar(
     bulba.connect_clicked(move |_| panels_for_bulba.toggle(Panel::Control));
     right.append(&bulba);
     right.append(&build_volume());
+    if let Some(battery) = build_battery() {
+        right.append(&battery);
+    }
 
     bar.set_start_widget(Some(&left));
     bar.set_center_widget(Some(&center));
@@ -972,41 +1204,82 @@ fn dock_mode() -> String {
     .into()
 }
 
-fn build_dock() -> gtk::Box {
+/// Dock slots by role, matched against the desktop id, name, GenericName,
+/// Keywords and Exec of real entries. A missing role is skipped rather than
+/// filled with an unrelated command (no "Files" button that opens a shell).
+const DOCK_ROLES: &[&[&str]] = &[
+    &["terminal", "console", "foot", "kgx", "ptyxis"],
+    &["files", "nautilus", "file manager", "thunar", "dolphin"],
+    &["settings", "preferences", "bulba-settings"],
+];
+
+fn app_matches(app: &AppEntry, hints: &[&str]) -> bool {
+    let haystack = format!(
+        "{} {} {} {} {}",
+        app.id.to_lowercase(),
+        app.name.to_lowercase(),
+        app.generic_name
+            .as_deref()
+            .unwrap_or_default()
+            .to_lowercase(),
+        app.keywords.join(" ").to_lowercase(),
+        app.exec.to_lowercase(),
+    );
+    hints.iter().any(|hint| haystack.contains(hint))
+}
+
+fn dock_apps(apps: &[AppEntry]) -> Vec<AppEntry> {
+    let mut chosen: Vec<AppEntry> = Vec::new();
+    for hints in DOCK_ROLES {
+        if let Some(app) = apps
+            .iter()
+            .find(|app| app_matches(app, hints) && !chosen.iter().any(|c| c.id == app.id))
+        {
+            chosen.push(app.clone());
+        }
+    }
+    chosen
+}
+
+/// Y coordinate where the auto-hide dock starts revealing: the bottom
+/// `dock_height + margin` strip of the real shell height.
+fn dock_hot_zone(shell_height: i32, dock_height: i32, margin: i32) -> f64 {
+    (shell_height - dock_height - margin).max(0) as f64
+}
+
+fn fill_dock(dock: &gtk::Box, apps: &[AppEntry]) {
+    while let Some(child) = dock.first_child() {
+        dock.remove(&child);
+    }
+    for app in dock_apps(apps) {
+        let button = gtk::Button::new();
+        button.add_css_class("dock-icon");
+        button.set_tooltip_text(Some(&app_tooltip(&app)));
+        button.set_child(Some(&app_icon(&app, 24)));
+        let exec = app.exec.clone();
+        button.connect_clicked(move |_| launch_exec(&exec));
+        dock.append(&button);
+    }
+    let launcher = gtk::Button::new();
+    launcher.add_css_class("dock-icon");
+    launcher.set_tooltip_text(Some("Application launcher"));
+    launcher.set_child(Some(&symbolic_icon("system-search-symbolic", 24)));
+    launcher.connect_clicked(|_| spawn_launcher());
+    dock.append(&launcher);
+}
+
+fn build_dock(apps: &[AppEntry]) -> gtk::Box {
     let dock = gtk::Box::new(gtk::Orientation::Horizontal, 8);
     dock.add_css_class("dock");
     dock.set_halign(gtk::Align::Center);
-    let apps = [
-        ("Terminal", "foot", "utilities-terminal-symbolic"),
-        (
-            "Files",
-            "foot -e sh -c 'ls -la; exec sh'",
-            "folder-symbolic",
-        ),
-        ("Settings", "bulba-settings", "preferences-system-symbolic"),
-        ("Launcher", "", "system-search-symbolic"),
-    ];
-    for (tooltip, command, icon) in apps {
-        let button = gtk::Button::new();
-        button.add_css_class("dock-icon");
-        button.set_tooltip_text(Some(tooltip));
-        button.set_child(Some(&symbolic_icon(icon, 24)));
-        button.connect_clicked(move |_| {
-            if command.is_empty() {
-                spawn_launcher();
-            } else {
-                run_command(command);
-            }
-        });
-        dock.append(&button);
-    }
+    fill_dock(&dock, apps);
     dock
 }
 
 fn build_overview(
-    apps: Rc<Vec<AppEntry>>,
-    active: &Rc<Cell<usize>>,
-    dots: &Rc<RefCell<Vec<gtk::Button>>>,
+    apps: &Rc<RefCell<Vec<AppEntry>>>,
+    pinned: &Rc<RefCell<Option<gtk::Box>>>,
+    workspaces: &WorkspaceUi,
 ) -> gtk::Box {
     let panel = gtk::Box::new(gtk::Orientation::Vertical, 10);
     panel.add_css_class("overview");
@@ -1022,21 +1295,15 @@ fn build_overview(
     let row = gtk::Box::new(gtk::Orientation::Horizontal, 14);
     row.set_halign(gtk::Align::Center);
     row.set_valign(gtk::Align::Center);
+    row.set_vexpand(true);
     strip.set_child(Some(&row));
     panel.append(&strip);
 
-    let cards: Rc<RefCell<Vec<gtk::Box>>> = Rc::new(RefCell::new(Vec::new()));
-    let selected: Rc<Cell<usize>> = Rc::new(Cell::new(active.get()));
-
-    fn make_workspace(
-        row: &gtk::Box,
-        cards: &Rc<RefCell<Vec<gtk::Box>>>,
-        selected: &Rc<Cell<usize>>,
-        apps: &Rc<Vec<AppEntry>>,
-        active: &Rc<Cell<usize>>,
-        dots: &Rc<RefCell<Vec<gtk::Button>>>,
-        index: usize,
-    ) -> gtk::Box {
+    // The compositor IPC exposes workspace index/count and switching only:
+    // there is no window-list command, so a card cannot show real window
+    // titles. It shows the workspace number and mirrors the active workspace
+    // from the IPC reply instead of inventing contents.
+    for index in 0..4 {
         let card = gtk::Box::new(gtk::Orientation::Vertical, 6);
         card.add_css_class("ws-card");
         let title = gtk::Label::new(Some(&format!("Workspace {}", index + 1)));
@@ -1044,90 +1311,46 @@ fn build_overview(
         title.add_css_class("heading");
         title.set_halign(gtk::Align::Start);
         card.append(&title);
-        if index == active.get() {
+        if index == workspaces.active() {
             card.add_css_class("selected");
         }
 
         let click = gtk::GestureClick::new();
-        let cards_for_click = cards.clone();
-        let selected_for_click = selected.clone();
-        let active_for_click = active.clone();
-        let dots_for_click = dots.clone();
-        let card_for_click = card.clone();
-        click.connect_pressed(move |_, _, _, _| {
-            let Some(index) = cards_for_click
-                .borrow()
-                .iter()
-                .position(|candidate| candidate == &card_for_click)
-            else {
-                return;
-            };
-            selected_for_click.set(index);
-            for (card_index, candidate) in cards_for_click.borrow().iter().enumerate() {
-                if card_index == index {
-                    candidate.add_css_class("selected");
-                } else {
-                    candidate.remove_css_class("selected");
-                }
-            }
-            switch_workspace(index, &active_for_click, &dots_for_click);
-        });
+        let workspaces_for_click = workspaces.clone();
+        click.connect_pressed(move |_, _, _, _| workspaces_for_click.switch(index));
         card.add_controller(click);
 
         let drop = gtk::DropTarget::new(glib::Type::STRING, gdk::DragAction::COPY);
-        let active_for_drop = active.clone();
-        let dots_for_drop = dots.clone();
+        let workspaces_for_drop = workspaces.clone();
         let apps_for_drop = apps.clone();
         drop.connect_drop(move |_, value, _, _| {
             let Ok(name) = value.get::<String>() else {
                 return false;
             };
-            let Some(app) = apps_for_drop.iter().find(|app| app.name == name) else {
+            let exec = {
+                let apps = apps_for_drop.borrow();
+                apps.iter()
+                    .find(|app| app.name == name)
+                    .map(|app| app.exec.clone())
+            };
+            let Some(exec) = exec else {
                 return false;
             };
-            switch_workspace(index, &active_for_drop, &dots_for_drop);
-            launch_in_workspace(&app.exec, index);
+            workspaces_for_drop.switch(index);
+            launch_in_workspace(&exec, index);
             true
         });
         card.add_controller(drop);
 
         row.append(&card);
-        cards.borrow_mut().push(card.clone());
-        card
-    }
-
-    for index in 0..4 {
-        make_workspace(&row, &cards, &selected, &apps, active, dots, index);
+        workspaces.cards.borrow_mut().push(card);
     }
 
     let app_row = gtk::Box::new(gtk::Orientation::Horizontal, 8);
     app_row.add_css_class("pinned-row");
     app_row.set_halign(gtk::Align::Center);
-    for app in apps.iter().take(10) {
-        let button = gtk::Button::new();
-        button.add_css_class("dock-icon");
-        button.set_tooltip_text(Some(&format!("{} — drag to a workspace", app.name)));
-        button.set_child(Some(&app_icon(app, 24)));
-
-        let drag = gtk::DragSource::new();
-        drag.set_actions(gdk::DragAction::COPY);
-        let app_name = app.name.clone();
-        drag.connect_prepare(move |_, _, _| {
-            Some(gdk::ContentProvider::for_value(&app_name.to_value()))
-        });
-        button.add_controller(drag);
-
-        let selected = selected.clone();
-        let active = active.clone();
-        let dots = dots.clone();
-        let app_exec = app.exec.clone();
-        button.connect_clicked(move |_| {
-            let index = selected.get();
-            switch_workspace(index, &active, &dots);
-            launch_in_workspace(&app_exec, index);
-        });
-        app_row.append(&button);
-    }
+    fill_pinned_row(&app_row, &apps.borrow(), workspaces);
+    *pinned.borrow_mut() = Some(app_row.clone());
     panel.append(&app_row);
 
     let hint = gtk::Label::new(Some(
@@ -1138,6 +1361,35 @@ fn build_overview(
     hint.set_halign(gtk::Align::Center);
     panel.append(&hint);
     panel
+}
+
+fn fill_pinned_row(row: &gtk::Box, apps: &[AppEntry], workspaces: &WorkspaceUi) {
+    while let Some(child) = row.first_child() {
+        row.remove(&child);
+    }
+    for app in apps.iter().take(10) {
+        let button = gtk::Button::new();
+        button.add_css_class("dock-icon");
+        button.set_tooltip_text(Some(&format!("{} — drag to a workspace", app_tooltip(app))));
+        button.set_child(Some(&app_icon(app, 24)));
+
+        let drag = gtk::DragSource::new();
+        drag.set_actions(gdk::DragAction::COPY);
+        let app_name = app.name.clone();
+        drag.connect_prepare(move |_, _, _| {
+            Some(gdk::ContentProvider::for_value(&app_name.to_value()))
+        });
+        button.add_controller(drag);
+
+        let workspaces = workspaces.clone();
+        let app_exec = app.exec.clone();
+        button.connect_clicked(move |_| {
+            let index = workspaces.active();
+            workspaces.switch(index);
+            launch_in_workspace(&app_exec, index);
+        });
+        row.append(&button);
+    }
 }
 
 #[derive(Clone)]
@@ -1424,17 +1676,19 @@ fn run_shell() -> glib::ExitCode {
 
         let root = gtk::Overlay::new();
         root.add_css_class("root");
-        let apps = Rc::new(read_apps());
-        let active = Rc::new(Cell::new(0usize));
-        let dots = Rc::new(RefCell::new(Vec::new()));
+        // The app list is a shared model, not a startup snapshot: desktop
+        // entry changes re-read it and refresh the dock and pinned row.
+        let apps = Rc::new(RefCell::new(read_apps()));
+        let workspaces = WorkspaceUi::new();
+        let pinned: Rc<RefCell<Option<gtk::Box>>> = Rc::new(RefCell::new(None));
 
         let overview_lazy = Lazy::new(&root, {
             let apps = apps.clone();
-            let active = active.clone();
-            let dots = dots.clone();
-            move || build_overview(apps.clone(), &active, &dots)
+            let pinned = pinned.clone();
+            let workspaces = workspaces.clone();
+            move || build_overview(&apps, &pinned, &workspaces)
         });
-        let control = Lazy::new(&root, build_control_center);
+        let control = Lazy::new(&root, build_control_center).rebuild_on_show();
         let calendar = Lazy::new(&root, build_calendar);
 
         let dock_revealer = gtk::Revealer::new();
@@ -1444,8 +1698,27 @@ fn run_shell() -> glib::ExitCode {
         dock_revealer.set_reveal_child(*mode.borrow() == "always");
         let dock_for_visibility = dock_revealer.clone();
         let mode_for_visibility = mode.clone();
+        let workspaces_for_show = workspaces.clone();
+        let apps_for_show = apps.clone();
+        let pinned_for_show = pinned.clone();
         let overview = overview_lazy.on_show(move |open| {
             dock_for_visibility.set_reveal_child(open || *mode_for_visibility.borrow() == "always");
+            if open {
+                // Resync on open: workspace state and the app list may have
+                // changed while the overview was hidden.
+                workspaces_for_show.sync();
+                let fresh = read_apps();
+                let changed = *apps_for_show.borrow() != fresh;
+                if changed {
+                    *apps_for_show.borrow_mut() = fresh;
+                }
+                if changed {
+                    let apps = apps_for_show.borrow();
+                    if let Some(row) = pinned_for_show.borrow().as_ref() {
+                        fill_pinned_row(row, &apps, &workspaces_for_show);
+                    }
+                }
+            }
         });
         let panels = Panels {
             overview,
@@ -1457,33 +1730,79 @@ fn run_shell() -> glib::ExitCode {
         let topbar_revealer = gtk::Revealer::new();
         topbar_revealer.set_reveal_child(topbar_enabled());
         let clock = gtk::Label::new(Some("--:--"));
-        topbar_revealer.set_child(Some(&build_topbar(&clock, &panels, &active, &dots)));
+        topbar_revealer.set_child(Some(&build_topbar(&clock, &panels, &workspaces)));
         layout.append(&topbar_revealer);
         let spacer = gtk::Box::new(gtk::Orientation::Vertical, 0);
         spacer.set_vexpand(true);
         layout.append(&spacer);
-        dock_revealer.set_child(Some(&build_dock()));
+        let dock = Rc::new(build_dock(&apps.borrow()));
+        dock_revealer.set_child(Some(dock.as_ref()));
         layout.append(&dock_revealer);
         root.set_child(Some(&layout));
+
+        // Live app list: a directory monitor re-reads the desktop entries and
+        // refreshes both app surfaces; the dock exists even before the
+        // overview is ever opened.
+        let refresh_apps: Rc<dyn Fn()> = Rc::new({
+            let apps = apps.clone();
+            let dock = dock.clone();
+            let pinned = pinned.clone();
+            let workspaces = workspaces.clone();
+            move || {
+                let fresh = read_apps();
+                if *apps.borrow() == fresh {
+                    return;
+                }
+                fill_dock(&dock, &fresh);
+                if let Some(row) = pinned.borrow().as_ref() {
+                    fill_pinned_row(row, &fresh, &workspaces);
+                }
+                *apps.borrow_mut() = fresh;
+            }
+        });
+        let mut monitors: Vec<gtk::gio::FileMonitor> = Vec::new();
+        for directory in application_dirs() {
+            if !directory.is_dir() {
+                continue;
+            }
+            let Ok(monitor) = gtk::gio::File::for_path(&directory).monitor_directory(
+                gtk::gio::FileMonitorFlags::NONE,
+                None::<&gtk::gio::Cancellable>,
+            ) else {
+                continue;
+            };
+            monitor.set_rate_limit(200);
+            let refresh = refresh_apps.clone();
+            monitor.connect_changed(move |_, _, _, _| (refresh)());
+            monitors.push(monitor);
+        }
+        window.connect_destroy(move |_| {
+            for monitor in &monitors {
+                monitor.cancel();
+            }
+        });
 
         let dock_for_motion = dock_revealer.clone();
         let mode_for_motion = mode.clone();
         let panels_for_motion = panels.clone();
         let root_for_motion = root.clone();
+        let dock_widget_for_motion = dock.clone();
         let motion = gtk::EventControllerMotion::new();
         motion.connect_motion(move |_, _, y| {
             if *mode_for_motion.borrow() != "auto" {
                 return;
             }
-            let height = root_for_motion.height().max(1) as f64;
+            let dock_height = dock_widget_for_motion
+                .measure(gtk::Orientation::Vertical, -1)
+                .1;
+            let threshold = dock_hot_zone(root_for_motion.height(), dock_height, 12);
             dock_for_motion
-                .set_reveal_child(y > height - 90.0 || panels_for_motion.overview.is_visible());
+                .set_reveal_child(y > threshold || panels_for_motion.overview.is_visible());
         });
         root.add_controller(motion);
 
         let panels_for_key = panels.clone();
-        let active_for_key = active.clone();
-        let dots_for_key = dots.clone();
+        let workspaces_for_key = workspaces.clone();
         let key = gtk::EventControllerKey::new();
         key.set_propagation_phase(gtk::PropagationPhase::Capture);
         let window_for_key = window.clone();
@@ -1502,8 +1821,8 @@ fn run_shell() -> glib::ExitCode {
                 && modifiers.contains(gdk::ModifierType::SUPER_MASK)
             {
                 let offset = if keyval == gdk::Key::Right { 1 } else { 3 };
-                let index = (active_for_key.get() + offset) % 4;
-                switch_workspace(index, &active_for_key, &dots_for_key);
+                let index = (workspaces_for_key.active() + offset) % 4;
+                workspaces_for_key.switch(index);
                 panels_for_key.show(Panel::Overview);
                 return glib::Propagation::Stop;
             }
@@ -1520,14 +1839,13 @@ fn run_shell() -> glib::ExitCode {
         window.add_controller(key);
 
         let panels_for_swipe = panels.clone();
-        let active_for_swipe = active.clone();
-        let dots_for_swipe = dots.clone();
+        let workspaces_for_swipe = workspaces.clone();
         let gesture = gtk::GestureSwipe::new();
         gesture.connect_swipe(move |_, velocity_x, _| {
             if velocity_x.abs() > 150.0 {
                 let offset = if velocity_x > 0.0 { 3 } else { 1 };
-                let index = (active_for_swipe.get() + offset) % 4;
-                switch_workspace(index, &active_for_swipe, &dots_for_swipe);
+                let index = (workspaces_for_swipe.active() + offset) % 4;
+                workspaces_for_swipe.switch(index);
                 panels_for_swipe.show(Panel::Overview);
             }
         });
@@ -1547,18 +1865,9 @@ fn run_shell() -> glib::ExitCode {
             glib::ControlFlow::Continue
         });
 
-        let active_for_workspace_tick = active.clone();
-        let dots_for_workspace_tick = dots.clone();
+        let workspaces_for_tick = workspaces.clone();
         glib::timeout_add_seconds_local(1, move || {
-            if let Some(response) = comp_command("workspace") {
-                if let Some((index, _)) = parse_workspace_status(&response) {
-                    update_workspace_ui(
-                        &active_for_workspace_tick,
-                        &dots_for_workspace_tick,
-                        index,
-                    );
-                }
-            }
+            workspaces_for_tick.sync();
             glib::ControlFlow::Continue
         });
 
@@ -1730,5 +2039,137 @@ mod tests {
             icon_choice(None, Some("foot"), |_| false, |_| true),
             IconChoice::Themed("foot".into())
         );
+    }
+
+    #[test]
+    fn desktop_parser_reads_generic_name_and_keywords() {
+        let app = parse_app(
+            "[Desktop Entry]\nType=Application\nName=Files\nGenericName=File Manager\n\
+             Keywords=files;manager;\nExec=nautilus --new-window\nIcon=system-file-manager\n",
+        )
+        .unwrap();
+        assert_eq!(app.generic_name.as_deref(), Some("File Manager"));
+        assert_eq!(app.keywords, ["files", "manager"]);
+        assert_eq!(app_tooltip(&app), "Files (File Manager)");
+        let bare = parse_app("[Desktop Entry]\nName=Foot\nExec=foot\n").unwrap();
+        assert_eq!(app_tooltip(&bare), "Foot");
+    }
+
+    #[test]
+    fn app_list_reload_sees_new_and_masked_entries() {
+        let base = std::env::temp_dir().join(format!("bulba-shell-apps-{}", std::process::id()));
+        let (user, system) = (base.join("user"), base.join("system"));
+        let _ = fs::remove_dir_all(&base);
+        fs::create_dir_all(&user).unwrap();
+        fs::create_dir_all(&system).unwrap();
+        fs::write(
+            system.join("alpha.desktop"),
+            "[Desktop Entry]\nName=Alpha\nExec=alpha\nType=Application\n",
+        )
+        .unwrap();
+        let first = read_apps_from(&[user.clone(), system.clone()]);
+        assert_eq!(
+            first
+                .iter()
+                .map(|app| app.name.as_str())
+                .collect::<Vec<_>>(),
+            ["Alpha"]
+        );
+
+        fs::write(
+            user.join("alpha.desktop"),
+            "[Desktop Entry]\nName=Alpha User\nExec=alpha-user\nType=Application\n",
+        )
+        .unwrap();
+        fs::write(
+            system.join("beta.desktop"),
+            "[Desktop Entry]\nName=Beta\nExec=beta\nType=Application\n",
+        )
+        .unwrap();
+        let reloaded = read_apps_from(&[user, system]);
+        // The user copy masks the system one; the new file appears.
+        assert_eq!(
+            reloaded
+                .iter()
+                .map(|app| app.name.as_str())
+                .collect::<Vec<_>>(),
+            ["Alpha User", "Beta"]
+        );
+        let _ = fs::remove_dir_all(&base);
+    }
+
+    fn test_app(id: &str, name: &str, generic: &str, exec: &str, keywords: &[&str]) -> AppEntry {
+        AppEntry {
+            id: id.into(),
+            name: name.into(),
+            generic_name: (!generic.is_empty()).then(|| generic.into()),
+            keywords: keywords.iter().map(|keyword| keyword.to_string()).collect(),
+            exec: exec.into(),
+            icon: None,
+        }
+    }
+
+    #[test]
+    fn dock_roles_use_real_entries_and_skip_missing() {
+        let apps = vec![
+            test_app(
+                "org.gnome.Nautilus.desktop",
+                "Files",
+                "File Manager",
+                "nautilus",
+                &[],
+            ),
+            test_app("foot.desktop", "Foot", "Terminal", "foot", &["terminal"]),
+            test_app("org.bulbaos.Hello.desktop", "Hello", "", "bulba-hello", &[]),
+        ];
+        let dock = dock_apps(&apps);
+        assert_eq!(
+            dock.iter().map(|app| app.name.as_str()).collect::<Vec<_>>(),
+            ["Foot", "Files"]
+        );
+        // No settings entry: the slot is skipped, never faked.
+        assert!(dock.iter().all(|app| app.name != "Settings"));
+    }
+
+    #[test]
+    fn battery_parse_and_icon() {
+        assert_eq!(
+            battery_from(85, "Charging"),
+            Battery {
+                percent: 85,
+                state: BatteryState::Charging
+            }
+        );
+        assert_eq!(
+            battery_from(150, "Discharging"),
+            Battery {
+                percent: 100,
+                state: BatteryState::Discharging
+            }
+        );
+        assert_eq!(battery_from(100, "Full").state, BatteryState::PluggedIn);
+        assert_eq!(battery_percent(Some("nope"), None, None), None);
+        assert_eq!(
+            battery_icon(85, BatteryState::Charging),
+            "battery-level-80-charging-symbolic"
+        );
+        assert_eq!(
+            battery_icon(100, BatteryState::PluggedIn),
+            "battery-level-100-charged-symbolic"
+        );
+        assert_eq!(
+            battery_icon(42, BatteryState::Discharging),
+            "battery-level-40-symbolic"
+        );
+        assert_eq!(battery_percent(None, Some("50"), Some("100")), Some(50));
+        assert_eq!(battery_percent(None, Some("50"), Some("0")), None);
+        assert_eq!(battery_percent(Some("37"), None, None), Some(37));
+    }
+
+    #[test]
+    fn dock_hot_zone_follows_shell_height() {
+        assert_eq!(dock_hot_zone(720, 60, 12), 648.0);
+        // A dock taller than the shell never yields a negative zone.
+        assert_eq!(dock_hot_zone(200, 260, 12), 0.0);
     }
 }
