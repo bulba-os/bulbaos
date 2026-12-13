@@ -1,0 +1,13 @@
+[Unit]
+Description=BulbaOS A/B fallback (retire a failed slot B)
+Documentation=man:bulb(1)
+After=local-fs.target
+ConditionPathExists=/boot/efi/loader/entries
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/bulb os rollback --if-bad
+RemainAfterExit=yes
+
+[Install]
+WantedBy=multi-user.target

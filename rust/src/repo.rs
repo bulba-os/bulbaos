@@ -5,11 +5,12 @@ use anyhow::{Context, Result};
 use ed25519_dalek::{Signature, Signer, SigningKey, Verifier, VerifyingKey};
 use rand::rngs::OsRng;
 use serde::{Deserialize, Serialize};
-use std::collections::HashSet;
+use std::collections::{hash_map::Entry, HashMap, HashSet};
 use std::fs;
 use std::io::{Read, Write};
-use std::os::unix::fs::PermissionsExt;
+use std::os::unix::fs::{MetadataExt, PermissionsExt};
 use std::path::{Path, PathBuf};
+use std::sync::{Mutex, OnceLock};
 
 #[derive(Debug, Clone)]
 pub struct Repo {
@@ -361,6 +362,105 @@ pub fn load_recipe_catalog(repo: &Repo, insecure: bool) -> Result<RecipeCatalog>
     Ok(catalog)
 }
 
+/// Identity of a local index file: a changed index must not be served from
+/// the cache. Remote URLs cannot be checked without fetching them, so they
+/// are keyed by URL alone.
+/// ponytail: metadata fingerprint, upgrade to a content hash if a same-size
+/// rewrite within one timestamp tick ever matters.
+#[derive(Clone, Copy, PartialEq, Eq, Hash)]
+struct FileStamp {
+    ino: u64,
+    len: u64,
+    secs: u64,
+    nanos: u32,
+}
+
+fn file_stamp(path: &Path) -> Option<FileStamp> {
+    let meta = fs::metadata(path).ok()?;
+    let mtime = meta
+        .modified()
+        .ok()?
+        .duration_since(std::time::UNIX_EPOCH)
+        .ok()?;
+    Some(FileStamp {
+        ino: meta.ino(),
+        len: meta.len(),
+        secs: mtime.as_secs(),
+        nanos: mtime.subsec_nanos(),
+    })
+}
+
+fn local_index_stamps(repo: &Repo) -> Option<(Option<FileStamp>, Option<FileStamp>)> {
+    let base = if let Some(path) = repo.url.strip_prefix("file://") {
+        path
+    } else if repo.url.starts_with("http://") || repo.url.starts_with("https://") {
+        return None;
+    } else {
+        &repo.url
+    };
+    let base = base.trim_end_matches('/');
+    Some((
+        file_stamp(&Path::new(base).join("index.json")),
+        file_stamp(&Path::new(base).join("index.json.sig")),
+    ))
+}
+
+#[derive(Clone, PartialEq, Eq, Hash)]
+struct IndexKey {
+    root: PathBuf,
+    insecure: bool,
+    repo: String,
+    url: String,
+    arch: String,
+    key_fingerprint: Option<String>,
+    stamps: Option<(Option<FileStamp>, Option<FileStamp>)>,
+}
+
+impl IndexKey {
+    fn new(root: &Path, repo: &Repo, insecure: bool) -> Self {
+        Self {
+            root: root.to_path_buf(),
+            insecure,
+            repo: repo.name.clone(),
+            url: repo.url.clone(),
+            arch: repo.arch.clone(),
+            key_fingerprint: repo.key_fingerprint.clone(),
+            stamps: local_index_stamps(repo),
+        }
+    }
+}
+
+/// Parsed package indexes kept for the rest of the process: solver, search
+/// and list paths that call [`all`] again reuse one parse instead of
+/// fetching, deserializing and validating the index every time.
+#[derive(Default)]
+struct IndexCache {
+    entries: HashMap<IndexKey, RepoIndex>,
+    loads: usize,
+}
+
+impl IndexCache {
+    fn get(&mut self, root: &Path, repo: &Repo, insecure: bool) -> Result<&RepoIndex> {
+        match self.entries.entry(IndexKey::new(root, repo, insecure)) {
+            Entry::Occupied(slot) => Ok(slot.into_mut()),
+            Entry::Vacant(slot) => {
+                let index = load_index(repo, insecure)?;
+                self.loads += 1;
+                Ok(slot.insert(index))
+            }
+        }
+    }
+}
+
+fn cached_index(root: &Path, repo: &Repo, insecure: bool) -> Result<RepoIndex> {
+    static CACHE: OnceLock<Mutex<IndexCache>> = OnceLock::new();
+    let mut cache = CACHE
+        .get_or_init(|| Mutex::new(IndexCache::default()))
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
+    cache.get(root, repo, insecure).cloned()
+}
+
 pub fn all(root: &Path, insecure: bool) -> Result<(Vec<Repo>, Vec<RepoEntry>)> {
     let repos: Vec<Repo> = repos(root)?
         .into_iter()
@@ -369,12 +469,12 @@ pub fn all(root: &Path, insecure: bool) -> Result<(Vec<Repo>, Vec<RepoEntry>)> {
     target_arch(&repos)?;
     let mut entries = Vec::new();
     for r in &repos {
-        let mut idx = load_index(r, insecure)?;
-        for entry in &mut idx.packages {
+        let index = cached_index(root, r, insecure)?;
+        entries.extend(index.packages.into_iter().map(|mut entry| {
             entry.repo = r.name.clone();
             entry.trust = Some(r.trust);
-        }
-        entries.extend(idx.packages);
+            entry
+        }));
     }
     Ok((repos, entries))
 }
@@ -594,6 +694,66 @@ mod tests {
             key: None,
             key_fingerprint: None,
         }
+    }
+
+    #[test]
+    fn index_cache_parses_once_per_key_and_reloads_changed_index() {
+        let tmp = tempfile::tempdir().unwrap();
+        let dir = tmp.path().join("repo");
+        fs::create_dir_all(&dir).unwrap();
+        fs::write(dir.join("index.json"), b"{\"version\":2,\"packages\":[]}").unwrap();
+        let repo = file_repo(&dir);
+        let mut cache = IndexCache::default();
+
+        cache.get(tmp.path(), &repo, true).unwrap();
+        cache.get(tmp.path(), &repo, true).unwrap();
+        assert_eq!(cache.loads, 1, "unchanged index must be parsed once");
+
+        let other = tempfile::tempdir().unwrap();
+        cache.get(other.path(), &repo, true).unwrap();
+        assert_eq!(cache.loads, 2, "a different root is a different key");
+
+        fs::write(dir.join("index.json"), b"{\"version\":2,\"packages\":[]} ").unwrap();
+        cache.get(tmp.path(), &repo, true).unwrap();
+        assert_eq!(cache.loads, 3, "an edited index must be reparsed");
+    }
+
+    #[test]
+    fn cached_index_is_restamped_with_current_repository_trust() {
+        let tmp = tempfile::tempdir().unwrap();
+        let dir = tmp.path().join("repo");
+        fs::create_dir_all(&dir).unwrap();
+        let entry = RepoEntry {
+            meta: Meta {
+                name: "foo".into(),
+                version: "1.0".into(),
+                arch: "x86_64".into(),
+                ..Default::default()
+            },
+            file: "foo.bulb".into(),
+            size: 0,
+            blake3: "00".repeat(32),
+            repo: String::new(),
+            trust: None,
+        };
+        let bytes = serde_json::to_vec(&RepoIndex {
+            version: 2,
+            packages: vec![entry],
+        })
+        .unwrap();
+        fs::write(dir.join("index.json"), bytes).unwrap();
+        let repo_config = |trust| RepoConfig {
+            url: format!("file://{}", dir.display()),
+            ..config("core", trust)
+        };
+        save_configs(tmp.path(), &[repo_config(RepoTrust::Official)]).unwrap();
+        let (_, first) = all(tmp.path(), true).unwrap();
+        assert_eq!(first[0].trust, Some(RepoTrust::Official));
+
+        save_configs(tmp.path(), &[repo_config(RepoTrust::Community)]).unwrap();
+        let (_, second) = all(tmp.path(), true).unwrap();
+        assert_eq!(second[0].trust, Some(RepoTrust::Community));
+        assert_eq!(second[0].repo, "core");
     }
 
     #[test]

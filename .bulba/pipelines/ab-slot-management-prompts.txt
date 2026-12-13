@@ -1,22 +1,78 @@
-===== stage 0 'implement' - agent i1 (1 of 1) =====
-Dispatch as: bulba-implementer (fresh context)
-Task ab-slot-management - stage 0 'implement' (serial) - agent i1 (1 of 1)
+===== stage 1 'verify' - agent v1 (1 of 2) =====
+Dispatch as: bulba-reviewer (fresh context, read-only)
+Task ab-slot-management - stage 1 'verify' (parallel) - agent v1 (1 of 2)
 
-ANGLE: create next slot subvol boot entry swap rollback bulb os command
+ANGLE: claims against code tests tampering
 You own only this angle. Other agents cover different angles; do not duplicate them.
 
 RULES
-- Exactly one task, smallest diff. No git commit, push, reset, or checkout.
-- Test-first where practical; run the task's tests and read the real output.
-- Do not tick the plan. Report files, commands, counts, risks.
-- If blocked, stop and name the missing fact.
+- Read-only: never edit, fix, or commit.
+- Run every command yourself. No claim counts without fresh output in your reply.
+- Do not weaken, skip, delete, or xfail a test or fixture.
+- A missing acceptance check is ISSUES. If evidence is unavailable, return incomplete.
+- incomplete does not count as a pass; the stage stays open.
 
-PREVIOUS STAGE REPORTS (inputs; do not re-derive them)
-none (first stage)
+PREVIOUS STAGE REPORTS (claims to verify, not truth)
+### i1 - create next slot subvol boot entry swap rollback bulb os command
+# ab-slot-management i1 (general) — implementer report
 
-Reply: report first (facts, commands, counts), then exactly:
+Facts implemented allowed files plus one overlay unit:
+- rust/src/os.rs Slot/entry model stable IDs bulba (A) bulba-b (B) counter parse/render (+3 +2-1 plain good bad detection) entry text loader.conf writer/remover Rotation journal btrfs top level (.bulb-ab-state idle pending rotating confirmed restoring) pure crash-recovery function root/next/prev existence finishes interrupted confirm/rollback or reports broken state not guess bulb os update existing plan-update verification first (signature BLAKE3 size inactive slot free space min version) refuses unless target B current A creates @root-next unpacks image (zstd-wrapped squashfs unsquashfs or tar crate) requires etc/os-release usr/lib/modules keeps /etc/machine-id strips subvol= / fstab line syncs writes counted B entry default @root @home @var untouched bulb os confirm from B journals rotation snapshots @root @snapshots/prev-<ts> promotes @root-next @root removes B entries restores A good/default from A only marks A good refuses while B entry pending bulb os rollback [--if-bad] pending update parked confirmed restored journaled snapshot stale entries cleaned --if-bad nothing unless B entry ran out tries --plan global --dry-run honored update dry run unit-tested writes nothing.
+- rust/src/bin/bulb.rs os dispatch passes dry_run one help line.
+- installer/bulba-install.sh creates @root-next mounts @snapshots adds fstab line verifies/installs signed slot B UKI systemd-boot enables fallback unit.
+- scripts/build-uki.sh+scripts/boot-cmdline.sh slot B UKI bulbaos-installed-b.efi rootflags=subvol=@root-next Note concurrent pipeline committed5028aa6 during task build-uki.sh no uncommitted diff token scripts/boot-cmdline.sh:33.
+- overlay/usr/lib/systemd/system/bulba-ab-fallback.service (new) runs bulb os rollback --if-bad boot.
+Label deviation one btrfs filesystem one label BULBAOS-A stays filesystem label slot B selected rootflags=subvol=@root-next (B UKI root=LABEL=BULBAOS-A) BULBAOS-B remains status hint only follows design doc single-partition layout.
+Commands counts cd rust cargo test --all-targets124 passed0 failed0 ignored (115 lib6 bulb3 bulb-dev) baseline112 (103 lib6 3) os.rs34 tests +10 (entry naming entry/loader text ESP writer fixture rotation plans journal recovery mount/ESP parsing image sniff tar/zstd unpack fstab strip update dry-run zero-write update direction guard) cargo fmt --check os.rs clean only pre-existing recipe.rs diffs cargo clippy --all-targets no new warnings remaining pre-existing pkg.rs:252 recipe.rs:556 os.rs:38-40 os.rs:805 bulb.rs:342-345 bash -n installer/bulba-install.sh sh -n scripts/build-uki.sh scripts/boot-cmdline.sh exit0 CLI smoke os confirm --plan exits1 (refused unknown slot host) os update --bogus exits2 missing bundle exits2 os rollback --plan exits2 without ESP.
+Deferred not faked No update-bundle producer exists no ISO rebuilt QEMU install+boot+update cycle not run exact next make iso then python3 test/uefi-install.py --bootloader systemd-boot then new test/os-update.sh runs bulb os update --bundle-dir <b> --key <k> reboots bulb os confirm repeats kill -9 each rename Power cut between two confirm renames (or restore renames) journaled recovered next bulb os run but no early-boot recovery unit yet next boot-time bulb os recover or renameat2(RENAME_EXCHANGE) scripts/mkiso.sh does not stage bulbaos-installed-b.efi ISO ESP installer squashfs fallback next add mkiso outside partition /etc wholesale bundle except machine-id user config SSH keys repos.conf not preserved next preserve list or /etc @var Image formats zstd-wrapped squashfs or tar only raw images btrfs send streams refused next btrfs receive path (E16) Free-space check compressed image size unpacked size not measured --if-bad only slot A B boot basic.target blessed good even session broken.
+
 Agent: i1
-Status: PASS | incomplete
-Evidence: <commands and pass/fail/skip counts, or sources>
-Report: <findings, files, risks>
+Status: PASS
+Evidence: cargo test --all-targets rust/124 passed/0 failed/0 ignored (115 lib+6+3) baseline112 os.rs+10 tests Shell syntax checks exit0 No QEMU run no update bundle exists ISO not rebuilt.
+Report Files rust/src/os.rs rust/src/bin/bulb.rs installer/bulba-install.sh scripts/build-uki.sh (now HEAD5028aa6) overlay/usr/lib/systemd/system/bulba-ab-fallback.service Real slot model journaled rotation/recovery update/confirm/rollback dry runs installer slots snapshots mount Risks no end-to-end boot proof yet no early-boot recovery /etc preservation B UKI staging gap mkiso → verifiers judge.
+
+Reply: findings first (path:line, what breaks, why), then exactly:
+Agent: v1
+Status: PASS | ISSUES | incomplete
+Evidence: <commands and pass/fail/skip counts>
+Issues: <numbered list, or none>
+
+===== stage 1 'verify' - agent v2 (2 of 2) =====
+Dispatch as: bulba-verifier (fresh context, read-only)
+Task ab-slot-management - stage 1 'verify' (parallel) - agent v2 (2 of 2)
+
+ANGLE: behaviour under failed update rollback powercut partial slot
+You own only this angle. Other agents cover different angles; do not duplicate them.
+
+RULES
+- Read-only: never edit, fix, or commit.
+- Run every command yourself. No claim counts without fresh output in your reply.
+- Do not weaken, skip, delete, or xfail a test or fixture.
+- A missing acceptance check is ISSUES. If evidence is unavailable, return incomplete.
+- incomplete does not count as a pass; the stage stays open.
+
+PREVIOUS STAGE REPORTS (claims to verify, not truth)
+### i1 - create next slot subvol boot entry swap rollback bulb os command
+# ab-slot-management i1 (general) — implementer report
+
+Facts implemented allowed files plus one overlay unit:
+- rust/src/os.rs Slot/entry model stable IDs bulba (A) bulba-b (B) counter parse/render (+3 +2-1 plain good bad detection) entry text loader.conf writer/remover Rotation journal btrfs top level (.bulb-ab-state idle pending rotating confirmed restoring) pure crash-recovery function root/next/prev existence finishes interrupted confirm/rollback or reports broken state not guess bulb os update existing plan-update verification first (signature BLAKE3 size inactive slot free space min version) refuses unless target B current A creates @root-next unpacks image (zstd-wrapped squashfs unsquashfs or tar crate) requires etc/os-release usr/lib/modules keeps /etc/machine-id strips subvol= / fstab line syncs writes counted B entry default @root @home @var untouched bulb os confirm from B journals rotation snapshots @root @snapshots/prev-<ts> promotes @root-next @root removes B entries restores A good/default from A only marks A good refuses while B entry pending bulb os rollback [--if-bad] pending update parked confirmed restored journaled snapshot stale entries cleaned --if-bad nothing unless B entry ran out tries --plan global --dry-run honored update dry run unit-tested writes nothing.
+- rust/src/bin/bulb.rs os dispatch passes dry_run one help line.
+- installer/bulba-install.sh creates @root-next mounts @snapshots adds fstab line verifies/installs signed slot B UKI systemd-boot enables fallback unit.
+- scripts/build-uki.sh+scripts/boot-cmdline.sh slot B UKI bulbaos-installed-b.efi rootflags=subvol=@root-next Note concurrent pipeline committed5028aa6 during task build-uki.sh no uncommitted diff token scripts/boot-cmdline.sh:33.
+- overlay/usr/lib/systemd/system/bulba-ab-fallback.service (new) runs bulb os rollback --if-bad boot.
+Label deviation one btrfs filesystem one label BULBAOS-A stays filesystem label slot B selected rootflags=subvol=@root-next (B UKI root=LABEL=BULBAOS-A) BULBAOS-B remains status hint only follows design doc single-partition layout.
+Commands counts cd rust cargo test --all-targets124 passed0 failed0 ignored (115 lib6 bulb3 bulb-dev) baseline112 (103 lib6 3) os.rs34 tests +10 (entry naming entry/loader text ESP writer fixture rotation plans journal recovery mount/ESP parsing image sniff tar/zstd unpack fstab strip update dry-run zero-write update direction guard) cargo fmt --check os.rs clean only pre-existing recipe.rs diffs cargo clippy --all-targets no new warnings remaining pre-existing pkg.rs:252 recipe.rs:556 os.rs:38-40 os.rs:805 bulb.rs:342-345 bash -n installer/bulba-install.sh sh -n scripts/build-uki.sh scripts/boot-cmdline.sh exit0 CLI smoke os confirm --plan exits1 (refused unknown slot host) os update --bogus exits2 missing bundle exits2 os rollback --plan exits2 without ESP.
+Deferred not faked No update-bundle producer exists no ISO rebuilt QEMU install+boot+update cycle not run exact next make iso then python3 test/uefi-install.py --bootloader systemd-boot then new test/os-update.sh runs bulb os update --bundle-dir <b> --key <k> reboots bulb os confirm repeats kill -9 each rename Power cut between two confirm renames (or restore renames) journaled recovered next bulb os run but no early-boot recovery unit yet next boot-time bulb os recover or renameat2(RENAME_EXCHANGE) scripts/mkiso.sh does not stage bulbaos-installed-b.efi ISO ESP installer squashfs fallback next add mkiso outside partition /etc wholesale bundle except machine-id user config SSH keys repos.conf not preserved next preserve list or /etc @var Image formats zstd-wrapped squashfs or tar only raw images btrfs send streams refused next btrfs receive path (E16) Free-space check compressed image size unpacked size not measured --if-bad only slot A B boot basic.target blessed good even session broken.
+
+Agent: i1
+Status: PASS
+Evidence: cargo test --all-targets rust/124 passed/0 failed/0 ignored (115 lib+6+3) baseline112 os.rs+10 tests Shell syntax checks exit0 No QEMU run no update bundle exists ISO not rebuilt.
+Report Files rust/src/os.rs rust/src/bin/bulb.rs installer/bulba-install.sh scripts/build-uki.sh (now HEAD5028aa6) overlay/usr/lib/systemd/system/bulba-ab-fallback.service Real slot model journaled rotation/recovery update/confirm/rollback dry runs installer slots snapshots mount Risks no end-to-end boot proof yet no early-boot recovery /etc preservation B UKI staging gap mkiso → verifiers judge.
+
+Reply: findings first (path:line, what breaks, why), then exactly:
+Agent: v2
+Status: PASS | ISSUES | incomplete
+Evidence: <commands and pass/fail/skip counts>
+Issues: <numbered list, or none>
 

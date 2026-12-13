@@ -1,6 +1,6 @@
 {
   "task": "settings-sound",
-  "stage": 2,
+  "stage": 1,
   "agents": {
     "i1": {
       "status": "done",
@@ -13,6 +13,11 @@
       "report": ""
     },
     "v2": {
+      "status": "pending",
+      "verdict": "",
+      "report": ""
+    },
+    "f1": {
       "status": "pending",
       "verdict": "",
       "report": ""

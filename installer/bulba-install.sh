@@ -202,6 +202,20 @@ uki_signed "$RECOVERY_UKI" || fail "recovery UKI is unsigned: $RECOVERY_UKI; ref
 if command -v sbverify >/dev/null 2>&1 && [ -s /bulba/rootfs/usr/share/bulba/secureboot/db.crt ]; then
 	sbverify --cert /bulba/rootfs/usr/share/bulba/secureboot/db.crt "$RECOVERY_UKI" >/dev/null 2>&1 || fail "recovery UKI signature verification failed: $RECOVERY_UKI"
 fi
+# Slot B UKI (A/B updates, docs/AB-UPDATES.md): same kernel/initramfs but
+# rootflags=subvol=@root-next, so the candidate slot boots without rebuilding
+# or signing a UKI on the target. Only systemd-boot uses it (bulb os update
+# writes the counted B entry); other loaders would just show a dead entry, so
+# it is required and installed only in the systemd-boot branch.
+INSTALLED_UKI_B=/bulba/bootmnt/EFI/Linux/bulbaos-installed-b.efi
+[ -s "$INSTALLED_UKI_B" ] || INSTALLED_UKI_B=/bulba/rootfs/usr/share/bulba/bulbaos-installed-b.efi
+if [ "$BOOTLOADER" = systemd-boot ]; then
+	[ -s "$INSTALLED_UKI_B" ] || fail "signed slot B UKI is missing on the live medium (expected /bulba/bootmnt/EFI/Linux/bulbaos-installed-b.efi or /bulba/rootfs/usr/share/bulba/bulbaos-installed-b.efi); refusing to partition $DISK"
+	uki_signed "$INSTALLED_UKI_B" || fail "slot B UKI is unsigned: $INSTALLED_UKI_B; refusing to partition $DISK"
+	if command -v sbverify >/dev/null 2>&1 && [ -s /bulba/rootfs/usr/share/bulba/secureboot/db.crt ]; then
+		sbverify --cert /bulba/rootfs/usr/share/bulba/secureboot/db.crt "$INSTALLED_UKI_B" >/dev/null 2>&1 || fail "slot B UKI signature verification failed: $INSTALLED_UKI_B"
+	fi
+fi
 # Same fail-closed prereq for the recovery password gate payload
 # (overlay/etc/bulba/recovery/, shipped in the live rootfs): without
 # it the recovery entry would boot to rescue.target whose sulogin
@@ -270,10 +284,10 @@ mkswap -L BULBAOS-SWAP "$P2" >/dev/null
 # scripts/build-uki.sh); fstab uses PARTUUID, so nothing else keys on it.
 mkfs.btrfs -f -L BULBAOS-A "$P3" >/dev/null
 
-log "creating btrfs subvolumes (@root, @home, @var, @snapshots)"
+log "creating btrfs subvolumes (@root, @root-next, @home, @var, @snapshots)"
 mkdir -p "$TARGET"
 mount "$P3" "$TARGET"
-btrfs subvolume create "$TARGET/@root" "$TARGET/@home" "$TARGET/@var" "$TARGET/@snapshots" >/dev/null
+btrfs subvolume create "$TARGET/@root" "$TARGET/@root-next" "$TARGET/@home" "$TARGET/@var" "$TARGET/@snapshots" >/dev/null
 umount "$TARGET"
 BTRFS_OPTS="noatime,compress=zstd:15,ssd,discard=async,space_cache=v2,commit=120"
 mount -o "subvol=@root,$BTRFS_OPTS" "$P3" "$TARGET"
@@ -281,6 +295,7 @@ MOUNTED_ROOT=1
 mkdir -p "$TARGET/home" "$TARGET/var" "$TARGET/.snapshots"
 mount -o "subvol=@home,$BTRFS_OPTS" "$P3" "$TARGET/home"
 mount -o "subvol=@var,$BTRFS_OPTS" "$P3" "$TARGET/var"
+mount -o "subvol=@snapshots,$BTRFS_OPTS" "$P3" "$TARGET/.snapshots"
 
 log "extracting BulbaOS to $TARGET"
 if ! { command -v unsquashfs >/dev/null 2>&1 && [ -f /bulba/bootmnt/bulba/rootfs.squashfs ] && unsquashfs -f -d "$TARGET" -p "$(nproc)" /bulba/bootmnt/bulba/rootfs.squashfs >/dev/null; }; then
@@ -299,9 +314,14 @@ ZONEINFO=$(readlink -f "$TARGET/usr/share/zoneinfo/$SYS_TZ")
 [[ "$ZONEINFO" == "$ZONEINFO_ROOT/"* && -f "$ZONEINFO" ]] || fail "unknown timezone: $SYS_TZ"
 cat > "$TARGET/etc/fstab" <<EOF
 # BulbaOS
+# / keeps subvol=@root here (slot A). 'bulb os update' strips that option
+# from @root-next/etc/fstab before the candidate boots, so slot B mounts the
+# subvolume its rootflags names instead of being pulled back to @root on the
+# systemd remount. /home, /var and /.snapshots are shared by both slots.
 PARTUUID=$ROOT_UUID / btrfs rw,subvol=@root,$BTRFS_OPTS 0 0
 PARTUUID=$ROOT_UUID /home btrfs rw,subvol=@home,$BTRFS_OPTS 0 0
 PARTUUID=$ROOT_UUID /var btrfs rw,subvol=@var,$BTRFS_OPTS 0 0
+PARTUUID=$ROOT_UUID /.snapshots btrfs rw,subvol=@snapshots,$BTRFS_OPTS 0 0
 PARTUUID=$ESP_UUID /boot/efi vfat umask=0077 0 2
 PARTUUID=$SWAP_UUID none swap sw 0 0
 EOF
@@ -371,6 +391,9 @@ systemd-boot)
 	[ -f "$SB" ] || fail "systemd-boot binary not found in the live image"
 	install -Dm644 "$SB" "$BOOT/EFI/systemd/systemd-bootx64.efi"
 	install -Dm644 "$SB" "$BOOT/EFI/BOOT/BOOTX64.EFI"
+	# Slot B candidate UKI; its counted entry is written by 'bulb os update'
+	# only when an update is actually staged, so no dead entry exists here.
+	install -Dm644 "$INSTALLED_UKI_B" "$BOOT/EFI/Linux/bulbaos-b.efi"
 	# Boot counting (B12), systemd-boot 258 semantics (in-tree
 	# man/systemd-boot.xml "Automatic Boot Assessment" + src/boot/boot.c):
 	# a name `+<tries-left>[-<tries-done>]` before .conf is counted, the
@@ -523,7 +546,7 @@ if [ -f /etc/sudoers ] && ! grep -q '@includedir /etc/sudoers.d' /etc/sudoers; t
 fi
 rm -f /etc/machine-id /var/lib/dbus/machine-id
 systemd-machine-id-setup
-systemctl enable NetworkManager systemd-resolved bulba-session.service >/dev/null 2>&1 || true
+systemctl enable NetworkManager systemd-resolved bulba-session.service bulba-ab-fallback.service >/dev/null 2>&1 || true
 systemctl set-default graphical.target >/dev/null 2>&1 || true
 EOS
 chmod 755 "$TARGET/tmp/bulba-setup.sh"
