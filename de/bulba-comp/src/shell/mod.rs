@@ -16,6 +16,7 @@ use smithay::{
     output::Output,
     reexports::{
         calloop::Interest,
+        wayland_protocols::xdg::shell::server::xdg_toplevel,
         wayland_server::{
             Client, Resource,
             protocol::{wl_buffer::WlBuffer, wl_output, wl_surface::WlSurface},
@@ -380,16 +381,67 @@ fn ensure_initial_configure(
     };
 }
 
+/// Cascade step between windows placed on the same output.
+const CASCADE_STEP: i32 = 32;
+/// Cascade slots before wrapping back to the centred origin.
+const CASCADE_LEN: usize = 8;
+/// Free margin on the sides and the bottom of an output.
+const PLACEMENT_MARGIN: i32 = 16;
+/// Top margin: the shell bar height is not known here, so keep a safe strip.
+const PLACEMENT_TOP_MARGIN: i32 = 48;
+
+/// Deterministic cascade placement: the first window is centred on the
+/// output, every following one is offset by [`CASCADE_STEP`] and the
+/// sequence wraps after [`CASCADE_LEN`]. The result is clamped so the
+/// window stays on the output and below the top bar.
+pub(crate) fn place_window(
+    output_size: Size<i32, Logical>,
+    window_size: Size<i32, Logical>,
+    index: usize,
+) -> Point<i32, Logical> {
+    let step = (index % CASCADE_LEN) as i32 * CASCADE_STEP;
+    let x = (output_size.w - window_size.w) / 2 + step;
+    let y = (output_size.h - window_size.h) / 2 + step;
+    Point::from((
+        clamp_axis(x, window_size.w, output_size.w, PLACEMENT_MARGIN),
+        clamp_axis(y, window_size.h, output_size.h, PLACEMENT_TOP_MARGIN),
+    ))
+}
+
+fn clamp_axis(value: i32, window: i32, output: i32, start_margin: i32) -> i32 {
+    // Keep the window on the output; a window bigger than the output is pinned.
+    let end = output - window;
+    if end <= 0 {
+        return 0;
+    }
+    let lo = start_margin.min(end);
+    let hi = (end - PLACEMENT_MARGIN).max(lo);
+    value.clamp(lo, hi)
+}
+
+fn is_maximized_or_fullscreen(window: &WindowElement) -> bool {
+    #[allow(irrefutable_let_patterns)]
+    if let Some(toplevel) = window.0.toplevel() {
+        return toplevel.with_pending_state(|state| {
+            state.states.contains(xdg_toplevel::State::Maximized)
+                || state.states.contains(xdg_toplevel::State::Fullscreen)
+        });
+    }
+    #[cfg(feature = "xwayland")]
+    if let Some(x11) = window.0.x11_surface() {
+        return x11.is_maximized() || x11.is_fullscreen();
+    }
+    false
+}
+
 pub(crate) fn place_new_window(
     space: &mut Space<WindowElement>,
     pointer_location: Point<f64, Logical>,
     window: &WindowElement,
     activate: bool,
 ) {
-    // place the window at a random location on same output as pointer
-    // or if there is not output in a [0;800]x[0;800] square
-    use rand::distributions::{Distribution, Uniform};
-
+    // place the window on the same output as the pointer,
+    // or on the first output, or in a [0;800]x[0;800] square
     let output = space
         .output_under(pointer_location)
         .next()
@@ -412,15 +464,35 @@ pub(crate) fn place_new_window(
         });
     }
 
-    let max_x = output_geometry.loc.x + (((output_geometry.size.w as f32) / 3.0) * 2.0) as i32;
-    let max_y = output_geometry.loc.y + (((output_geometry.size.h as f32) / 3.0) * 2.0) as i32;
-    let x_range = Uniform::new(output_geometry.loc.x, max_x);
-    let y_range = Uniform::new(output_geometry.loc.y, max_y);
-    let mut rng = rand::thread_rng();
-    let x = x_range.sample(&mut rng);
-    let y = y_range.sample(&mut rng);
+    // OOBE mode: the sole window is centred on the wallpaper, not
+    // cascaded like a desktop window.
+    if crate::splash::oobe_mode_active() {
+        let size = window.geometry().size;
+        let x = output_geometry.loc.x + ((output_geometry.size.w - size.w) / 2).max(0);
+        let y = output_geometry.loc.y + ((output_geometry.size.h - size.h) / 2).max(0);
+        space.map_element(window.clone(), (x, y), activate);
+        return;
+    }
 
-    space.map_element(window.clone(), (x, y), activate);
+    // Maximized/fullscreen windows are positioned by their request handlers;
+    // map them at the output origin and leave the cascade alone.
+    if is_maximized_or_fullscreen(window) {
+        space.map_element(window.clone(), output_geometry.loc, activate);
+        return;
+    }
+
+    // Cascade per output: count the windows already placed there.
+    let index = space
+        .elements()
+        .filter(|element| {
+            !is_maximized_or_fullscreen(element)
+                && space
+                    .element_location(element)
+                    .is_some_and(|location| output_geometry.contains(location))
+        })
+        .count();
+    let position = place_window(output_geometry.size, window.geometry().size, index);
+    space.map_element(window.clone(), output_geometry.loc + position, activate);
 }
 
 pub fn fixup_positions(space: &mut Space<WindowElement>, pointer_location: Point<f64, Logical>) {
@@ -460,5 +532,64 @@ pub fn fixup_positions(space: &mut Space<WindowElement>, pointer_location: Point
     }
     for window in orphaned_windows.into_iter() {
         place_new_window(space, pointer_location, &window, false);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn size(w: i32, h: i32) -> Size<i32, Logical> {
+        Size::from((w, h))
+    }
+
+    fn point(x: i32, y: i32) -> Point<i32, Logical> {
+        Point::from((x, y))
+    }
+
+    #[test]
+    fn place_window_cascades_from_the_centre_and_wraps() {
+        let output = size(1920, 1080);
+        let window = size(800, 600);
+        // first window: centred
+        assert_eq!(place_window(output, window, 0), point(560, 240));
+        // following windows: 32 px cascade step
+        assert_eq!(place_window(output, window, 1), point(592, 272));
+        assert_eq!(place_window(output, window, 2), point(624, 304));
+        // wrap after CASCADE_LEN slots back to the origin
+        assert_eq!(place_window(output, window, CASCADE_LEN), point(560, 240));
+        assert_eq!(
+            place_window(output, window, CASCADE_LEN + 1),
+            point(592, 272)
+        );
+    }
+
+    #[test]
+    fn place_window_clamps_on_a_small_output() {
+        // The window fits, the margins do not: clamped to the output edges,
+        // still below the top bar.
+        assert_eq!(
+            place_window(size(400, 260), size(380, 200), 0),
+            point(16, 48)
+        );
+    }
+
+    #[test]
+    fn place_window_bigger_than_output_is_pinned_to_zero() {
+        assert_eq!(place_window(size(300, 200), size(400, 300), 0), point(0, 0));
+        assert_eq!(place_window(size(300, 200), size(400, 300), 3), point(0, 0));
+    }
+
+    #[test]
+    fn place_window_is_independent_per_output() {
+        // Same window and index, each output centres on its own size.
+        assert_eq!(
+            place_window(size(1920, 1080), size(400, 300), 1),
+            point(792, 422)
+        );
+        assert_eq!(
+            place_window(size(1280, 720), size(400, 300), 1),
+            point(472, 242)
+        );
     }
 }

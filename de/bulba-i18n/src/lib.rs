@@ -14,7 +14,7 @@
 //! writers/readers to this crate is a later task, not done here.
 
 use std::collections::{BTreeMap, BTreeSet};
-use std::fmt::Display;
+use std::fmt::{self, Display};
 use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
@@ -70,6 +70,27 @@ pub fn language_of(locale: &str) -> String {
             (!l.is_empty()).then_some(l)
         })
         .unwrap_or_default()
+}
+
+/// Language subtags normally written right-to-left.
+const RTL_LANGUAGES: [&str; 14] = [
+    "ar", "ckb", "dv", "fa", "he", "iw", "khw", "ks", "ps", "sd", "syr", "ug", "ur", "yi",
+];
+
+/// Script subtags written right-to-left, in normalized Titlecase form.
+const RTL_SCRIPTS: [&str; 6] = ["Adlm", "Arab", "Hebr", "Nkoo", "Syrc", "Thaa"];
+
+/// Whether `locale` is normally written right-to-left: by language subtag
+/// (ar, he, fa, ur, ...) or by an explicit script subtag (`az-Arab`).
+/// Region subtags do not matter (`ar-EG` is RTL). Unparseable and
+/// `C`/`POSIX` locales are not RTL.
+pub fn is_rtl(locale: &str) -> bool {
+    let Some(normalized) = normalize_locale(locale) else {
+        return false;
+    };
+    let mut parts = normalized.split('-');
+    let language = parts.next().unwrap_or_default();
+    RTL_LANGUAGES.contains(&language) || parts.any(|part| RTL_SCRIPTS.contains(&part))
 }
 
 /// Fallback chain for a locale: progressively shorter forms, then `en`,
@@ -172,73 +193,211 @@ pub fn persist_to(path: &Path, lang: &str) -> io::Result<()> {
     }
 }
 
-/// CLDR plural category for integer `n` in `locale`, one of
-/// `zero`/`one`/`two`/`few`/`many`/`other`. Exact rules for the shipped
-/// sets (en/de: one/other; ru/uk: one/few/many; ar: all six; ja/ko/zh/th/
-/// id/vi: other-only); pl/cs/sk/hr/sl use the one/few/many integer
-/// approximation grouped in r13. Default: one/other.
-pub fn plural_category(locale: &str, n: u64) -> &'static str {
-    match language_of(locale).as_str() {
-        "ar" => match n {
-            0 => "zero",
-            1 => "one",
-            2 => "two",
-            _ => {
-                let r = n % 100;
-                if (3..=10).contains(&r) {
-                    "few"
-                } else if (11..=99).contains(&r) {
+/// CLDR cardinal plural rule family. Integer operands only: `n` is a
+/// `u64`, so categories that CLDR reserves for fractions (`many` in
+/// cs/sk, `other` in ru/uk/hr/pl) are unreachable here.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum PluralRule {
+    /// Every count is `other` (tr, ja, ko, zh, id, vi, th).
+    OtherOnly,
+    /// `one` for 1 (en, de, nl, sv, hu, el, da, fi, nb).
+    OneOther,
+    /// `one` for 0 and 1 (hi, fa: CLDR `i = 0 or n = 1`).
+    OneZeroOther,
+    /// `one` for 1 (and 0 when `zero_is_one`: fr, pt), `many` for exact
+    /// millions (fr, es, it, pt).
+    MillionMany { zero_is_one: bool },
+    /// East Slavic: `one` for 1/21/31..., `few` for 2-4/22-24..., else
+    /// `many` (ru, uk, hr).
+    EastSlavic,
+    /// Polish: `one` only for 1, `few` for 2-4/22-24..., else `many`.
+    Polish,
+    /// Czech/Slovak: `one` for 1, `few` for 2-4, else `other`.
+    CzechSlovak,
+    /// Romanian: `one` for 1, `few` for 0 and 1-19 modulo 100, else `other`.
+    Romanian,
+    /// Hebrew: `one` 1, `two` 2, `many` nonzero multiples of 10, else `other`.
+    Hebrew,
+    /// Slovenian: `one`/`two`/`few` on 1/2/3-4 modulo 100, else `other`.
+    Slovenian,
+    /// Arabic: all six categories.
+    Arabic,
+}
+
+impl PluralRule {
+    fn category(self, n: u64) -> &'static str {
+        match self {
+            PluralRule::OtherOnly => "other",
+            PluralRule::OneOther => {
+                if n == 1 {
+                    "one"
+                } else {
+                    "other"
+                }
+            }
+            PluralRule::OneZeroOther => {
+                if n <= 1 {
+                    "one"
+                } else {
+                    "other"
+                }
+            }
+            PluralRule::MillionMany { zero_is_one } => {
+                if n == 1 || (zero_is_one && n == 0) {
+                    "one"
+                } else if n != 0 && n.is_multiple_of(1_000_000) {
                     "many"
                 } else {
                     "other"
                 }
             }
-        },
-        "ru" | "uk" => {
-            let mod10 = n % 10;
-            let mod100 = n % 100;
-            if mod10 == 1 && mod100 != 11 {
-                "one"
-            } else if (2..=4).contains(&mod10) && !(12..=14).contains(&mod100) {
-                "few"
-            } else if mod10 == 0 || (5..=9).contains(&mod10) || (11..=14).contains(&mod100) {
-                "many"
-            } else {
-                "other"
+            PluralRule::EastSlavic => {
+                let (mod10, mod100) = (n % 10, n % 100);
+                if mod10 == 1 && mod100 != 11 {
+                    "one"
+                } else if (2..=4).contains(&mod10) && !(12..=14).contains(&mod100) {
+                    "few"
+                } else {
+                    "many"
+                }
             }
-        }
-        "pl" | "cs" | "sk" | "hr" | "sl" => {
-            let mod10 = n % 10;
-            let mod100 = n % 100;
-            if n == 1 {
-                "one"
-            } else if (2..=4).contains(&mod10) && !(12..=14).contains(&mod100) {
-                "few"
-            } else {
-                "many"
+            PluralRule::Polish => {
+                let (mod10, mod100) = (n % 10, n % 100);
+                if n == 1 {
+                    "one"
+                } else if (2..=4).contains(&mod10) && !(12..=14).contains(&mod100) {
+                    "few"
+                } else {
+                    "many"
+                }
             }
-        }
-        "ja" | "ko" | "zh" | "th" | "id" | "vi" => "other",
-        _ => {
-            if n == 1 {
-                "one"
-            } else {
-                "other"
+            PluralRule::CzechSlovak => match n {
+                1 => "one",
+                2..=4 => "few",
+                _ => "other",
+            },
+            PluralRule::Romanian => {
+                if n == 1 {
+                    "one"
+                } else if n == 0 || (1..=19).contains(&(n % 100)) {
+                    "few"
+                } else {
+                    "other"
+                }
             }
+            PluralRule::Hebrew => {
+                if n == 1 {
+                    "one"
+                } else if n == 2 {
+                    "two"
+                } else if n != 0 && n.is_multiple_of(10) {
+                    "many"
+                } else {
+                    "other"
+                }
+            }
+            PluralRule::Slovenian => match n % 100 {
+                1 => "one",
+                2 => "two",
+                3..=4 => "few",
+                _ => "other",
+            },
+            PluralRule::Arabic => match n {
+                0 => "zero",
+                1 => "one",
+                2 => "two",
+                _ => {
+                    let r = n % 100;
+                    if (3..=10).contains(&r) {
+                        "few"
+                    } else if (11..=99).contains(&r) {
+                        "many"
+                    } else {
+                        "other"
+                    }
+                }
+            },
         }
     }
+
+    /// Categories this rule can produce for integer counts.
+    fn suffixes(self) -> &'static [&'static str] {
+        match self {
+            PluralRule::OtherOnly => &["other"],
+            PluralRule::OneOther | PluralRule::OneZeroOther => &["one", "other"],
+            PluralRule::MillionMany { .. } => &["one", "many", "other"],
+            PluralRule::EastSlavic | PluralRule::Polish => &["one", "few", "many"],
+            PluralRule::CzechSlovak | PluralRule::Romanian => &["one", "few", "other"],
+            PluralRule::Hebrew => &["one", "two", "many", "other"],
+            PluralRule::Slovenian => &["one", "two", "few", "other"],
+            PluralRule::Arabic => &["zero", "one", "two", "few", "many", "other"],
+        }
+    }
+}
+
+/// CLDR cardinal rules for the 33 shipped wave locales (r16 grouping),
+/// keyed by language subtag. `zh-Hans`/`zh-Hant` share `zh`. Any other
+/// language gets the CLDR root rule, `other` only.
+const PLURAL_RULES: &[(&str, PluralRule)] = &[
+    // other-only
+    ("ja", PluralRule::OtherOnly),
+    ("ko", PluralRule::OtherOnly),
+    ("th", PluralRule::OtherOnly),
+    ("tr", PluralRule::OtherOnly),
+    ("id", PluralRule::OtherOnly),
+    ("vi", PluralRule::OtherOnly),
+    ("zh", PluralRule::OtherOnly),
+    // one/other (hi/fa: one for 0-1)
+    ("da", PluralRule::OneOther),
+    ("de", PluralRule::OneOther),
+    ("el", PluralRule::OneOther),
+    ("en", PluralRule::OneOther),
+    ("fi", PluralRule::OneOther),
+    ("hu", PluralRule::OneOther),
+    ("nb", PluralRule::OneOther),
+    ("nl", PluralRule::OneOther),
+    ("sv", PluralRule::OneOther),
+    ("fa", PluralRule::OneZeroOther),
+    ("hi", PluralRule::OneZeroOther),
+    // one/many/other (many = exact millions)
+    ("es", PluralRule::MillionMany { zero_is_one: false }),
+    ("it", PluralRule::MillionMany { zero_is_one: false }),
+    ("fr", PluralRule::MillionMany { zero_is_one: true }),
+    ("pt", PluralRule::MillionMany { zero_is_one: true }),
+    // one/few/many/other
+    ("hr", PluralRule::EastSlavic),
+    ("ru", PluralRule::EastSlavic),
+    ("uk", PluralRule::EastSlavic),
+    ("pl", PluralRule::Polish),
+    ("cs", PluralRule::CzechSlovak),
+    ("sk", PluralRule::CzechSlovak),
+    // single-locale families
+    ("ro", PluralRule::Romanian),
+    ("he", PluralRule::Hebrew),
+    ("sl", PluralRule::Slovenian),
+    ("ar", PluralRule::Arabic),
+];
+
+fn plural_rule(locale: &str) -> PluralRule {
+    let language = language_of(locale);
+    PLURAL_RULES
+        .iter()
+        .find_map(|(code, rule)| (*code == language).then_some(*rule))
+        .unwrap_or(PluralRule::OtherOnly)
+}
+
+/// CLDR plural category for integer `n` in `locale`, one of
+/// `zero`/`one`/`two`/`few`/`many`/`other`, from the static table for the
+/// 33 shipped wave locales ([`PLURAL_RULES`]). Unknown languages get the
+/// CLDR root rule (`other`); fractions are out of scope (`n` is `u64`).
+pub fn plural_category(locale: &str, n: u64) -> &'static str {
+    plural_rule(locale).category(n)
 }
 
 /// Plural suffixes a complete catalog for `locale` must provide
 /// (directly, or via an `_other` alias accepted by [`validate`]).
 pub fn required_plural_suffixes(locale: &str) -> &'static [&'static str] {
-    match language_of(locale).as_str() {
-        "ar" => &["zero", "one", "two", "few", "many", "other"],
-        "ru" | "uk" | "pl" | "cs" | "sk" | "hr" | "sl" => &["one", "few", "many"],
-        "en" | "de" => &["one", "other"],
-        "ja" | "ko" | "zh" | "th" | "id" | "vi" => &["other"],
-        _ => &["other"],
-    }
+    plural_rule(locale).suffixes()
 }
 
 /// Sequential `{}` substitution, mirroring bulba-oobe `Language::format`:
@@ -260,6 +419,93 @@ pub fn format_template(template: &str, args: &[&dyn Display]) -> String {
     }
     debug_assert!(!missing, "unfilled translation placeholder");
     text
+}
+
+/// Error from [`format_checked`]: a template problem the lenient
+/// [`format_template`] would silently render.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum FormatError {
+    /// `{name}` with a non-empty name; only sequential `{}` is supported.
+    /// `position` is the byte offset of the opening `{`.
+    UnknownPlaceholder { position: usize, name: String },
+    /// `{` with no closing `}`.
+    UnclosedBrace { position: usize },
+    /// `}` without an opening `{`.
+    UnmatchedBrace { position: usize },
+    /// Fewer arguments than `{}` placeholders; `found` is `args.len()`.
+    MissingArgument { position: usize, found: usize },
+}
+
+impl fmt::Display for FormatError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            FormatError::UnknownPlaceholder { position, name } => write!(
+                f,
+                "unknown placeholder {{{name}}} at byte {position} (only sequential {{}} is supported)"
+            ),
+            FormatError::UnclosedBrace { position } => {
+                write!(f, "unclosed '{{' at byte {position}")
+            }
+            FormatError::UnmatchedBrace { position } => {
+                write!(f, "unmatched '}}' at byte {position}")
+            }
+            FormatError::MissingArgument { position, found } => write!(
+                f,
+                "missing argument for {{}} at byte {position} ({found} given)"
+            ),
+        }
+    }
+}
+
+impl std::error::Error for FormatError {}
+
+/// Strict [`format_template`]: same sequential `{}` substitution (args are
+/// not re-substituted, extra args are ignored) but malformed templates are
+/// reported instead of rendered. Errors on `{name}` placeholders, stray
+/// `{`/`}`, and missing arguments. `position`s are byte offsets.
+pub fn format_checked(template: &str, args: &[&dyn Display]) -> Result<String, FormatError> {
+    let mut out = String::with_capacity(template.len());
+    let mut next_arg = 0usize;
+    let mut chars = template.char_indices();
+    while let Some((position, c)) = chars.next() {
+        match c {
+            '{' => {
+                let mut name = String::new();
+                let mut closed = false;
+                for (_, next) in chars.by_ref() {
+                    if next == '}' {
+                        closed = true;
+                        break;
+                    }
+                    name.push(next);
+                }
+                if !closed {
+                    return Err(FormatError::UnclosedBrace { position });
+                }
+                if !name.is_empty() {
+                    return Err(FormatError::UnknownPlaceholder { position, name });
+                }
+                let Some(arg) = args.get(next_arg) else {
+                    return Err(FormatError::MissingArgument {
+                        position,
+                        found: args.len(),
+                    });
+                };
+                out.push_str(&arg.to_string());
+                next_arg += 1;
+            }
+            '}' => return Err(FormatError::UnmatchedBrace { position }),
+            other => out.push(other),
+        }
+    }
+    Ok(out)
+}
+
+/// Wrap an interpolated value in a Unicode bidi isolate (FSI U+2068 ...
+/// PDI U+2069) so an external token (SSID, path, device model, `user@host`)
+/// cannot reorder the surrounding sentence. The value itself is unchanged.
+pub fn bidi_isolate(value: &str) -> String {
+    format!("\u{2068}{value}\u{2069}")
 }
 
 /// Parse a flat TOML-subset catalog: `key = "value"` lines, `#` comments
@@ -379,6 +625,15 @@ impl Catalog {
         match self.get(key) {
             Some(template) => format_template(template, args),
             None => key.to_string(),
+        }
+    }
+
+    /// [`format_checked`] for `key`: a missing key is not a format error,
+    /// it renders as the key itself (same contract as [`Catalog::t`]).
+    pub fn t_checked(&self, key: &str, args: &[&dyn Display]) -> Result<String, FormatError> {
+        match self.get(key) {
+            Some(template) => format_checked(template, args),
+            None => Ok(key.to_string()),
         }
     }
 
@@ -829,5 +1084,285 @@ mod tests {
             validate(&catalogs),
             vec!["missing en catalog (reference locale)".to_string()]
         );
+    }
+
+    /// Generic fallback gate: for a locale with no catalog file at all, every
+    /// key of the fixture en catalog still resolves to the en value (the
+    /// chain ends in en, so nothing renders as a bare key).
+    #[test]
+    fn missing_locale_falls_back_to_en_for_every_key() {
+        let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("catalogs");
+        let en = Catalog::load("sample", &fallback_chain("en"), &root);
+        assert!(!en.entries().is_empty(), "fixture en catalog is empty");
+        let missing = Catalog::load("sample", &fallback_chain("xx_XX.UTF-8"), &root);
+        assert_eq!(missing.locale(), "xx-XX");
+        for (key, value) in en.entries() {
+            assert_eq!(
+                missing.get(key),
+                Some(value.as_str()),
+                "key {key} did not fall back to en"
+            );
+        }
+    }
+
+    const PLURAL_SAMPLES: [u64; 11] = [0, 1, 2, 5, 21, 22, 25, 100, 101, 102, 105];
+
+    fn assert_plural_group(locales: &[&str], expected: [&str; 11]) {
+        for &locale in locales {
+            for (n, want) in PLURAL_SAMPLES.iter().zip(expected) {
+                assert_eq!(plural_category(locale, *n), want, "{locale} n={n}");
+            }
+        }
+    }
+
+    /// The 33 shipped wave locales, grouped by CLDR rule family (r16).
+    #[test]
+    fn plural_category_cldr_wave_locales() {
+        let other = ["other"; 11];
+        assert_plural_group(
+            &["tr", "ja", "ko", "zh-Hans", "zh-Hant", "id", "vi", "th"],
+            other,
+        );
+        assert_plural_group(
+            &["en", "de", "nl", "sv", "hu", "el", "da", "fi", "nb"],
+            [
+                "other", "one", "other", "other", "other", "other", "other", "other", "other",
+                "other", "other",
+            ],
+        );
+        assert_plural_group(
+            &["hi", "fa"],
+            [
+                "one", "one", "other", "other", "other", "other", "other", "other", "other",
+                "other", "other",
+            ],
+        );
+        assert_plural_group(
+            &["es", "it"],
+            [
+                "other", "one", "other", "other", "other", "other", "other", "other", "other",
+                "other", "other",
+            ],
+        );
+        assert_plural_group(
+            &["fr", "pt"],
+            [
+                "one", "one", "other", "other", "other", "other", "other", "other", "other",
+                "other", "other",
+            ],
+        );
+        assert_plural_group(
+            &["ru", "uk", "hr"],
+            [
+                "many", "one", "few", "many", "one", "few", "many", "many", "one", "few", "many",
+            ],
+        );
+        assert_plural_group(
+            &["pl"],
+            [
+                "many", "one", "few", "many", "many", "few", "many", "many", "many", "few", "many",
+            ],
+        );
+        assert_plural_group(
+            &["cs", "sk"],
+            [
+                "other", "one", "few", "other", "other", "other", "other", "other", "other",
+                "other", "other",
+            ],
+        );
+        assert_plural_group(
+            &["ro"],
+            [
+                "few", "one", "few", "few", "other", "other", "other", "other", "few", "few", "few",
+            ],
+        );
+        assert_plural_group(
+            &["he"],
+            [
+                "other", "one", "two", "other", "other", "other", "other", "many", "other",
+                "other", "other",
+            ],
+        );
+        assert_plural_group(
+            &["sl"],
+            [
+                "other", "one", "two", "other", "other", "other", "other", "other", "one", "two",
+                "other",
+            ],
+        );
+        assert_plural_group(
+            &["ar"],
+            [
+                "zero", "one", "two", "few", "many", "many", "many", "other", "other", "other",
+                "few",
+            ],
+        );
+
+        // `many` in fr/es/it/pt is the exact-million rule.
+        for locale in ["fr", "es", "it", "pt"] {
+            assert_eq!(plural_category(locale, 1_000_000), "many", "{locale}");
+        }
+        assert_eq!(plural_category("en", 1_000_000), "other");
+        assert_eq!(plural_category("ru", 1_000_000), "many");
+        // Region/script subtags do not change the language rule.
+        assert_eq!(plural_category("ru-RU", 21), "one");
+        assert_eq!(plural_category("ar-EG", 0), "zero");
+        assert_eq!(plural_category("pt-BR", 0), "one");
+        assert_eq!(plural_category("fa-IR", 0), "one");
+    }
+
+    #[test]
+    fn plural_category_defaults_to_other() {
+        for locale in ["xx", "xx-XX", "", "C", "POSIX"] {
+            for n in [0, 1, 2, 5, 21] {
+                assert_eq!(plural_category(locale, n), "other", "{locale} n={n}");
+            }
+        }
+    }
+
+    #[test]
+    fn required_plural_suffixes_follow_cldr_rules() {
+        assert_eq!(
+            required_plural_suffixes("ar"),
+            ["zero", "one", "two", "few", "many", "other"]
+        );
+        assert_eq!(required_plural_suffixes("ru"), ["one", "few", "many"]);
+        assert_eq!(required_plural_suffixes("pl"), ["one", "few", "many"]);
+        assert_eq!(required_plural_suffixes("cs"), ["one", "few", "other"]);
+        assert_eq!(
+            required_plural_suffixes("sl"),
+            ["one", "two", "few", "other"]
+        );
+        assert_eq!(
+            required_plural_suffixes("he"),
+            ["one", "two", "many", "other"]
+        );
+        assert_eq!(required_plural_suffixes("fr"), ["one", "many", "other"]);
+        assert_eq!(required_plural_suffixes("en"), ["one", "other"]);
+        assert_eq!(required_plural_suffixes("zh-Hant"), ["other"]);
+        assert_eq!(required_plural_suffixes("xx"), ["other"]);
+    }
+
+    #[test]
+    fn format_checked_substitutes_sequentially() {
+        assert_eq!(
+            format_checked("{} and {}!", &[&"a", &42]).unwrap(),
+            "a and 42!"
+        );
+        assert_eq!(format_checked("plain", &[]).unwrap(), "plain");
+        // {} inside an argument is not re-substituted.
+        assert_eq!(
+            format_checked("Enter “{}”.", &[&"{}"]).unwrap(),
+            "Enter “{}”."
+        );
+        // Extra args are ignored, matching format_template.
+        assert_eq!(format_checked("{}", &[&"x", &"y"]).unwrap(), "x");
+        assert_eq!(
+            format_checked("Привет, {}!", &[&"Аня"]).unwrap(),
+            "Привет, Аня!"
+        );
+    }
+
+    #[test]
+    fn format_checked_reports_malformed_templates() {
+        assert_eq!(
+            format_checked("Hello {name}", &[&"Ada"]),
+            Err(FormatError::UnknownPlaceholder {
+                position: 6,
+                name: "name".to_string()
+            })
+        );
+        assert_eq!(
+            format_checked("a {", &[]),
+            Err(FormatError::UnclosedBrace { position: 2 })
+        );
+        assert_eq!(
+            format_checked("a }", &[]),
+            Err(FormatError::UnmatchedBrace { position: 2 })
+        );
+        assert_eq!(
+            format_checked("{} {}", &[&"x"]),
+            Err(FormatError::MissingArgument {
+                position: 3,
+                found: 1
+            })
+        );
+        // Extra braces are rejected, not silently consumed.
+        assert!(matches!(
+            format_checked("{{}}", &[]),
+            Err(FormatError::UnknownPlaceholder { position: 0, .. })
+        ));
+    }
+
+    #[test]
+    fn format_error_messages_are_descriptive() {
+        let err = format_checked("Hi {user}", &[]).unwrap_err();
+        let message = err.to_string();
+        assert!(message.contains("user"), "{message}");
+        assert!(message.contains("placeholder"), "{message}");
+        let err = format_checked("{}", &[]).unwrap_err();
+        assert!(err.to_string().contains("missing argument"), "{err}");
+    }
+
+    #[test]
+    fn catalog_t_checked_keeps_missing_key_contract() {
+        let empty = Catalog::empty("en");
+        // A missing key is not a format error: the key itself, as in t().
+        assert_eq!(empty.t_checked("some.key", &[]), Ok("some.key".to_string()));
+        let entries = BTreeMap::from([
+            ("greeting".to_string(), "Hi {} from {place}".to_string()),
+            ("pair".to_string(), "{} of {}".to_string()),
+        ]);
+        let catalog = Catalog {
+            app: "app".to_string(),
+            locale: "en".to_string(),
+            entries,
+        };
+        assert_eq!(
+            catalog.t_checked("greeting", &[&"Ada"]),
+            Err(FormatError::UnknownPlaceholder {
+                position: 11,
+                name: "place".to_string()
+            })
+        );
+        assert_eq!(
+            catalog.t_checked("pair", &[&1]),
+            Err(FormatError::MissingArgument {
+                position: 6,
+                found: 1
+            })
+        );
+    }
+
+    #[test]
+    fn is_rtl_by_language_and_script() {
+        for locale in [
+            "ar", "ar-EG", "he", "he-IL", "fa", "fa-IR", "ur", "ur-PK", "ps", "sd", "ug", "yi",
+            "dv", "ckb",
+        ] {
+            assert!(is_rtl(locale), "{locale}");
+        }
+        for locale in [
+            "en", "en-US", "ru-RU", "de", "zh-Hant", "ja", "tr", "", "C", "POSIX",
+        ] {
+            assert!(!is_rtl(locale), "{locale}");
+        }
+        // An explicit RTL script wins over a Latin-default language.
+        assert!(is_rtl("az-Arab"));
+        assert!(is_rtl("ku-Arab"));
+        assert!(!is_rtl("az-Latn"));
+    }
+
+    #[test]
+    fn bidi_isolate_wraps_fsi_pdi() {
+        assert_eq!(bidi_isolate("WiFi-42"), "\u{2068}WiFi-42\u{2069}");
+        let isolated = bidi_isolate("مقهى (Home) 5G");
+        assert!(isolated.starts_with('\u{2068}'));
+        assert!(isolated.ends_with('\u{2069}'));
+        assert_eq!(isolated.matches('\u{2068}').count(), 1);
+        assert_eq!(isolated.matches('\u{2069}').count(), 1);
+        assert!(isolated.contains("مقهى (Home) 5G"));
+        // Balanced pair even for an empty value.
+        assert_eq!(bidi_isolate(""), "\u{2068}\u{2069}");
     }
 }

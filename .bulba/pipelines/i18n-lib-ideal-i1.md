@@ -1,0 +1,8 @@
+# i18n-lib-ideal i1 (general) — implementer report
+
+Implemented de/bulba-i18n/src/lib.rs only no git operations.
+
+Agent: i1
+Status: PASS
+Evidence: cargo test -p bulba-i18n25 passed0 failed0 ignored (15 pre-existing+10 new) cargo clippy -p bulba-i18n --all-targets clean cargo fmt -p bulba-i18n --check clean Disk guard38G free start37G after builds.
+Report Fallback to en new generic test loads sample fixture locale no catalog (xx-XX) asserts every key en.toml resolves en value Not vacuous fixture asserted non-empty Plurals plural_category table-driven CLDR all33 wave locales r16 grouping (32 language subtags zh-Hans/zh-Hant share zh) one/other one/zero-other (hi/fa) millions-many (fr/es/it/pt) East Slavic (ru/uk/hr) Polish Czech/Slovak Romanian Hebrew Slovenian Arabic other-only Unknown languages CLDR root rule (other) One test drives every locale n=0,1,2,5,21,22,25,100,101,102,105 required_plural_suffixes derives same table no drift Format errors new FormatError (unknown placeholder unclosed brace unmatched brace missing argument all byte offsets) format_checked Result instead panicking Catalog::t_checked keeps missing-key contract (Ok(key)) format_template untouched existing lenient callers keep behavior RTL/bidi is_rtl(locale) language subtag or explicit script (az-Arab true az-Latn false) bidi_isolate(value) FSI U+2068/PDI U+2069 both tested Risks behavior changed locales previously approximation cs/sk now other (not many) integers hr/sl/he/ro corrected unknown-locale default other instead one/other Nothing workspace consumes crate yet (grep only crate itself) no app depends old output is_rtl locale list not full bidi algorithm callers choose which interpolated values isolate.

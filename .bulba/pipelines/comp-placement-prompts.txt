@@ -1,22 +1,68 @@
-===== stage 0 'implement' - agent i1 (1 of 1) =====
-Dispatch as: bulba-implementer (fresh context)
-Task comp-placement - stage 0 'implement' (serial) - agent i1 (1 of 1)
+===== stage 1 'verify' - agent v1 (1 of 2) =====
+Dispatch as: bulba-reviewer (fresh context, read-only)
+Task comp-placement - stage 1 'verify' (parallel) - agent v1 (1 of 2)
 
-ANGLE: comp P3 C13 window placement upper third
+ANGLE: claims against code tests tampering
 You own only this angle. Other agents cover different angles; do not duplicate them.
 
 RULES
-- Exactly one task, smallest diff. No git commit, push, reset, or checkout.
-- Test-first where practical; run the task's tests and read the real output.
-- Do not tick the plan. Report files, commands, counts, risks.
-- If blocked, stop and name the missing fact.
+- Read-only: never edit, fix, or commit.
+- Run every command yourself. No claim counts without fresh output in your reply.
+- Do not weaken, skip, delete, or xfail a test or fixture.
+- A missing acceptance check is ISSUES. If evidence is unavailable, return incomplete.
+- incomplete does not count as a pass; the stage stays open.
 
-PREVIOUS STAGE REPORTS (inputs; do not re-derive them)
-none (first stage)
+PREVIOUS STAGE REPORTS (claims to verify, not truth)
+### i1 - comp P3 C13 window placement upper third
+# comp-placement i1 (general) — implementer report
 
-Reply: report first (facts, commands, counts), then exactly:
+Implemented de/bulba-comp/src/shell/mod.rs only.
+What changed Added pure place_window(output_size, window_size, index)->Point centred origin 32px cascade per index wrap after8 clamped16px side/bottom margins 48px top margin (bar height unknown comp-side) place_new_window keeps OOBE centred branch untouched skips maximized/fullscreen windows (mapped output origin positioned by request handlers) don't consume cascade slots otherwise cascades per output index counts placeable windows already located inside output usable area Removed rand usage.
+Tests cargo test -p bulba-comp47 passed0 failed0 ignored (43 pre-existing+4 new) filtered cargo test -p bulba-comp place_window4 passed43 filtered New tests first centred+second offset+wrap small-output clamp window-bigger-than-output pinned(0,0) multi-output independence.
+Checks cargo check -p bulba-comp --features xwayland finished OK (x11 is_maximized/is_fullscreen branch compiles) only pre-existing udev.rs dead-code warning plus unused-dependency warning rand rustfmt --edition2024 --check clean.
+
 Agent: i1
-Status: PASS | incomplete
-Evidence: <commands and pass/fail/skip counts, or sources>
-Report: <findings, files, risks>
+Status: PASS
+Evidence: cargo test -p bulba-comp47 passed0 failed0 ignored cargo test -p bulba-comp place_window4 passed43 filtered cargo check -p bulba-comp --features xwayland Finished (warnings only) rustfmt --check FORMAT_OK.
+Report Files de/bulba-comp/src/shell/mod.rs only Risks rand="0.8" now unused crate-wide (Cargo.toml outside partition untouched) window size new_toplevel time pre-configure so cascade centring best effort until first configure same limitation existing OOBE centred branch.
+
+Reply: findings first (path:line, what breaks, why), then exactly:
+Agent: v1
+Status: PASS | ISSUES | incomplete
+Evidence: <commands and pass/fail/skip counts>
+Issues: <numbered list, or none>
+
+===== stage 1 'verify' - agent v2 (2 of 2) =====
+Dispatch as: bulba-verifier (fresh context, read-only)
+Task comp-placement - stage 1 'verify' (parallel) - agent v2 (2 of 2)
+
+ANGLE: behaviour under adversarial inputs failure paths
+You own only this angle. Other agents cover different angles; do not duplicate them.
+
+RULES
+- Read-only: never edit, fix, or commit.
+- Run every command yourself. No claim counts without fresh output in your reply.
+- Do not weaken, skip, delete, or xfail a test or fixture.
+- A missing acceptance check is ISSUES. If evidence is unavailable, return incomplete.
+- incomplete does not count as a pass; the stage stays open.
+
+PREVIOUS STAGE REPORTS (claims to verify, not truth)
+### i1 - comp P3 C13 window placement upper third
+# comp-placement i1 (general) — implementer report
+
+Implemented de/bulba-comp/src/shell/mod.rs only.
+What changed Added pure place_window(output_size, window_size, index)->Point centred origin 32px cascade per index wrap after8 clamped16px side/bottom margins 48px top margin (bar height unknown comp-side) place_new_window keeps OOBE centred branch untouched skips maximized/fullscreen windows (mapped output origin positioned by request handlers) don't consume cascade slots otherwise cascades per output index counts placeable windows already located inside output usable area Removed rand usage.
+Tests cargo test -p bulba-comp47 passed0 failed0 ignored (43 pre-existing+4 new) filtered cargo test -p bulba-comp place_window4 passed43 filtered New tests first centred+second offset+wrap small-output clamp window-bigger-than-output pinned(0,0) multi-output independence.
+Checks cargo check -p bulba-comp --features xwayland finished OK (x11 is_maximized/is_fullscreen branch compiles) only pre-existing udev.rs dead-code warning plus unused-dependency warning rand rustfmt --edition2024 --check clean.
+
+Agent: i1
+Status: PASS
+Evidence: cargo test -p bulba-comp47 passed0 failed0 ignored cargo test -p bulba-comp place_window4 passed43 filtered cargo check -p bulba-comp --features xwayland Finished (warnings only) rustfmt --check FORMAT_OK.
+Report Files de/bulba-comp/src/shell/mod.rs only Risks rand="0.8" now unused crate-wide (Cargo.toml outside partition untouched) window size new_toplevel time pre-configure so cascade centring best effort until first configure same limitation existing OOBE centred branch.
+
+Reply: findings first (path:line, what breaks, why), then exactly:
+Agent: v2
+Status: PASS | ISSUES | incomplete
+Evidence: <commands and pass/fail/skip counts>
+Issues: <numbered list, or none>
 

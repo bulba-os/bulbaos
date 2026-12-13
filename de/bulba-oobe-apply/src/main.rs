@@ -17,7 +17,21 @@ use validation::{
     valid_full_name, valid_hostname, valid_password, valid_username, validate_timezone,
 };
 
+// On-disk contract shared with de/bulba-oobe/src/lib.rs (writes the
+// request, polls the done marker, reads the error marker) and
+// installer/bulba-install.sh (seeds OOBE mode). Keep the names in sync:
+//   /var/lib/bulba/oobe-request.json  UI writes; this helper unlinks it before parsing
+//   /etc/bulba/oobe-pending          installer touches; this helper removes it on success
+//   /etc/bulba/oobe-account          placeholder claimed by this helper; removed on success
+//   /etc/bulba/oobe-done             this helper writes; UI and bulba-session poll it
+//   /etc/bulba/oobe-error            this helper writes on failure; the UI reads it
+// The old /var/lib/bulba/oobe-done location is legacy and read by nothing.
+const REQUEST_PATH: &str = "/var/lib/bulba/oobe-request.json";
+const PENDING_PATH: &str = "/etc/bulba/oobe-pending";
+const ACCOUNT_PATH: &str = "/etc/bulba/oobe-account";
+const DONE_PATH: &str = "/etc/bulba/oobe-done";
 const ERROR_PATH: &str = "/etc/bulba/oobe-error";
+const LOCALTIME_TMP: &str = "/etc/.localtime.oobe";
 
 fn field<'a>(value: &'a Value, name: &str) -> Option<&'a str> {
     value.get(name).and_then(Value::as_str)
@@ -109,6 +123,23 @@ fn load_request(path: &Path, language: Language) -> Result<Value, Box<dyn std::e
     Ok(serde_json::from_slice(&raw)?)
 }
 
+fn replace_symlink(link: &Path, target: &Path, temporary: &Path) -> io::Result<()> {
+    let _ = fs::remove_file(temporary);
+    let result =
+        std::os::unix::fs::symlink(target, temporary).and_then(|()| fs::rename(temporary, link));
+    if result.is_err() {
+        let _ = fs::remove_file(temporary);
+    }
+    result
+}
+
+fn complete(done: &Path, account: &Path, pending: &Path) -> io::Result<()> {
+    fs::write(done, "done\n")?;
+    let _ = fs::remove_file(account);
+    let _ = fs::remove_file(pending);
+    Ok(())
+}
+
 fn select_hostname(
     requested: Option<&str>,
     installed: &str,
@@ -160,11 +191,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 
 fn apply() -> Result<(), Box<dyn std::error::Error>> {
     let _ = fs::remove_file(ERROR_PATH);
-    let path = PathBuf::from(
-        env::args()
-            .nth(1)
-            .unwrap_or_else(|| "/var/lib/bulba/oobe-request.json".into()),
-    );
+    let path = PathBuf::from(env::args().nth(1).unwrap_or_else(|| REQUEST_PATH.into()));
     let fallback_language = Language::from_system_locale();
     let request = load_request(&path, fallback_language)?;
     let language = Language::from_code(field(&request, "language").unwrap_or("en"))
@@ -212,7 +239,7 @@ fn apply() -> Result<(), Box<dyn std::error::Error>> {
     let zoneinfo = validate_timezone(timezone, language)?;
 
     let account_exists = entry_exists("/etc/passwd", username)?;
-    let claimed = fs::read_to_string("/etc/bulba/oobe-account")
+    let claimed = fs::read_to_string(ACCOUNT_PATH)
         .map(|value| value.trim() == username)
         .unwrap_or(false);
     let group_exists = if account_exists {
@@ -227,7 +254,7 @@ fn apply() -> Result<(), Box<dyn std::error::Error>> {
         run(["usermod", "-c", full_name, username], language)?;
     } else {
         run(useradd_args(username, full_name, &home), language)?;
-        fs::write("/etc/bulba/oobe-account", format!("{username}\n"))?;
+        fs::write(ACCOUNT_PATH, format!("{username}\n"))?;
     }
     run(["chmod", "0700", &home], language)?;
     for group in ["wheel", "video", "render", "audio", "input"] {
@@ -291,10 +318,11 @@ fn apply() -> Result<(), Box<dyn std::error::Error>> {
         "/etc/bulba/keyboard.conf",
         format!("XKB_DEFAULT_LAYOUT={xkb_layout}\nXKB_DEFAULT_VARIANT={xkb_variant}\n"),
     )?;
-    let localtime_tmp = "/etc/.localtime.oobe";
-    let _ = fs::remove_file(localtime_tmp);
-    std::os::unix::fs::symlink(&zoneinfo, localtime_tmp)?;
-    fs::rename(localtime_tmp, "/etc/localtime")?;
+    replace_symlink(
+        Path::new("/etc/localtime"),
+        &zoneinfo,
+        Path::new(LOCALTIME_TMP),
+    )?;
     fs::write("/etc/timezone", format!("{timezone}\n"))?;
 
     fs::create_dir_all("/etc/systemd/system/bulba-session.service.d")?;
@@ -305,9 +333,11 @@ fn apply() -> Result<(), Box<dyn std::error::Error>> {
         ),
     )?;
     run(["systemctl", "daemon-reload"], language)?;
-    fs::write("/etc/bulba/oobe-done", "done\n")?;
-    let _ = fs::remove_file("/etc/bulba/oobe-account");
-    let _ = fs::remove_file("/etc/bulba/oobe-pending");
+    complete(
+        Path::new(DONE_PATH),
+        Path::new(ACCOUNT_PATH),
+        Path::new(PENDING_PATH),
+    )?;
     Ok(())
 }
 
@@ -320,6 +350,10 @@ mod tests {
             "bulba-oobe-apply-{}-{label}.json",
             std::process::id()
         ))
+    }
+
+    fn temp_dir(label: &str) -> PathBuf {
+        std::env::temp_dir().join(format!("bulba-oobe-apply-{}-{label}", std::process::id()))
     }
 
     #[test]
@@ -435,5 +469,84 @@ mod tests {
             .map(|arg| arg.to_string_lossy().into_owned())
             .collect::<Vec<_>>();
         assert_eq!(hash_args, ["-c", "SHA512", "-s", "100000"]);
+    }
+
+    #[test]
+    fn marker_paths_match_the_oobe_contract() {
+        assert_eq!(REQUEST_PATH, "/var/lib/bulba/oobe-request.json");
+        assert_eq!(PENDING_PATH, "/etc/bulba/oobe-pending");
+        assert_eq!(ACCOUNT_PATH, "/etc/bulba/oobe-account");
+        assert_eq!(DONE_PATH, "/etc/bulba/oobe-done");
+        assert_eq!(ERROR_PATH, "/etc/bulba/oobe-error");
+    }
+
+    #[test]
+    fn oobe_request_shape_carries_every_field_the_helper_reads() {
+        // Exactly what de/bulba-oobe/src/lib.rs OobeRequest::to_json emits:
+        // account fields are nested, hostname is omitted.
+        let raw = r#"{
+  "version": 1,
+  "language": "ru",
+  "timezone": "Europe/Moscow",
+  "keyboard": "dvorak",
+  "account": {
+    "full_name": "Ada Lovelace",
+    "username": "ada",
+    "password": "secret-pass"
+  }
+}
+"#;
+        let request: Value = serde_json::from_str(raw).unwrap();
+        assert_eq!(field(&request, "language"), Some("ru"));
+        assert_eq!(field(&request, "timezone"), Some("Europe/Moscow"));
+        assert_eq!(field(&request, "keyboard"), Some("dvorak"));
+        assert_eq!(field(&request, "hostname"), None);
+        let account = request.get("account").unwrap();
+        assert_eq!(field(account, "username"), Some("ada"));
+        assert_eq!(field(account, "password"), Some("secret-pass"));
+        assert_eq!(field(account, "full_name"), Some("Ada Lovelace"));
+    }
+
+    #[test]
+    fn localtime_replacement_leaves_no_temporary_behind() {
+        let dir = temp_dir("localtime");
+        fs::create_dir_all(&dir).unwrap();
+        let target = dir.join("zoneinfo");
+        fs::write(&target, "").unwrap();
+        let link = dir.join("localtime");
+        let temporary = dir.join(".localtime.oobe");
+
+        replace_symlink(&link, &target, &temporary).unwrap();
+        assert_eq!(fs::read_link(&link).unwrap(), target);
+        assert!(!temporary.exists());
+
+        // rename() fails when the link's parent is missing; the temporary
+        // symlink created just before it must not survive.
+        let orphan = dir.join("missing").join("localtime");
+        assert!(replace_symlink(&orphan, &target, &temporary).is_err());
+        assert!(!temporary.exists());
+        assert!(!orphan.exists());
+
+        fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn complete_writes_done_and_drops_retry_markers() {
+        let dir = temp_dir("complete");
+        fs::create_dir_all(&dir).unwrap();
+        let done = dir.join("oobe-done");
+        let account = dir.join("oobe-account");
+        let pending = dir.join("oobe-pending");
+        fs::write(&account, "ada\n").unwrap();
+        fs::write(&pending, "").unwrap();
+
+        complete(&done, &account, &pending).unwrap();
+
+        assert_eq!(fs::read_to_string(&done).unwrap(), "done\n");
+        assert!(!account.exists());
+        assert!(!pending.exists());
+        // A retry after a partial run must not fail on already-clean markers.
+        complete(&done, &account, &pending).unwrap();
+        fs::remove_dir_all(dir).unwrap();
     }
 }

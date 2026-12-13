@@ -1,11 +1,11 @@
 {
   "task": "comp-placement",
-  "stage": 0,
+  "stage": 1,
   "agents": {
     "i1": {
-      "status": "pending",
-      "verdict": "",
-      "report": ""
+      "status": "done",
+      "verdict": "PASS",
+      "report": ".bulba/pipelines/comp-placement-i1.md"
     },
     "v1": {
       "status": "pending",

@@ -1,22 +1,66 @@
-===== stage 0 'implement' - agent i1 (1 of 1) =====
-Dispatch as: bulba-implementer (fresh context)
-Task oobe-apply-ideal - stage 0 'implement' (serial) - agent i1 (1 of 1)
+===== stage 1 'verify' - agent v1 (1 of 2) =====
+Dispatch as: bulba-reviewer (fresh context, read-only)
+Task oobe-apply-ideal - stage 1 'verify' (parallel) - agent v1 (1 of 2)
 
-ANGLE: oobe apply I4 rename cleanup sudoers drift
+ANGLE: claims against code tests tampering
 You own only this angle. Other agents cover different angles; do not duplicate them.
 
 RULES
-- Exactly one task, smallest diff. No git commit, push, reset, or checkout.
-- Test-first where practical; run the task's tests and read the real output.
-- Do not tick the plan. Report files, commands, counts, risks.
-- If blocked, stop and name the missing fact.
+- Read-only: never edit, fix, or commit.
+- Run every command yourself. No claim counts without fresh output in your reply.
+- Do not weaken, skip, delete, or xfail a test or fixture.
+- A missing acceptance check is ISSUES. If evidence is unavailable, return incomplete.
+- incomplete does not count as a pass; the stage stays open.
 
-PREVIOUS STAGE REPORTS (inputs; do not re-derive them)
-none (first stage)
+PREVIOUS STAGE REPORTS (claims to verify, not truth)
+### i1 - oobe apply I4 rename cleanup sudoers drift
+# oobe-apply-ideal i1 (general) — implementer report
 
-Reply: report first (facts, commands, counts), then exactly:
+Audit whole helper de/bulba-oobe-apply/src/main.rs Request read defaults /var/lib/bulba/oobe-request.json opened O_NOFOLLOW|O_NONBLOCK regular file ≤64KiB unlinked before parsing already correct malformed symlink oversized fixtures still pass (request_is_unlinked_before_parsing request_rejects_symlinks_and_oversized_files) Account create locale/timezone/keyboard writes done+error markers read full oobe-error removed start every run written main() failure oobe-done last success write Leftover found+fixed /etc/.localtime.oobe old code symlink() then rename() failed rename left temp symlink New replace_symlink() (main:126) removes both error branches Success finalization inline untestable new complete() (main:136) writes oobe-done removes oobe-account+oobe-pending Kept failure on purpose not leftovers oobe-pending (unit ConditionPathExists retry) oobe-account (same-name retry claim) oobe-error (UI reads) Outside partition not fixed UI temp /var/lib/bulba/.oobe-request.json.<pid>.<seq>.tmp survive UI crash (de/bulba-oobe/src/lib.rs:322-362) inert nothing reads Legacy /var/lib/bulba/oobe-done removed installer:528 read nothing.
+Rename contract UI side (lib.rs:28-31) REQUEST_PATH/DONE_PATH/ERROR_PATH/APPLY_SERVICE Apply now same paths plus PENDING_PATH ACCOUNT_PATH LOCALTIME_TMP constants shared-contract comment (main:20-34) Installer seeds oobe-pending (bulba-install.sh:529) removes done/request (:528) Unit name identical UI lib.rs:31 sudoers:1 unit filename ExecStart Request shape test pins language timezone keyboard account.{full_name,username,password} absent hostname hostname optional omitted UI.
+Sudoers drift (outside partition not edited) overlay/etc/sudoers.d/50-bulba-oobe:1 bulba ALL=(root) NOPASSWD: /usr/bin/systemctl start bulba-oobe-apply.service /usr/bin/systemctl restart --no-block bulba-session.service No helper path granted sudoers names unit ExecStart=/usr/bin/bulba-oobe-apply (overlay/etc/systemd/system/bulba-oobe-apply.service:9) equals install path (scripts/post-build.sh:79-81) no path drift Placeholder drift overlay hardcodes bulba installer default USERNAME="bulba" (bulba-install.sh:12) overridable --user (:30) installer rewrites file "$BULBA_USER" (:540) chmod440 (:541) Repo mode0644 post-build.sh:131-133 sets440 image Dead grant systemctl restart --no-block bulba-session.service no caller tree (only mentions sudoers:1 bulba-install.sh:540) bulba-session:92-93 states no restart needed For installer/E04 drop restart grant or wire caller either substitute placeholder user overlay file image build or document overlay live-only Do not hand-maintain two copies line.
+
 Agent: i1
-Status: PASS | incomplete
-Evidence: <commands and pass/fail/skip counts, or sources>
-Report: <findings, files, risks>
+Status: PASS
+Evidence: cargo test -p bulba-oobe-apply14 passed0 failed0 ignored (was10 +4 new) cargo fmt -p bulba-oobe-apply -- --check clean cargo clippy -p bulba-oobe-apply --all-targets clean.
+Report Only de/bulba-oobe-apply/src/main.rs (+tests) changed Fixed leftover /etc/.localtime.oobe cleanup failure extracted complete() done/account/pending finalization documented+pinned marker/JSON contract Sudoers follow-up E04 overlay/etc/sudoers.d/50-bulba-oobe:1 hardcodes bulba while installer/bulba-install.sh:540 rewrites $BULBA_USER (default:12 --user:30) restart grant unused (bulba-session:92-93) helper path matches (unit ExecStart:9=post-build:79-81) No git ops.
+
+Reply: findings first (path:line, what breaks, why), then exactly:
+Agent: v1
+Status: PASS | ISSUES | incomplete
+Evidence: <commands and pass/fail/skip counts>
+Issues: <numbered list, or none>
+
+===== stage 1 'verify' - agent v2 (2 of 2) =====
+Dispatch as: bulba-verifier (fresh context, read-only)
+Task oobe-apply-ideal - stage 1 'verify' (parallel) - agent v2 (2 of 2)
+
+ANGLE: behaviour under adversarial inputs failure paths
+You own only this angle. Other agents cover different angles; do not duplicate them.
+
+RULES
+- Read-only: never edit, fix, or commit.
+- Run every command yourself. No claim counts without fresh output in your reply.
+- Do not weaken, skip, delete, or xfail a test or fixture.
+- A missing acceptance check is ISSUES. If evidence is unavailable, return incomplete.
+- incomplete does not count as a pass; the stage stays open.
+
+PREVIOUS STAGE REPORTS (claims to verify, not truth)
+### i1 - oobe apply I4 rename cleanup sudoers drift
+# oobe-apply-ideal i1 (general) — implementer report
+
+Audit whole helper de/bulba-oobe-apply/src/main.rs Request read defaults /var/lib/bulba/oobe-request.json opened O_NOFOLLOW|O_NONBLOCK regular file ≤64KiB unlinked before parsing already correct malformed symlink oversized fixtures still pass (request_is_unlinked_before_parsing request_rejects_symlinks_and_oversized_files) Account create locale/timezone/keyboard writes done+error markers read full oobe-error removed start every run written main() failure oobe-done last success write Leftover found+fixed /etc/.localtime.oobe old code symlink() then rename() failed rename left temp symlink New replace_symlink() (main:126) removes both error branches Success finalization inline untestable new complete() (main:136) writes oobe-done removes oobe-account+oobe-pending Kept failure on purpose not leftovers oobe-pending (unit ConditionPathExists retry) oobe-account (same-name retry claim) oobe-error (UI reads) Outside partition not fixed UI temp /var/lib/bulba/.oobe-request.json.<pid>.<seq>.tmp survive UI crash (de/bulba-oobe/src/lib.rs:322-362) inert nothing reads Legacy /var/lib/bulba/oobe-done removed installer:528 read nothing.
+Rename contract UI side (lib.rs:28-31) REQUEST_PATH/DONE_PATH/ERROR_PATH/APPLY_SERVICE Apply now same paths plus PENDING_PATH ACCOUNT_PATH LOCALTIME_TMP constants shared-contract comment (main:20-34) Installer seeds oobe-pending (bulba-install.sh:529) removes done/request (:528) Unit name identical UI lib.rs:31 sudoers:1 unit filename ExecStart Request shape test pins language timezone keyboard account.{full_name,username,password} absent hostname hostname optional omitted UI.
+Sudoers drift (outside partition not edited) overlay/etc/sudoers.d/50-bulba-oobe:1 bulba ALL=(root) NOPASSWD: /usr/bin/systemctl start bulba-oobe-apply.service /usr/bin/systemctl restart --no-block bulba-session.service No helper path granted sudoers names unit ExecStart=/usr/bin/bulba-oobe-apply (overlay/etc/systemd/system/bulba-oobe-apply.service:9) equals install path (scripts/post-build.sh:79-81) no path drift Placeholder drift overlay hardcodes bulba installer default USERNAME="bulba" (bulba-install.sh:12) overridable --user (:30) installer rewrites file "$BULBA_USER" (:540) chmod440 (:541) Repo mode0644 post-build.sh:131-133 sets440 image Dead grant systemctl restart --no-block bulba-session.service no caller tree (only mentions sudoers:1 bulba-install.sh:540) bulba-session:92-93 states no restart needed For installer/E04 drop restart grant or wire caller either substitute placeholder user overlay file image build or document overlay live-only Do not hand-maintain two copies line.
+
+Agent: i1
+Status: PASS
+Evidence: cargo test -p bulba-oobe-apply14 passed0 failed0 ignored (was10 +4 new) cargo fmt -p bulba-oobe-apply -- --check clean cargo clippy -p bulba-oobe-apply --all-targets clean.
+Report Only de/bulba-oobe-apply/src/main.rs (+tests) changed Fixed leftover /etc/.localtime.oobe cleanup failure extracted complete() done/account/pending finalization documented+pinned marker/JSON contract Sudoers follow-up E04 overlay/etc/sudoers.d/50-bulba-oobe:1 hardcodes bulba while installer/bulba-install.sh:540 rewrites $BULBA_USER (default:12 --user:30) restart grant unused (bulba-session:92-93) helper path matches (unit ExecStart:9=post-build:79-81) No git ops.
+
+Reply: findings first (path:line, what breaks, why), then exactly:
+Agent: v2
+Status: PASS | ISSUES | incomplete
+Evidence: <commands and pass/fail/skip counts>
+Issues: <numbered list, or none>
 
