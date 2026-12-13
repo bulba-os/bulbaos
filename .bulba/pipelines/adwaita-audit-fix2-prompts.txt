@@ -1,0 +1,30 @@
+===== stage 2 'fix2' - agent f2 (1 of 1) =====
+Dispatch as: bulba-implementer (fresh context)
+Task adwaita-canon-audit - stage 2 'fix2' (serial) - agent f2 (1 of 1)
+
+ANGLE: restore Banner prescriptions fix FP3 citation
+You own only this angle. Other agents cover different angles; do not duplicate them.
+
+RULES
+- Exactly one task, smallest diff. No git commit, push, reset, or checkout.
+- Test-first where practical; run the task's tests and read the real output.
+- Do not tick the plan. Report files, commands, counts, risks.
+- If blocked, stop and name the missing fact.
+
+PREVIOUS STAGE REPORTS (inputs; do not re-derive them)
+### f1 - audit errata FP corrections M1-M6 additions
+# adwaita-audit fix f1 (general) — implementer report
+
+Errata appended .bulba/reports/adwaita-canon-audit.md:134-161 (only file touched) FP rows marked superseded in place (lines46,47,59,92,97,99,131) no other auditor row rewritten Verdicts+headline counts stand per v2.
+
+Agent: f1
+Status: PASS
+Evidence: df guard44G avail (91% used) /home branch develop M1 own grep grep -oi '#ffa62b' per SVG account5 finish4 keyboard3 network3 welcome2 total17 oobe main:21 #ff8a1f no #ffa62b oobe main.rs M2 own check git show HEAD:de/bulba-installer/src/main.rs:226-228 #ff8a70×2 (:226 .warning :227 .error) #180d02×1 (:228) working tree0 hits (concurrent drift noted row) M3/M4 settings grep only subtitle:173 decoration:491 M6 oobe grep margins24:227-228 Markdown parse python-markdown OK (37572 chars HTML) FP grep7 marked lines (46,47,59,92,97,99,131) git diff --stat1 file36 insertions7 deletions -U0 hunks only lines46-47,59,92,97,99,131 (markers) plus appendix133 No git mutations.
+Report Errata contents (dated2026-12-13 file:134-161 each citing .bulba/pipelines/adwaita-audit-v2.md lines) FP1 shell whole-file row (line59) inapplicable/downgraded informational undecorated fullscreen top-level hosting comp-driven fragments (HEAD:1568-1576) named-color/type/sizing rows stand (v2:9) FP2 AlertDialog(46) Banner(47/92/99) AdwDialog(97) prescriptions uncompilable pinned libadwaita0.5.3/v1_4 (no bindings v2:9,:13) downgraded dep-upgrade note MessageDialog/custom warning Box correct pinned API Toast(1.4) sub-rows unaffected line-131 risk note superseded FP3 installer PreferencesWindow row(97) removed canonical widget itself HEAD:247 (v2:9) M1-M6 new minor rows (v2:7) M1 SVG #ffa62b×17 census+#8a4d12/#ffc470/#3f3f48 shading within-app divergence vs CSS #ff8a1f (verified) M2 installer #ff8a70×2/#180d02 pinned HEAD:226-228 (verified working tree drifted) M3 settings search-absence (no SearchEntry only:173 subtitle) M4 settings ":minimize,close":491 M5 shell pinned-HEAD spacing/padding inventory (28Box spacings ~44padding decls second set_margin_top(56) HEAD:853 light letter-spacing dup HEAD:127) M6 oobe24px vertical margins:227-228+spacing sites:320/:440/:452/:868/:956 Risks shell/installer/center/oobe working trees drifting concurrent fix agents M1 counted present SVGs M2/M5 pinned HEAD blobs per v2:3 rows47/92 marked FP2-partial (Banner only) beyond three core rows Toast explicitly preserved.
+
+Reply: report first (facts, commands, counts), then exactly:
+Agent: f2
+Status: PASS | incomplete
+Evidence: <commands and pass/fail/skip counts, or sources>
+Report: <findings, files, risks>
+
