@@ -1,6 +1,6 @@
 {
   "task": "resume-hardening",
-  "stage": 3,
+  "stage": 4,
   "agents": {
     "i1": {
       "status": "done",
@@ -8,14 +8,14 @@
       "report": ".bulba/pipelines/resume-hardening-i1.md"
     },
     "v1": {
-      "status": "pending",
-      "verdict": "",
-      "report": ""
+      "status": "done",
+      "verdict": "PASS",
+      "report": ".bulba/pipelines/resume-hardening-v1r2.md"
     },
     "v2": {
-      "status": "pending",
-      "verdict": "",
-      "report": ""
+      "status": "done",
+      "verdict": "PASS",
+      "report": ".bulba/pipelines/resume-hardening-v2r2.md"
     },
     "f1": {
       "status": "done",
