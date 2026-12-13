@@ -1,0 +1,12 @@
+{
+  "task": "bulb-fast-install",
+  "stages": [
+    {"name": "implement", "parallel": false, "agents": [
+      {"id": "i1", "angle": "T5 remove redundant decompression passes T6 stream download repo"}
+    ]},
+    {"name": "verify", "parallel": true, "agents": [
+      {"id": "v1", "angle": "claims against code tests tampering"},
+      {"id": "v2", "angle": "behaviour under corrupt package partial download disk full"}
+    ]}
+  ]
+}
