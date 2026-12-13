@@ -121,7 +121,13 @@ fn menu_timeout_boots_the_default_until_the_user_interacts() {
 
 #[test]
 fn gop_pin_picks_largest_mode_at_or_under_4k_first_wins_ties() {
-    let modes = [(640, 480), (2560, 1440), (3840, 2160), (1920, 1080), (3840, 2160)];
+    let modes = [
+        (640, 480),
+        (2560, 1440),
+        (3840, 2160),
+        (1920, 1080),
+        (3840, 2160),
+    ];
     assert_eq!(logic::pick_gop_mode(&modes), Some(2));
     // Over-cap modes are skipped even when larger.
     let modes = [(5120, 2880), (1920, 1080), (3840, 2160)];
@@ -137,4 +143,84 @@ fn gop_pin_falls_back_to_largest_when_all_modes_exceed_cap() {
     assert_eq!(logic::pick_gop_mode(&modes), Some(1));
     assert_eq!(logic::pick_gop_mode(&[]), None);
     assert_eq!(logic::pick_gop_mode(&[(800, 600)]), Some(0));
+}
+
+#[test]
+fn progress_is_honest_about_what_the_loader_can_observe() {
+    assert_eq!(logic::progress_for_phase(logic::BootPhase::Loading), 0);
+    assert_eq!(logic::progress_for_phase(logic::BootPhase::Loaded), 100);
+    assert!(
+        logic::progress_for_phase(logic::BootPhase::Loading)
+            < logic::progress_for_phase(logic::BootPhase::Loaded)
+    );
+}
+
+#[test]
+fn menu_timeout_outlasts_the_recovery_hold_window() {
+    let mut hold = logic::RecoveryHold::default();
+    let mut selected = false;
+    for now_ms in (0..=logic::MENU_TIMEOUT_MS).step_by(10) {
+        if hold.update(now_ms, true) {
+            selected = true;
+            break;
+        }
+    }
+    assert!(
+        selected,
+        "a hold must complete before the menu timeout fires"
+    );
+}
+
+#[test]
+fn boot_counters_mark_entries_with_no_tries_left_as_bad() {
+    assert!(entry("bulbaos+0-1.efi").bad);
+    assert!(entry("bulbaos+0.efi").bad);
+    assert!(!entry("bulbaos+3.efi").bad);
+    assert!(!entry("bulbaos+2-0.efi").bad);
+    assert!(!entry("bulbaos.efi").bad);
+    // Malformed or mid-name counters are not boot counting.
+    assert!(!entry("bulbaos+abc.efi").bad);
+    assert!(!entry("bulbaos+1-x.efi").bad);
+    assert!(!entry("bulbaos+1-2-3.efi").bad);
+    assert!(!entry("bulbaos+x-0.efi").bad);
+    assert!(!entry("bulbaos+99999999999-1.efi").bad);
+}
+
+#[test]
+fn pick_entry_raises_recovery_when_every_normal_entry_is_bad() {
+    let good = entry("bulbaos.efi");
+    let bad = entry("bulbaos+0-1.efi");
+    let recovery = entry("bulbaos-recovery.efi");
+
+    let entries = vec![good.clone(), recovery.clone()];
+    assert_eq!(logic::pick_entry(&entries, false), Some(0));
+
+    let entries = vec![bad.clone(), recovery.clone()];
+    assert_eq!(logic::pick_entry(&entries, false), Some(1));
+
+    let entries = vec![bad.clone(), bad.clone(), recovery.clone()];
+    assert_eq!(logic::pick_entry(&entries, false), Some(2));
+    // Holding R asks for recovery directly.
+    assert_eq!(logic::pick_entry(&entries, true), Some(2));
+
+    // A good normal entry still wins over recovery.
+    let entries = vec![bad.clone(), good, recovery];
+    assert_eq!(logic::pick_entry(&entries, false), Some(1));
+
+    // No recovery staged: fall back to the first entry, or nothing at all.
+    let entries = vec![bad];
+    assert_eq!(logic::pick_entry(&entries, false), Some(0));
+    assert_eq!(logic::pick_entry(&entries, true), None);
+    assert_eq!(logic::pick_entry(&[], false), None);
+    assert_eq!(logic::pick_entry(&[], true), None);
+}
+
+#[test]
+fn menu_selection_can_be_preseeded() {
+    let mut menu = logic::MenuState::new(3, logic::MENU_TIMEOUT_MS);
+    menu.select(2);
+    assert_eq!(menu.selected(), 2);
+    assert_eq!(menu.tick(logic::MENU_TIMEOUT_MS), Some(2));
+    menu.key(logic::MenuKey::Down, 3);
+    assert_eq!(menu.selected(), 0);
 }

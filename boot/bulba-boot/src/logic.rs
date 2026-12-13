@@ -1,8 +1,13 @@
 use alloc::vec::Vec;
 
 pub const HOLD_MS: u64 = 1_500;
-pub const MENU_TIMEOUT_MS: u64 = 1_200;
+/// Must outlast a full recovery hold: R pressed at t=0 needs `HOLD_MS` of
+/// auto-repeat before recovery is selected, so the auto-boot timer must not
+/// fire inside that window.
+pub const MENU_TIMEOUT_MS: u64 = 1_600;
 const MAX_REPEAT_GAP_MS: u64 = 750;
+
+const _: () = assert!(MENU_TIMEOUT_MS > HOLD_MS);
 
 #[derive(Default)]
 pub struct RecoveryHold {
@@ -71,6 +76,10 @@ impl MenuState {
         self.selected
     }
 
+    pub fn select(&mut self, index: usize) {
+        self.selected = index;
+    }
+
     pub fn disable_timeout(&mut self) {
         self.interactive = true;
     }
@@ -97,10 +106,31 @@ impl MenuState {
     }
 }
 
+/// The only load phases this loader can actually observe: `LoadImage` and
+/// the initrd handoff are opaque UEFI calls, so there is no byte progress to
+/// report before the root filesystem exists.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum BootPhase {
+    Loading,
+    Loaded,
+}
+
+/// Honest progress for a phase: the bar stays at 0 while the image set is
+/// being loaded and reaches 100 only once it is loaded, right before
+/// `StartImage` transfers control.
+pub const fn progress_for_phase(phase: BootPhase) -> u8 {
+    match phase {
+        BootPhase::Loading => 0,
+        BootPhase::Loaded => 100,
+    }
+}
+
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct BootEntry {
     pub name: Vec<u16>,
     pub recovery: bool,
+    /// Boot counting says this entry has no tries left.
+    pub bad: bool,
 }
 
 impl BootEntry {
@@ -116,8 +146,65 @@ impl BootEntry {
         Some(Self {
             name: name.to_vec(),
             recovery: is_recovery(name),
+            bad: boot_counters(name).is_some_and(|(tries_left, _)| tries_left == 0),
         })
     }
+}
+
+/// Index to boot for the discovered entries. Holding R asks for recovery;
+/// otherwise a boot-counted entry with zero tries left is skipped, and when
+/// every non-recovery entry is bad recovery is raised instead of looping a
+/// dead default.
+pub fn pick_entry(entries: &[BootEntry], hold_r: bool) -> Option<usize> {
+    let recovery = entries.iter().position(|entry| entry.recovery);
+    if hold_r {
+        return recovery;
+    }
+    entries
+        .iter()
+        .position(|entry| !entry.recovery && !entry.bad)
+        .or(recovery)
+        .or_else(|| (!entries.is_empty()).then_some(0))
+}
+
+/// Systemd-boot boot counting: the last `+N` or `+N-M` before the `.efi`
+/// suffix. A missing `-M` means zero tries done. `None` for uncounted or
+/// malformed names, which systemd treats the same way.
+fn boot_counters(name: &[u16]) -> Option<(u32, u32)> {
+    if !is_efi(name) {
+        return None;
+    }
+    let stem = &name[..name.len() - 4];
+    let plus = stem.iter().rposition(|code| *code == u16::from(b'+'))?;
+    let mut tail = &stem[plus + 1..];
+    let tries_left = parse_counter(&mut tail)?;
+    let tries_done = if tail.is_empty() {
+        0
+    } else if tail[0] == u16::from(b'-') {
+        tail = &tail[1..];
+        parse_counter(&mut tail)?
+    } else {
+        return None;
+    };
+    tail.is_empty().then_some((tries_left, tries_done))
+}
+
+fn parse_counter(tail: &mut &[u16]) -> Option<u32> {
+    let digits = tail
+        .iter()
+        .take_while(|&&code| matches!(code, 0x30..=0x39))
+        .count();
+    if digits == 0 {
+        return None;
+    }
+    let mut value = 0_u32;
+    for &code in &tail[..digits] {
+        value = value
+            .checked_mul(10)?
+            .checked_add(u32::from(code - u16::from(b'0')))?;
+    }
+    *tail = &tail[digits..];
+    Some(value)
 }
 
 pub fn sort_entries(entries: &mut Vec<BootEntry>) {

@@ -67,6 +67,9 @@ fn run() -> uefi::Result {
     }
 
     let mut menu = logic::MenuState::new(entries.len(), logic::MENU_TIMEOUT_MS);
+    if let Some(index) = logic::pick_entry(&entries, false) {
+        menu.select(index);
+    }
     let mut last_error = None;
     loop {
         let message = last_error
@@ -128,23 +131,29 @@ fn draw_logo() -> uefi::Result {
     }
     let (width, height) = gop.current_mode_info().resolution();
 
-    if draw_embedded_logo(&mut gop, width, height).is_ok() {
-        return Ok(());
-    }
-    // Fallback: previous behaviour, black screen plus orange band.
-    gop.blt(BltOp::VideoFill {
-        color: BltPixel::new(0, 0, 0),
-        dest: (0, 0),
-        dims: (width, height),
-    })?;
+    if draw_embedded_logo(&mut gop, width, height).is_err() {
+        // Fallback: previous behaviour, black screen plus orange band.
+        gop.blt(BltOp::VideoFill {
+            color: BltPixel::new(0, 0, 0),
+            dest: (0, 0),
+            dims: (width, height),
+        })?;
 
-    let logo_width = (width / 3).clamp(1, 480);
-    let logo_height = (height / 20).clamp(1, 40);
-    gop.blt(BltOp::VideoFill {
-        color: BltPixel::new(255, 140, 0),
-        dest: ((width - logo_width) / 2, 0),
-        dims: (logo_width, logo_height),
-    })
+        let logo_width = (width / 3).clamp(1, 480);
+        let logo_height = (height / 20).clamp(1, 40);
+        gop.blt(BltOp::VideoFill {
+            color: BltPixel::new(255, 140, 0),
+            dest: ((width - logo_width) / 2, 0),
+            dims: (logo_width, logo_height),
+        })?;
+    }
+    blt_progress(
+        &mut gop,
+        width,
+        height,
+        logic::progress_for_phase(logic::BootPhase::Loading),
+    );
+    Ok(())
 }
 
 fn draw_embedded_logo(gop: &mut GraphicsOutput, width: usize, height: usize) -> uefi::Result {
@@ -170,6 +179,46 @@ fn draw_embedded_logo(gop: &mut GraphicsOutput, width: usize, height: usize) -> 
     })
 }
 
+const PROGRESS_FILL: BltPixel = BltPixel::new(255, 140, 0);
+const PROGRESS_TRACK: BltPixel = BltPixel::new(48, 48, 48);
+
+/// Bar geometry for a mode: centred, in the bottom margin, never wider than
+/// the screen. Both the 0 and the 100 frame derive it the same way.
+fn progress_rect(width: usize, height: usize) -> (usize, usize, usize, usize) {
+    let bar_width = (width / 3).clamp(120, 640).min(width);
+    let bar_height = (height / 120).clamp(4, 16);
+    let x = (width - bar_width) / 2;
+    let y = height.saturating_sub(bar_height + height / 50);
+    (x, y, bar_width, bar_height)
+}
+
+fn blt_progress(gop: &mut GraphicsOutput, width: usize, height: usize, percent: u8) {
+    let (x, y, bar_width, bar_height) = progress_rect(width, height);
+    let filled = bar_width * usize::from(percent.min(100)) / 100;
+    if filled < bar_width {
+        let _ = gop.blt(BltOp::VideoFill {
+            color: PROGRESS_TRACK,
+            dest: (x + filled, y),
+            dims: (bar_width - filled, bar_height),
+        });
+    }
+    if filled > 0 {
+        let _ = gop.blt(BltOp::VideoFill {
+            color: PROGRESS_FILL,
+            dest: (x, y),
+            dims: (filled, bar_height),
+        });
+    }
+}
+
+fn draw_progress(percent: u8) -> uefi::Result {
+    let handle = boot::get_handle_for_protocol::<GraphicsOutput>()?;
+    let mut gop = boot::open_protocol_exclusive::<GraphicsOutput>(handle)?;
+    let (width, height) = gop.current_mode_info().resolution();
+    blt_progress(&mut gop, width, height, percent);
+    Ok(())
+}
+
 fn discover_entries(fs: &mut FileSystem) -> uefi::Result<Vec<logic::BootEntry>> {
     let entries = fs.read_dir(LINUX_DIR).map_err(fs_error)?;
     let mut found = Vec::new();
@@ -192,7 +241,6 @@ fn select_entry(
     mut timeout: bool,
     message: Option<&str>,
 ) -> uefi::Result<Option<usize>> {
-    let recovery = entries.iter().position(|entry| entry.recovery);
     let mut last_secs = None;
     if timeout {
         last_secs = Some(menu.remaining_secs(0));
@@ -239,7 +287,7 @@ fn select_entry(
                 Ok(Some(key)) => {
                     timeout = false;
                     redraw = true;
-                    selection = handle_key(key, entries.len(), recovery, menu, &mut hold, now_ms);
+                    selection = handle_key(key, entries, menu, &mut hold, now_ms);
                     if selection.is_some() {
                         break;
                     }
@@ -281,16 +329,20 @@ fn select_entry(
 
 fn handle_key(
     key: Key,
-    entry_count: usize,
-    recovery: Option<usize>,
+    entries: &[logic::BootEntry],
     menu: &mut logic::MenuState,
     hold: &mut logic::RecoveryHold,
     now_ms: u64,
 ) -> Option<usize> {
+    let entry_count = entries.len();
     match key {
         Key::Printable(code) if code == char16!('R') || code == char16!('r') => {
             menu.key(logic::MenuKey::Other, entry_count);
-            hold.update(now_ms, true).then_some(recovery).flatten()
+            if hold.update(now_ms, true) {
+                logic::pick_entry(entries, true)
+            } else {
+                None
+            }
         }
         Key::Printable(code) if code == char16!('\r') || code == char16!('\n') => {
             hold.reset();
@@ -299,7 +351,7 @@ fn handle_key(
         Key::Special(ScanCode::RECOVERY) => {
             hold.reset();
             menu.key(logic::MenuKey::Other, entry_count);
-            recovery
+            logic::pick_entry(entries, true)
         }
         Key::Special(ScanCode::UP) => {
             hold.reset();
@@ -347,13 +399,10 @@ fn render_menu(
         .min(entries.len().saturating_sub(capacity));
 
     uefi::system::with_stdout(|output| {
-        output.set_color(Color::Yellow, Color::Black)?;
-        output.set_cursor_position(0, 0)?;
-        let header = "BulbaOS boot manager"
-            .chars()
-            .take(columns.saturating_sub(1))
-            .collect::<String>();
-        write!(output, "{header}").map_err(|_| Error::new(Status::DEVICE_ERROR, ()))?;
+        output.set_color(Color::DarkGray, Color::Black)?;
+        let title = "BulbaOS";
+        output.set_cursor_position(columns.saturating_sub(title.len()) / 2, 0)?;
+        write!(output, "{title}").map_err(|_| Error::new(Status::DEVICE_ERROR, ()))?;
 
         for (row, (index, entry)) in entries
             .iter()
@@ -394,7 +443,7 @@ fn render_menu(
 
         output.set_color(Color::White, Color::Black)?;
         output.set_cursor_position(0, footer_row)?;
-        let footer = "Up/Down: select  Enter: boot  Hold R: recovery"
+        let footer = "↑↓ select · Enter boot · R recovery"
             .chars()
             .take(columns.saturating_sub(1))
             .collect::<String>();
@@ -446,11 +495,13 @@ fn boot_entry(fs: &mut FileSystem, entry: &logic::BootEntry) -> uefi::Result {
             // SAFETY: `options` stays alive until `start_image` returns.
             unsafe { loaded.set_load_options(options.as_ptr().cast(), size) };
         }
+        let _ = draw_progress(logic::progress_for_phase(logic::BootPhase::Loaded));
         boot::start_image(handle)
     })();
 
     if let Err(error) = result {
         let _ = boot::unload_image(handle);
+        let _ = draw_progress(logic::progress_for_phase(logic::BootPhase::Loading));
         Err(error)
     } else {
         Ok(())
