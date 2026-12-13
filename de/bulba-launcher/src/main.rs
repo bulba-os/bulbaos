@@ -7,9 +7,11 @@ use std::{
     cell::{Cell, RefCell},
     collections::{HashMap, HashSet},
     env, fs,
+    io::Write,
     path::{Path, PathBuf},
-    process::Command,
+    process::{self, Command},
     rc::Rc,
+    sync::atomic::{AtomicU64, Ordering},
     time::{SystemTime, UNIX_EPOCH},
 };
 
@@ -351,16 +353,44 @@ impl UsageStore {
             .unwrap_or_default()
     }
 
-    /// Atomic write: the full file goes to a sibling tmp path, then renames
-    /// over the real one so a crash never leaves a half-written store.
+    /// Atomic write: the full file goes to a per-process unique sibling tmp
+    /// path, then renames over the real one so a crash never leaves a
+    /// half-written store and concurrent launchers never share a tmp file.
     fn save(&self, path: &Path, now: u64) -> std::io::Result<()> {
         if let Some(parent) = path.parent() {
             fs::create_dir_all(parent)?;
         }
-        let tmp = path.with_extension("tmp");
-        fs::write(&tmp, self.serialize(now))?;
-        fs::rename(&tmp, path)
+        let tmp = usage_tmp_path(path);
+        // O_EXCL is best effort: a stale tmp from a crashed process that had
+        // our pid falls back to a truncating create.
+        let mut file = fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(&tmp)
+            .or_else(|_| fs::File::create(&tmp))?;
+        if let Err(error) = file.write_all(self.serialize(now).as_bytes()) {
+            drop(file);
+            let _ = fs::remove_file(&tmp);
+            return Err(error);
+        }
+        drop(file);
+        if let Err(error) = fs::rename(&tmp, path) {
+            eprintln!("bulba-launcher: failed to save usage: {error}");
+            let _ = fs::remove_file(&tmp);
+            return Err(error);
+        }
+        Ok(())
     }
+}
+
+/// Unique sibling tmp path per save: two launcher processes saving at once
+/// must never write through the same tmp file.
+fn usage_tmp_path(path: &Path) -> PathBuf {
+    static COUNTER: AtomicU64 = AtomicU64::new(0);
+    let counter = COUNTER.fetch_add(1, Ordering::Relaxed);
+    let mut tmp = path.as_os_str().to_os_string();
+    tmp.push(format!(".tmp.{}.{counter}", process::id()));
+    PathBuf::from(tmp)
 }
 
 fn usage_path() -> Option<PathBuf> {
@@ -484,7 +514,10 @@ fn match_entry(query: &str, entry: &DesktopEntry) -> Option<Score> {
             }
         }
     };
-    consider(match_field(query, entry.generic_name.as_deref().unwrap_or("")), 1);
+    consider(
+        match_field(query, entry.generic_name.as_deref().unwrap_or("")),
+        1,
+    );
     for keyword in &entry.keywords {
         consider(match_field(query, keyword), 2);
     }
@@ -902,12 +935,7 @@ fn app_item(entry: &DesktopEntry, section: Section) -> Item {
 
 /// Assemble the visible rows for a query: calculator first, URL, terminal
 /// command, then app matches. Empty query shows recents then all apps.
-fn build_items(
-    query: &str,
-    entries: &[DesktopEntry],
-    usage: &UsageStore,
-    now: u64,
-) -> Vec<Item> {
+fn build_items(query: &str, entries: &[DesktopEntry], usage: &UsageStore, now: u64) -> Vec<Item> {
     let mut items = Vec::new();
 
     match classify_query(query) {
@@ -1189,8 +1217,8 @@ fn run_terminal(command: &str) -> Result<(), String> {
 }
 
 fn copy_to_clipboard(text: &str) -> Result<(), String> {
-    let display = gtk::gdk::Display::default()
-        .ok_or_else(|| "no display for the clipboard".to_string())?;
+    let display =
+        gtk::gdk::Display::default().ok_or_else(|| "no display for the clipboard".to_string())?;
     display.clipboard().set_text(text);
     Ok(())
 }
@@ -1290,11 +1318,7 @@ fn autocomplete(
     if index < 0 {
         return;
     }
-    let completion = completions
-        .borrow()
-        .get(index as usize)
-        .cloned()
-        .flatten();
+    let completion = completions.borrow().get(index as usize).cloned().flatten();
     if let Some(text) = completion {
         search.set_text(&text);
         search.set_position(-1);
@@ -1523,17 +1547,10 @@ fn build_ui(app: &gtk::Application) {
                     current = Some(item.section);
                 }
                 list.append(&result_row(item, &handles));
-                completions
-                    .borrow_mut()
-                    .push(Some(item.completion.clone()));
+                completions.borrow_mut().push(Some(item.completion.clone()));
             }
             if items.is_empty() {
-                let text = if query.trim().is_empty() {
-                    "No applications found"
-                } else {
-                    "No results"
-                };
-                list.append(&placeholder_row(text));
+                list.append(&placeholder_row("No results"));
             }
             if let Some(first) = first_selectable(&list) {
                 list.select_row(Some(&first));
@@ -1851,8 +1868,8 @@ mod tests {
             store.record(&format!("id{index}.desktop"), 400 + index);
         }
         store.save(&path, 1000).unwrap();
-        // Atomic write leaves no tmp file behind.
-        assert!(!path.with_extension("tmp").exists());
+        // Atomic write leaves no tmp sibling behind.
+        assert_eq!(fs::read_dir(&dir).unwrap().count(), 1);
 
         let loaded = UsageStore::load(&path);
         assert_eq!(loaded.entries.len(), 20);
@@ -1954,6 +1971,67 @@ mod tests {
         assert_eq!(none.len(), 1);
         assert_eq!(none[0].section, Section::Actions);
         assert_eq!(none[0].title, "Clear search");
+
+        // With no desktop entries the empty query still offers Clear search,
+        // so the old "No applications found" placeholder is never shown.
+        let nothing = build_items("", &[], &usage, NOW);
+        assert_eq!(nothing.len(), 1);
+        assert_eq!(nothing[0].title, "Clear search");
+        // A bare terminal prefix is the one query that yields no rows: the
+        // list shows the "No results" placeholder instead.
+        assert!(build_items(">", &entries, &usage, NOW).is_empty());
+    }
+
+    #[test]
+    fn concurrent_usage_saves_keep_one_complete_file_and_no_tmp() {
+        let dir = fixture("usage-concurrent");
+        let path = dir.join("launcher-usage");
+        let mut first = UsageStore::default();
+        let mut second = UsageStore::default();
+        for index in 0..USAGE_LIMIT {
+            first.record(&format!("first{index}.desktop"), 100 + index as u64);
+            second.record(&format!("second{index}.desktop"), 200 + index as u64);
+        }
+        let first_text = first.serialize(0);
+        let second_text = second.serialize(0);
+        assert_ne!(first_text, second_text);
+        // Every save gets its own tmp name.
+        assert_ne!(usage_tmp_path(&path), usage_tmp_path(&path));
+        // A tmp owned by another "process" is neither reused nor removed.
+        let foreign = usage_tmp_path(&path);
+        fs::write(&foreign, "someone else's partial write").unwrap();
+
+        std::thread::scope(|scope| {
+            scope.spawn(|| {
+                for _ in 0..25 {
+                    first.save(&path, 0).unwrap();
+                }
+            });
+            scope.spawn(|| {
+                for _ in 0..25 {
+                    second.save(&path, 0).unwrap();
+                }
+            });
+        });
+
+        let final_text = fs::read_to_string(&path).unwrap();
+        assert!(
+            final_text == first_text || final_text == second_text,
+            "final usage file must be one writer's complete output, got {final_text:?}"
+        );
+        assert_eq!(UsageStore::parse(&final_text).entries.len(), USAGE_LIMIT);
+        assert_eq!(
+            fs::read_to_string(&foreign).unwrap(),
+            "someone else's partial write"
+        );
+        fs::remove_file(&foreign).unwrap();
+        let leftovers: Vec<String> = fs::read_dir(&dir)
+            .unwrap()
+            .map(|entry| entry.unwrap().file_name().to_string_lossy().into_owned())
+            .filter(|name| name != "launcher-usage")
+            .collect();
+        assert!(leftovers.is_empty(), "leftover tmp files: {leftovers:?}");
+        fs::remove_dir_all(&dir).unwrap();
     }
 
     #[test]

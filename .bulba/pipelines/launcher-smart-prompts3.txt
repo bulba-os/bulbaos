@@ -1,0 +1,64 @@
+===== stage 2 'verify' - agent v1 (1 of 2) =====
+Dispatch as: bulba-reviewer (fresh context, read-only)
+Task launcher-smart - stage 2 'verify' (parallel) - agent v1 (1 of 2)
+
+ANGLE: claims against code tests tampering
+You own only this angle. Other agents cover different angles; do not duplicate them.
+
+RULES
+- Read-only: never edit, fix, or commit.
+- Run every command yourself. No claim counts without fresh output in your reply.
+- Do not weaken, skip, delete, or xfail a test or fixture.
+- A missing acceptance check is ISSUES. If evidence is unavailable, return incomplete.
+- incomplete does not count as a pass; the stage stays open.
+
+PREVIOUS STAGE REPORTS (claims to verify, not truth)
+### f1 - usage tmp unique pid empty-row nit
+# launcher-smart fix f1 (general) — implementer report
+
+Changed only de/bulma-launcher/src/main.rs (correction de/bulba-launcher) UsageStore::save now writes per-process unique tmp path (.tmp.<pid>.<counter> O_EXCL best effort truncating fallback) removes tmp write/rename failure logs rename errors Top-20 trim untouched unreachable "No applications found" branch gone "No results" stays bare > query one empty-items case.
+Commands counts cargo test -p bulba-launcher de/14 passed0 failed (13 baseline+1 new concurrency test) Probe crate /tmp/opencode/launcher-probe rebuilt fixed main.rs cargo test -- --nocapture de/target24 passed0 failed cargo fmt --check clean cargo build no warnings.
+Stress4 writers×1500 saves Before (v2 report) reads3435 corrupted_reads278 explained_as_splice168 save_errors3125 After reads24404 corrupted_reads0 explained_as_splice0 unexplained0 save_errors0 New unit test two writers25 saves each pre-plants foreign tmp prove neither reused nor deleted asserts final file equals one writer's complete serialization no tmp leftovers.
+Agent: f1
+Status: PASS
+Evidence: cargo test -p bulba-launcher14 passed0 failed0 ignored probe24 passed0 failed stress after corrupted_reads0 save_errors0 vs before278/3125 cargo fmt --check clean build no warnings.
+Report UsageStore::save unique tmp per save O_EXCL best effort rename atomic tmp cleanup error rename error logged top-20 trim kept Nit removed unreachable "No applications found" placeholder kept reachable "No results" added assertions empty entries bare > Risk hard crash can still leave crashed process's own tmp file later saves never reuse not auto-reaped.
+
+Reply: findings first (path:line, what breaks, why), then exactly:
+Agent: v1
+Status: PASS | ISSUES | incomplete
+Evidence: <commands and pass/fail/skip counts>
+Issues: <numbered list, or none>
+
+===== stage 2 'verify' - agent v2 (2 of 2) =====
+Dispatch as: bulba-verifier (fresh context, read-only)
+Task launcher-smart - stage 2 'verify' (parallel) - agent v2 (2 of 2)
+
+ANGLE: behaviour under empty query frecency corrupt calc edge url forms
+You own only this angle. Other agents cover different angles; do not duplicate them.
+
+RULES
+- Read-only: never edit, fix, or commit.
+- Run every command yourself. No claim counts without fresh output in your reply.
+- Do not weaken, skip, delete, or xfail a test or fixture.
+- A missing acceptance check is ISSUES. If evidence is unavailable, return incomplete.
+- incomplete does not count as a pass; the stage stays open.
+
+PREVIOUS STAGE REPORTS (claims to verify, not truth)
+### f1 - usage tmp unique pid empty-row nit
+# launcher-smart fix f1 (general) — implementer report
+
+Changed only de/bulma-launcher/src/main.rs (correction de/bulba-launcher) UsageStore::save now writes per-process unique tmp path (.tmp.<pid>.<counter> O_EXCL best effort truncating fallback) removes tmp write/rename failure logs rename errors Top-20 trim untouched unreachable "No applications found" branch gone "No results" stays bare > query one empty-items case.
+Commands counts cargo test -p bulba-launcher de/14 passed0 failed (13 baseline+1 new concurrency test) Probe crate /tmp/opencode/launcher-probe rebuilt fixed main.rs cargo test -- --nocapture de/target24 passed0 failed cargo fmt --check clean cargo build no warnings.
+Stress4 writers×1500 saves Before (v2 report) reads3435 corrupted_reads278 explained_as_splice168 save_errors3125 After reads24404 corrupted_reads0 explained_as_splice0 unexplained0 save_errors0 New unit test two writers25 saves each pre-plants foreign tmp prove neither reused nor deleted asserts final file equals one writer's complete serialization no tmp leftovers.
+Agent: f1
+Status: PASS
+Evidence: cargo test -p bulba-launcher14 passed0 failed0 ignored probe24 passed0 failed stress after corrupted_reads0 save_errors0 vs before278/3125 cargo fmt --check clean build no warnings.
+Report UsageStore::save unique tmp per save O_EXCL best effort rename atomic tmp cleanup error rename error logged top-20 trim kept Nit removed unreachable "No applications found" placeholder kept reachable "No results" added assertions empty entries bare > Risk hard crash can still leave crashed process's own tmp file later saves never reuse not auto-reaped.
+
+Reply: findings first (path:line, what breaks, why), then exactly:
+Agent: v2
+Status: PASS | ISSUES | incomplete
+Evidence: <commands and pass/fail/skip counts>
+Issues: <numbered list, or none>
+
