@@ -64,15 +64,25 @@ apply-delay)
 	echo "sleep: hibernate=$HIBERNATE_DELAY quirk=$quirk_label"
 	;;
 report)
-	full=$(cat "$battery/energy_full" 2>/dev/null || echo 0)
+	# Full capacity in uWh: energy_full, else charge_full * voltage_now / 1e6.
+	full=0
+	if [ -n "$battery" ]; then
+		if [ -e "$battery/energy_full" ]; then
+			full=$(cat "$battery/energy_full")
+		elif [ -e "$battery/charge_full" ] && [ -e "$battery/voltage_now" ]; then
+			r_cf=$(cat "$battery/charge_full"); r_cv=$(cat "$battery/voltage_now"); full=$((r_cf * r_cv / 1000000))
+		fi
+	fi
 	awk -v full="$full" '
-		/ pre /  { pt=$1; pe=$2 }
-		/ post / { qt=$1; qe=$2 }
+		{ lg=""; for (i=1; i<=NF; i++) if ($i ~ /^gauge=/) lg=$i }
+		$2 == "pre"  { pt=$1; pe=$3; pg=lg }
+		$2 == "post" { qt=$1; qe=$3; qg=lg }
 		END {
 			if (!pt || !qt) { print "no sleep record"; exit }
 			h=(qt-pt)/3600; wh=(pe-qe)/1000000
 			pct=(full > 0) ? wh/(full/1000000)*100 : 0
-			printf "sleep %.0f s, drain %.3f Wh (%.2f %%/h)\n", qt-pt, wh, (h > 0 ? pct/h : 0)
+			gauge=(qg != "") ? qg : ((pg != "") ? pg : "gauge=energy")
+			printf "sleep %.0f s, drain %.3f Wh (%.2f %%/h) %s%s\n", qt-pt, wh, (h > 0 ? pct/h : 0), gauge, ((qt-pt) < 3600 ? " indicative only" : "")
 		}' /run/bulba-sleep.log 2>/dev/null
 	;;
 test) exec /usr/bin/bulba-sleep-test "${2:-60}" ;;

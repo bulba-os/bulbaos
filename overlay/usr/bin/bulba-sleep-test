@@ -4,14 +4,39 @@
 set -eu
 secs=${1:-60}
 bat=""
-for b in /sys/class/power_supply/BAT*; do [ -e "$b/energy_now" ] && bat=$b && break; done
+gauge=
+for b in /sys/class/power_supply/BAT*; do
+	if [ -e "$b/energy_now" ]; then bat=$b; gauge=energy; break; fi
+done
+if [ -z "$bat" ]; then
+	for b in /sys/class/power_supply/BAT*; do
+		if [ -e "$b/charge_now" ] && [ -e "$b/voltage_now" ]; then bat=$b; gauge='charge*voltage'; break; fi
+	done
+fi
 [ -n "$bat" ] || { echo "no battery found" >&2; exit 1; }
-e0=$(cat "$bat/energy_now")
+
+# Normalise to uWh: charge uAh * voltage uV / 1e6 = uWh (i.e. /1e12 Wh).
+read_uwh() {
+	if [ "$gauge" = energy ]; then
+		cat "$bat/energy_now"
+	else
+		c=$(cat "$bat/charge_now"); v=$(cat "$bat/voltage_now"); printf '%s\n' $((c * v / 1000000))
+	fi
+}
+full=0
+if [ -e "$bat/energy_full" ]; then
+	full=$(cat "$bat/energy_full")
+elif [ -e "$bat/charge_full" ] && [ -e "$bat/voltage_now" ]; then
+	cf=$(cat "$bat/charge_full"); cv=$(cat "$bat/voltage_now"); full=$((cf * cv / 1000000))
+fi
+e0=$(read_uwh)
 t0=$(date +%s%3N)
 rtcwake -m mem -s "$secs" >/dev/null
 t1=$(date +%s%3N)
-e1=$(cat "$bat/energy_now")
-awk -v e0="$e0" -v e1="$e1" -v t0="$t0" -v t1="$t1" -v s="$secs" 'BEGIN {
+e1=$(read_uwh)
+awk -v e0="$e0" -v e1="$e1" -v full="$full" -v t0="$t0" -v t1="$t1" -v gauge="$gauge" 'BEGIN {
 	d = (e0 - e1) / 1000000; h = (t1 - t0) / 3600000;
-	printf "wake: %.2f s, drain: %.3f Wh (%.2f %%/h)\n", (t1-t0)/1000, d, (d / (h + s/3600)) * 100;
+	pct = (full > 0) ? d / (full / 1000000) * 100 : 0;
+	pcth = (h > 0) ? pct / h : 0;
+	printf "wake: %.2f s, drain: %.3f Wh (%.2f %%/h) gauge=%s%s\n", (t1-t0)/1000, d, pcth, gauge, ((t1-t0) < 3600000 ? " indicative only" : "");
 }'

@@ -7,22 +7,31 @@ case "$phase" in
 pre|post) mode=${1:-} ;;
 *) phase=${1:-}; mode=${2:-} ;;
 esac
+# Normalise to uWh: charge uAh * voltage uV / 1e6 = uWh (i.e. /1e12 Wh).
+sample() {
+	for b in /sys/class/power_supply/BAT*; do
+		[ -e "$b" ] || continue
+		if [ -e "$b/energy_now" ]; then
+			s_val=$(cat "$b/energy_now"); s_gauge=energy
+		elif [ -e "$b/charge_now" ] && [ -e "$b/voltage_now" ]; then
+			s_c=$(cat "$b/charge_now"); s_v=$(cat "$b/voltage_now")
+			s_val=$((s_c * s_v / 1000000)); s_gauge='charge*voltage'
+		else
+			continue
+		fi
+		printf '%s %s %s %s gauge=%s\n' "$(date +%s)" "$1" "$s_val" "$mode" "$s_gauge" >> /run/bulba-sleep.log
+	done
+}
 case "$phase" in
 pre)
 	# Re-evaluate the battery delay at suspend entry, before suspending.
 	/usr/bin/bulba-sleep apply-delay 2>/dev/null || true
 	/usr/bin/bulba-power powersave 2>/dev/null || true
-	for b in /sys/class/power_supply/BAT*; do
-		[ -e "$b/energy_now" ] || continue
-		printf '%s pre %s %s\n' "$(date +%s)" "$(cat "$b/energy_now")" "$mode" >> /run/bulba-sleep.log
-	done
+	sample pre
 	;;
 post)
 	/usr/bin/bulba-power auto 2>/dev/null || true
-	for b in /sys/class/power_supply/BAT*; do
-		[ -e "$b/energy_now" ] || continue
-		printf '%s post %s %s\n' "$(date +%s)" "$(cat "$b/energy_now")" "$mode" >> /run/bulba-sleep.log
-	done
+	sample post
 	/usr/bin/bulba-sleep report >> /run/bulba-sleep-last 2>/dev/null || true
 	;;
 esac
