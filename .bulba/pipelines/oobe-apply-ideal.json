@@ -1,0 +1,12 @@
+{
+  "task": "oobe-apply-ideal",
+  "stages": [
+    {"name": "implement", "parallel": false, "agents": [
+      {"id": "i1", "angle": "oobe apply I4 rename cleanup sudoers drift"}
+    ]},
+    {"name": "verify", "parallel": true, "agents": [
+      {"id": "v1", "angle": "claims against code tests tampering"},
+      {"id": "v2", "angle": "behaviour under adversarial inputs failure paths"}
+    ]}
+  ]
+}
