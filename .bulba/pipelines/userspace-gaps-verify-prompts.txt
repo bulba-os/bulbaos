@@ -1,0 +1,62 @@
+===== stage 1 'verify' - agent v1 (1 of 2) =====
+Dispatch as: bulba-reviewer (fresh context, read-only)
+Task userspace-gaps - stage 1 'verify' (parallel) - agent v1 (1 of 2)
+
+ANGLE: claims against code tests tampering
+You own only this angle. Other agents cover different angles; do not duplicate them.
+
+RULES
+- Read-only: never edit, fix, or commit.
+- Run every command yourself. No claim counts without fresh output in your reply.
+- Do not weaken, skip, delete, or xfail a test or fixture.
+- A missing acceptance check is ISSUES. If evidence is unavailable, return incomplete.
+- incomplete does not count as a pass; the stage stays open.
+
+PREVIOUS STAGE REPORTS (claims to verify, not truth)
+### i1 - enable can-utils iio-sensor-proxy dvb tools configure proof
+# userspace-gaps i1 (general) — implementer report
+
+Facts make configure rc0 direct rerun (first run with >/tmp/... redirect returned rc1 empty log/make: write error stdout identical harness stdout issue first can-utils build rerun rc0) One concurrent full build already running same buildroot/output during commands no failure observed Disk ended44G avail (started45G) concurrent builds main consumer.
+
+Agent: i1
+Status: PASS
+Evidence: grep Config.in BR2_PACKAGE_CAN_UTILS=y buildroot/package/can-utils/Config.in:1 no BR2_PACKAGE_V4L_UTILS BR2_PACKAGE_DVB_APPS BR2_PACKAGE_IIO_SENSOR_PROXY \bevdi\b anywhere buildroot/package (0 matches12032 files searched Buildroot2026.08.2) actual v4l-utils symbol BR2_PACKAGE_LIBV4L_UTILS buildroot/package/libv4l/Config.in:21 (help lists dvb-fe-tool dvbv5-zap dvbv5-scan v4l2-ctl) Defconfig diff+3 lines only config/bulba_defconfig (BR2_PACKAGE_CAN_UTILS=y BR2_PACKAGE_LIBV4L=y BR2_PACKAGE_LIBV4L_UTILS=y) make configure rc0 Resolved buildroot/.config BR2_PACKAGE_CAN_UTILS=y BR2_PACKAGE_LIBV4L=y BR2_PACKAGE_LIBV4L_UTILS=y plus resolved deps BR2_PACKAGE_HAS_LIBUDEV=y BR2_PACKAGE_ALSA_LIB=y BR2_PACKAGE_JPEG=y BR2_PACKAGE_ZLIB=y (meson log -Dlibdvbv5=enabled -Djpeg=enabled -Dv4l-utils=true) Builds make -C buildroot can-utils rc0 target binaries cansend29952B candump39864B cangen47712B present make -C buildroot libv4l rc0 target binaries dvbv5-zap48304B dvbv5-scan30888B dvb-fe-tool22384B v4l2-ctl607696B present Counts enabled2 packages build-proof2/2 PASS skipped2 no-symbol (iio-sensor-proxy evdi)+tvheadend skipped per instruction.
+Report can-utils ENABLED build-level proof DVB/V4L tools ENABLED via BR2_PACKAGE_LIBV4L+BR2_PACKAGE_LIBV4L_UTILS (v4l-utils package this tree parent LIBV4L line required utils symbol inside if BR2_PACKAGE_LIBV4L) build-level proof BR2_PACKAGE_DVB_APPS does not exist here BR2_PACKAGE_V4L_UTILS not symbol this tree iio-sensor-proxy SKIPPED no package directory no symbol this Buildroot tree (not sourced package/Config.in only libiio exists) enabling needs vendored external package outside defconfig-only partition do not invent symbol evdi SKIPPED no symbol/package DisplayLink DL-4k path out-of-tree (displaylink-evdi kernel module+libevdi userspace) needs external module package like NVIDIA pattern separate task only kernel UDL path exists today per docs/HARDWARE.md:88 tvheadend exists tree skipped as instructed (huge) Risk configure+both builds ran while unrelated full build shared same output dir reruns clean rc0 full-image rebuild by manager remains final proof.
+
+Reply: findings first (path:line, what breaks, why), then exactly:
+Agent: v1
+Status: PASS | ISSUES | incomplete
+Evidence: <commands and pass/fail/skip counts>
+Issues: <numbered list, or none>
+
+===== stage 1 'verify' - agent v2 (2 of 2) =====
+Dispatch as: bulba-verifier (fresh context, read-only)
+Task userspace-gaps - stage 1 'verify' (parallel) - agent v2 (2 of 2)
+
+ANGLE: behaviour under package symbols absent deps dropped
+You own only this angle. Other agents cover different angles; do not duplicate them.
+
+RULES
+- Read-only: never edit, fix, or commit.
+- Run every command yourself. No claim counts without fresh output in your reply.
+- Do not weaken, skip, delete, or xfail a test or fixture.
+- A missing acceptance check is ISSUES. If evidence is unavailable, return incomplete.
+- incomplete does not count as a pass; the stage stays open.
+
+PREVIOUS STAGE REPORTS (claims to verify, not truth)
+### i1 - enable can-utils iio-sensor-proxy dvb tools configure proof
+# userspace-gaps i1 (general) — implementer report
+
+Facts make configure rc0 direct rerun (first run with >/tmp/... redirect returned rc1 empty log/make: write error stdout identical harness stdout issue first can-utils build rerun rc0) One concurrent full build already running same buildroot/output during commands no failure observed Disk ended44G avail (started45G) concurrent builds main consumer.
+
+Agent: i1
+Status: PASS
+Evidence: grep Config.in BR2_PACKAGE_CAN_UTILS=y buildroot/package/can-utils/Config.in:1 no BR2_PACKAGE_V4L_UTILS BR2_PACKAGE_DVB_APPS BR2_PACKAGE_IIO_SENSOR_PROXY \bevdi\b anywhere buildroot/package (0 matches12032 files searched Buildroot2026.08.2) actual v4l-utils symbol BR2_PACKAGE_LIBV4L_UTILS buildroot/package/libv4l/Config.in:21 (help lists dvb-fe-tool dvbv5-zap dvbv5-scan v4l2-ctl) Defconfig diff+3 lines only config/bulba_defconfig (BR2_PACKAGE_CAN_UTILS=y BR2_PACKAGE_LIBV4L=y BR2_PACKAGE_LIBV4L_UTILS=y) make configure rc0 Resolved buildroot/.config BR2_PACKAGE_CAN_UTILS=y BR2_PACKAGE_LIBV4L=y BR2_PACKAGE_LIBV4L_UTILS=y plus resolved deps BR2_PACKAGE_HAS_LIBUDEV=y BR2_PACKAGE_ALSA_LIB=y BR2_PACKAGE_JPEG=y BR2_PACKAGE_ZLIB=y (meson log -Dlibdvbv5=enabled -Djpeg=enabled -Dv4l-utils=true) Builds make -C buildroot can-utils rc0 target binaries cansend29952B candump39864B cangen47712B present make -C buildroot libv4l rc0 target binaries dvbv5-zap48304B dvbv5-scan30888B dvb-fe-tool22384B v4l2-ctl607696B present Counts enabled2 packages build-proof2/2 PASS skipped2 no-symbol (iio-sensor-proxy evdi)+tvheadend skipped per instruction.
+Report can-utils ENABLED build-level proof DVB/V4L tools ENABLED via BR2_PACKAGE_LIBV4L+BR2_PACKAGE_LIBV4L_UTILS (v4l-utils package this tree parent LIBV4L line required utils symbol inside if BR2_PACKAGE_LIBV4L) build-level proof BR2_PACKAGE_DVB_APPS does not exist here BR2_PACKAGE_V4L_UTILS not symbol this tree iio-sensor-proxy SKIPPED no package directory no symbol this Buildroot tree (not sourced package/Config.in only libiio exists) enabling needs vendored external package outside defconfig-only partition do not invent symbol evdi SKIPPED no symbol/package DisplayLink DL-4k path out-of-tree (displaylink-evdi kernel module+libevdi userspace) needs external module package like NVIDIA pattern separate task only kernel UDL path exists today per docs/HARDWARE.md:88 tvheadend exists tree skipped as instructed (huge) Risk configure+both builds ran while unrelated full build shared same output dir reruns clean rc0 full-image rebuild by manager remains final proof.
+
+Reply: findings first (path:line, what breaks, why), then exactly:
+Agent: v2
+Status: PASS | ISSUES | incomplete
+Evidence: <commands and pass/fail/skip counts>
+Issues: <numbered list, or none>
+
