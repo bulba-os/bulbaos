@@ -1,0 +1,58 @@
+===== stage 1 'verify' - agent v1 (1 of 2) =====
+Dispatch as: bulba-reviewer (fresh context, read-only)
+Task uki-first-installer - stage 1 'verify' (parallel) - agent v1 (1 of 2)
+
+ANGLE: claims against code tests tampering
+You own only this angle. Other agents cover different angles; do not duplicate them.
+
+RULES
+- Read-only: never edit, fix, or commit.
+- Run every command yourself. No claim counts without fresh output in your reply.
+- Do not weaken, skip, delete, or xfail a test or fixture.
+- A missing acceptance check is ISSUES. If evidence is unavailable, return incomplete.
+- incomplete does not count as a pass; the stage stays open.
+
+PREVIOUS STAGE REPORTS (claims to verify, not truth)
+### i1 - installer copies signed UKI both loaders cmdline alignment
+# uki-first-installer i1 (general retry) — implementer report
+
+Agent: i1
+Status: PASS
+Evidence: Partial state assessed first via git diff 4 files: previous agent edits correct+complete substance kept except one fix (mkiso-uefi.sh fallback path hard-coded buildroot/output ignoring BR_OUT; aligned ${BR_OUT:-$ROOT/buildroot/output}). bash -n all 4 OK. Re-ran scripts/build-uki.sh (10.8s): both UKIs built signed verified; sbverify --cert keys/db.crt OK both; embedded cmdlines extracted live unchanged (281B root=LABEL=BULBAOS-ROOT ... resume=LABEL=BULBAOS-SWAP) installed (358B root=LABEL=BULBAOS-A rootflags=subvol=@root rw quiet loglevel=0 splash ... resume=LABEL=BULBAOS-SWAP). PATH-stub fixture (/tmp/opencode/bulba-fixture/run.sh real installer unshare+chroot destructive stubbed): 24 pass/0 fail — systemd-boot + rEFInd branches exit0 ESP EFI/Linux/bulbaos.efi byte-identical signed installed UKI entries linux/loader /EFI/Linux/bulbaos.efi no initrd/options/root= lines no raw kernel/initrd ESP rEFInd drivers/icons/fallback kept mkfs.btrfs -L BULBAOS-A stub log; missing-UKI + unsigned-UKI (unsigned stub PE) both abort nonzero before any wipefs. Disk 73G before/after no ISO/QEMU build. Full QEMU install pending verifier/manager gate.
+Report: Design verified e2e. (1) build-uki build_one() live bulba.efi unchanged cmdline + installed bulbaos-installed.efi installed cmdline ukify signed --sign-efi double-verified signing/verify failure die nonzero. (2) mkiso.sh stages signed installed UKI $ISODIR/EFI/Linux/bulbaos-installed.efi (→/bulba/bootmnt/EFI/Linux/... bootmnt bind medium); mkiso-uefi copies ESP same path verifies when signing. Installer fallback squashfs /bulba/rootfs/usr/share/bulba/bulbaos-installed.efi. (3) Installer fail-closed before partitioning UKI missing/empty PE security dir (od parse coreutils confirmed live rootfs + sbverify when available). Label installer mkfs.btrfs -L BULBAOS-ROOT→-L BULBAOS-A match UKI cmdline (spec/r18 LABEL scheme) fstab PARTUUID nothing else old label. Raw kernel/initrd may exist extracted system deliberately not copied ESP no entry references. Files partition only bulba-install.sh build-uki.sh mkiso.sh mkiso-uefi.sh. Follow-up outside partition sign-secureboot.sh default sweep lists bulba.efi not bulbaos-installed.efi harmless today (build-uki signs/verifies directly) worth adding next touch.
+
+Reply: findings first (path:line, what breaks, why), then exactly:
+Agent: v1
+Status: PASS | ISSUES | incomplete
+Evidence: <commands and pass/fail/skip counts>
+Issues: <numbered list, or none>
+
+===== stage 1 'verify' - agent v2 (2 of 2) =====
+Dispatch as: bulba-verifier (fresh context, read-only)
+Task uki-first-installer - stage 1 'verify' (parallel) - agent v2 (2 of 2)
+
+ANGLE: behaviour under live UKI wrong-label fallback unsigned artifact
+You own only this angle. Other agents cover different angles; do not duplicate them.
+
+RULES
+- Read-only: never edit, fix, or commit.
+- Run every command yourself. No claim counts without fresh output in your reply.
+- Do not weaken, skip, delete, or xfail a test or fixture.
+- A missing acceptance check is ISSUES. If evidence is unavailable, return incomplete.
+- incomplete does not count as a pass; the stage stays open.
+
+PREVIOUS STAGE REPORTS (claims to verify, not truth)
+### i1 - installer copies signed UKI both loaders cmdline alignment
+# uki-first-installer i1 (general retry) — implementer report
+
+Agent: i1
+Status: PASS
+Evidence: Partial state assessed first via git diff 4 files: previous agent edits correct+complete substance kept except one fix (mkiso-uefi.sh fallback path hard-coded buildroot/output ignoring BR_OUT; aligned ${BR_OUT:-$ROOT/buildroot/output}). bash -n all 4 OK. Re-ran scripts/build-uki.sh (10.8s): both UKIs built signed verified; sbverify --cert keys/db.crt OK both; embedded cmdlines extracted live unchanged (281B root=LABEL=BULBAOS-ROOT ... resume=LABEL=BULBAOS-SWAP) installed (358B root=LABEL=BULBAOS-A rootflags=subvol=@root rw quiet loglevel=0 splash ... resume=LABEL=BULBAOS-SWAP). PATH-stub fixture (/tmp/opencode/bulba-fixture/run.sh real installer unshare+chroot destructive stubbed): 24 pass/0 fail — systemd-boot + rEFInd branches exit0 ESP EFI/Linux/bulbaos.efi byte-identical signed installed UKI entries linux/loader /EFI/Linux/bulbaos.efi no initrd/options/root= lines no raw kernel/initrd ESP rEFInd drivers/icons/fallback kept mkfs.btrfs -L BULBAOS-A stub log; missing-UKI + unsigned-UKI (unsigned stub PE) both abort nonzero before any wipefs. Disk 73G before/after no ISO/QEMU build. Full QEMU install pending verifier/manager gate.
+Report: Design verified e2e. (1) build-uki build_one() live bulba.efi unchanged cmdline + installed bulbaos-installed.efi installed cmdline ukify signed --sign-efi double-verified signing/verify failure die nonzero. (2) mkiso.sh stages signed installed UKI $ISODIR/EFI/Linux/bulbaos-installed.efi (→/bulba/bootmnt/EFI/Linux/... bootmnt bind medium); mkiso-uefi copies ESP same path verifies when signing. Installer fallback squashfs /bulba/rootfs/usr/share/bulba/bulbaos-installed.efi. (3) Installer fail-closed before partitioning UKI missing/empty PE security dir (od parse coreutils confirmed live rootfs + sbverify when available). Label installer mkfs.btrfs -L BULBAOS-ROOT→-L BULBAOS-A match UKI cmdline (spec/r18 LABEL scheme) fstab PARTUUID nothing else old label. Raw kernel/initrd may exist extracted system deliberately not copied ESP no entry references. Files partition only bulba-install.sh build-uki.sh mkiso.sh mkiso-uefi.sh. Follow-up outside partition sign-secureboot.sh default sweep lists bulba.efi not bulbaos-installed.efi harmless today (build-uki signs/verifies directly) worth adding next touch.
+
+Reply: findings first (path:line, what breaks, why), then exactly:
+Agent: v2
+Status: PASS | ISSUES | incomplete
+Evidence: <commands and pass/fail/skip counts>
+Issues: <numbered list, or none>
+
