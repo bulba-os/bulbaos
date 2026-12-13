@@ -1,0 +1,76 @@
+===== stage 3 'verify' - agent v1 (1 of 2) =====
+Dispatch as: bulba-reviewer (fresh context, read-only)
+Task resume-hardening - stage 3 'verify' (parallel) - agent v1 (1 of 2)
+
+ANGLE: claims against code tests tampering
+You own only this angle. Other agents cover different angles; do not duplicate them.
+
+RULES
+- Read-only: never edit, fix, or commit.
+- Run every command yourself. No claim counts without fresh output in your reply.
+- Do not weaken, skip, delete, or xfail a test or fixture.
+- A missing acceptance check is ISSUES. If evidence is unavailable, return incomplete.
+- incomplete does not count as a pass; the stage stays open.
+
+PREVIOUS STAGE REPORTS (claims to verify, not truth)
+### f2 - paused flag active definition activate redraw frame proof
+# resume-hardening fix2 f2 (general) — implementer report
+
+Fix complete. All verifier issues addressed de/bulba-comp/src/udev.rs only (+/tmp/opencode/suspend-smoke.py patched double screendump longer post-activate settle guest fb/dri readback). render.rs dirty git status i1 pre-existing untouched. No git ops. Disk guard cleaned build/test-tmp/boot-timeline-*+bulba-uefi-test-* (39G→46G) before building.
+1. Active definition backend_is_active(activated_ok,last_success_frame,has_surface,excluded,activate_failed_pending) udev.rs:207 active only if (activated_ok current activation OR frame committed since pause) AND ≥1 surface AND not excluded AND no failed activate pending. Replaces proxy old udev.rs:1776 (now snapshot udev.rs:1862ff). New per-backend state session_activated_ok+last_success_frame (cleared PauseSession set frame/render success udev.rs:1692,1997). Activate-time bound after backend loop backends non-empty none active → error log+running=false (zero-surface failed backend can exit instead polling forever). Headless secondary (activate Ok zero surfaces) never counts active — table test covered.
+2. Paused flag UdevData.session_paused (udev.rs:248) set PauseSession cleared ActivateSession. DeviceInactive uncounted only paused (snapshot udev.rs:1862) device_inactive_action(prev,other_active,session_paused) udev.rs:181 Reschedule unconditionally paused ladder otherwise regardless activate_failed/activate-success/hotplug. activate_failed cleared first successful frame both frame_finish Ok (udev.rs:1692) render_surface Ok (udev.rs:1997) adjacent existing counter resets lease resume stays success-gated activate.
+3. Frame restoration root cause proven code read ActivateSession never called Smithay DrmCompositor::reset_state damage tracker stayed empty render_frame returned is_empty no queue_frame/commit post-activate (Smithay0.7.0 compositor/mod.rs:2511-2526 documents reset_state post-reactivation forced-frame call reset_pending→Full frame→never empty mod.rs:997-1002,2389-2397). Fix udev.rs:564 per-surface reset_state()+reset_buffers() activate success. reset_buffers proved necessary run3 (reset_state only) still placeholder kernel re-committed same fb=46 virtio-gpu skips flush unchanged fb QEMU texture stayed placeholder. Run4 fb=53 (new buffers)→desktop.
+
+Agent: f2
+Status: PASS
+Evidence: Tests/gates new run cargo test de/ 58 passed 0 failed (56 baseline+2 new backend_activity_table device_inactive_paused_always_reschedules_uncounted bulba-comp17/17) build-de-target RC=0 make iso RC=0 (bulbaos.iso rebuilt) uefi-install RC=0 full PASS incl "PASS: live install and persistent-NVRAM installed boot (systemd-boot)" + recovery gate PASS (run twice both builds). QEMU smoke run4 new build RC=0 same pids pre/post (bulba-comp308 bulba-shell341). Comp-log verbatim guest /run/bulba-session/bulba-comp.log:
+2026-12-13T07:15:01.895441Z INFO bulba_comp::udev: resuming session
+2026-12-13T07:15:01.901276Z INFO bulba_comp::udev: forced full redraw after activate (reset_state) node=...forced=1
+2026-12-13T07:15:01.901319Z INFO bulba_comp::udev: session activated (libinput + DRM backends) elapsed=5.882467ms
+PPM run4 before.ppm md5 8327f42c53520e1499339cb7cb72e7d3 1023914 nonblack px after.ppm identical md5 1023914 after2.ppm (5s later) identical again. Placeholder signature (684px grey md5 ca29f9d3…) runs1-3 absent run4. Guest /dev/fb0 readback all-zero both sides (virtio fbdev doesn't mirror DRM scanout inconclusive by construction) kernel debugfs fb=46→53 confirms new scanout buffers committed post-activate.
+Report udev.rs only Real per-backend activity algebra (backend_is_active udev.rs:207) replaces has_other_active_backend proxy activate-time ExitClean no backend active. Explicit session_paused (udev.rs:248) gates uncounted DeviceInactive activate_failed cleared first successful frame (udev.rs:1692,1997). ActivateSession forces reset_state+reset_buffers per surface (udev.rs:564) reset_state alone insufficient virtio-gpu (same-fb no-flush fb=46 placeholder runs1-3) with reset_buffers fb=53 desktop restored md5-identical. Risks HW S3/NVIDIA unverified (QEMU virtio only) multi-GPU/headless-secondary algebra unit-tested not HW-reproduced clean-exit relies existing session relaunch model.
+
+Reply: findings first (path:line, what breaks, why), then exactly:
+Agent: v1
+Status: PASS | ISSUES | incomplete
+Evidence: <commands and pass/fail/skip counts>
+Issues: <numbered list, or none>
+
+===== stage 3 'verify' - agent v2 (2 of 2) =====
+Dispatch as: bulba-verifier (fresh context, read-only)
+Task resume-hardening - stage 3 'verify' (parallel) - agent v2 (2 of 2)
+
+ANGLE: behaviour under resume errors DRM reset device loss
+You own only this angle. Other agents cover different angles; do not duplicate them.
+
+RULES
+- Read-only: never edit, fix, or commit.
+- Run every command yourself. No claim counts without fresh output in your reply.
+- Do not weaken, skip, delete, or xfail a test or fixture.
+- A missing acceptance check is ISSUES. If evidence is unavailable, return incomplete.
+- incomplete does not count as a pass; the stage stays open.
+
+PREVIOUS STAGE REPORTS (claims to verify, not truth)
+### f2 - paused flag active definition activate redraw frame proof
+# resume-hardening fix2 f2 (general) — implementer report
+
+Fix complete. All verifier issues addressed de/bulba-comp/src/udev.rs only (+/tmp/opencode/suspend-smoke.py patched double screendump longer post-activate settle guest fb/dri readback). render.rs dirty git status i1 pre-existing untouched. No git ops. Disk guard cleaned build/test-tmp/boot-timeline-*+bulba-uefi-test-* (39G→46G) before building.
+1. Active definition backend_is_active(activated_ok,last_success_frame,has_surface,excluded,activate_failed_pending) udev.rs:207 active only if (activated_ok current activation OR frame committed since pause) AND ≥1 surface AND not excluded AND no failed activate pending. Replaces proxy old udev.rs:1776 (now snapshot udev.rs:1862ff). New per-backend state session_activated_ok+last_success_frame (cleared PauseSession set frame/render success udev.rs:1692,1997). Activate-time bound after backend loop backends non-empty none active → error log+running=false (zero-surface failed backend can exit instead polling forever). Headless secondary (activate Ok zero surfaces) never counts active — table test covered.
+2. Paused flag UdevData.session_paused (udev.rs:248) set PauseSession cleared ActivateSession. DeviceInactive uncounted only paused (snapshot udev.rs:1862) device_inactive_action(prev,other_active,session_paused) udev.rs:181 Reschedule unconditionally paused ladder otherwise regardless activate_failed/activate-success/hotplug. activate_failed cleared first successful frame both frame_finish Ok (udev.rs:1692) render_surface Ok (udev.rs:1997) adjacent existing counter resets lease resume stays success-gated activate.
+3. Frame restoration root cause proven code read ActivateSession never called Smithay DrmCompositor::reset_state damage tracker stayed empty render_frame returned is_empty no queue_frame/commit post-activate (Smithay0.7.0 compositor/mod.rs:2511-2526 documents reset_state post-reactivation forced-frame call reset_pending→Full frame→never empty mod.rs:997-1002,2389-2397). Fix udev.rs:564 per-surface reset_state()+reset_buffers() activate success. reset_buffers proved necessary run3 (reset_state only) still placeholder kernel re-committed same fb=46 virtio-gpu skips flush unchanged fb QEMU texture stayed placeholder. Run4 fb=53 (new buffers)→desktop.
+
+Agent: f2
+Status: PASS
+Evidence: Tests/gates new run cargo test de/ 58 passed 0 failed (56 baseline+2 new backend_activity_table device_inactive_paused_always_reschedules_uncounted bulba-comp17/17) build-de-target RC=0 make iso RC=0 (bulbaos.iso rebuilt) uefi-install RC=0 full PASS incl "PASS: live install and persistent-NVRAM installed boot (systemd-boot)" + recovery gate PASS (run twice both builds). QEMU smoke run4 new build RC=0 same pids pre/post (bulba-comp308 bulba-shell341). Comp-log verbatim guest /run/bulba-session/bulba-comp.log:
+2026-12-13T07:15:01.895441Z INFO bulba_comp::udev: resuming session
+2026-12-13T07:15:01.901276Z INFO bulba_comp::udev: forced full redraw after activate (reset_state) node=...forced=1
+2026-12-13T07:15:01.901319Z INFO bulba_comp::udev: session activated (libinput + DRM backends) elapsed=5.882467ms
+PPM run4 before.ppm md5 8327f42c53520e1499339cb7cb72e7d3 1023914 nonblack px after.ppm identical md5 1023914 after2.ppm (5s later) identical again. Placeholder signature (684px grey md5 ca29f9d3…) runs1-3 absent run4. Guest /dev/fb0 readback all-zero both sides (virtio fbdev doesn't mirror DRM scanout inconclusive by construction) kernel debugfs fb=46→53 confirms new scanout buffers committed post-activate.
+Report udev.rs only Real per-backend activity algebra (backend_is_active udev.rs:207) replaces has_other_active_backend proxy activate-time ExitClean no backend active. Explicit session_paused (udev.rs:248) gates uncounted DeviceInactive activate_failed cleared first successful frame (udev.rs:1692,1997). ActivateSession forces reset_state+reset_buffers per surface (udev.rs:564) reset_state alone insufficient virtio-gpu (same-fb no-flush fb=46 placeholder runs1-3) with reset_buffers fb=53 desktop restored md5-identical. Risks HW S3/NVIDIA unverified (QEMU virtio only) multi-GPU/headless-secondary algebra unit-tested not HW-reproduced clean-exit relies existing session relaunch model.
+
+Reply: findings first (path:line, what breaks, why), then exactly:
+Agent: v2
+Status: PASS | ISSUES | incomplete
+Evidence: <commands and pass/fail/skip counts>
+Issues: <numbered list, or none>
+
