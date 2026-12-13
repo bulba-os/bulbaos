@@ -1,0 +1,62 @@
+===== stage 3 'verify' - agent v1 (1 of 2) =====
+Dispatch as: bulba-reviewer (fresh context, read-only)
+Task timedated-pack - stage 3 'verify' (parallel) - agent v1 (1 of 2)
+
+ANGLE: claims against code tests tampering
+You own only this angle. Other agents cover different angles; do not duplicate them.
+
+RULES
+- Read-only: never edit, fix, or commit.
+- Run every command yourself. No claim counts without fresh output in your reply.
+- Do not weaken, skip, delete, or xfail a test or fixture.
+- A missing acceptance check is ISSUES. If evidence is unavailable, return incomplete.
+- incomplete does not count as a pass; the stage stays open.
+
+PREVIOUS STAGE REPORTS (claims to verify, not truth)
+### f2 - pack hostnamed binary core complete activation
+# timedated-pack fix2 f2 — implementer report
+
+Files changed: scripts/split-systemd.sh only, +1 line :47 (usr/lib/systemd/systemd-hostnamed \ after systemd-timedated :46 same pattern). Other git status modifications pre-existing untouched. No git ops.
+
+Agent: f2
+Status: PASS
+Evidence: df 73G (>15G) develop; binary exists buildroot/output/target/usr/lib/systemd/systemd-hostnamed -rwxr-xr-x 59416B unit ExecStart confirmed; grep before timedated/logind/resolved already packed (:46/:78/:94) hostnamed 0 hits no duplicates added. Test-first stub fixture (/tmp/opencode/f2-check.sh stub TOOL ROOT=real target RO OUT=/tmp): before exit1 7pass1fail (missing stage-core/systemd-hostnamed companions present). After bash -n ok sh -n ok (2pass); grep systemd-hostnamed 1 hit :47; fixture exit0 9 TOOLCALL 8/8 cmp stage-core (hostnamed binary timedated binary hostname1+timedate1 svc/conf hostnamed unit+socket) + extra 6/6 cmp stage-logind/stage-resolved (login1/resolve1 binary+companions). Total 14pass0fail after 0 skipped sources RO real target never real packing.
+Report: split-systemd.sh:47 added hostnamed pack core timedated pattern; hostname1 companions/unit/socket already staged core now binary-backed fixing 203/EXEC activation. Risk diff vs HEAD also prior f1 companions not this task. Deliberately not done real .bulb packing/install test; timesync1/network1 companions out scope as v2.
+
+Reply: findings first (path:line, what breaks, why), then exactly:
+Agent: v1
+Status: PASS | ISSUES | incomplete
+Evidence: <commands and pass/fail/skip counts>
+Issues: <numbered list, or none>
+
+===== stage 3 'verify' - agent v2 (2 of 2) =====
+Dispatch as: bulba-verifier (fresh context, read-only)
+Task timedated-pack - stage 3 'verify' (parallel) - agent v2 (2 of 2)
+
+ANGLE: behaviour under split package missing binary unit start
+You own only this angle. Other agents cover different angles; do not duplicate them.
+
+RULES
+- Read-only: never edit, fix, or commit.
+- Run every command yourself. No claim counts without fresh output in your reply.
+- Do not weaken, skip, delete, or xfail a test or fixture.
+- A missing acceptance check is ISSUES. If evidence is unavailable, return incomplete.
+- incomplete does not count as a pass; the stage stays open.
+
+PREVIOUS STAGE REPORTS (claims to verify, not truth)
+### f2 - pack hostnamed binary core complete activation
+# timedated-pack fix2 f2 — implementer report
+
+Files changed: scripts/split-systemd.sh only, +1 line :47 (usr/lib/systemd/systemd-hostnamed \ after systemd-timedated :46 same pattern). Other git status modifications pre-existing untouched. No git ops.
+
+Agent: f2
+Status: PASS
+Evidence: df 73G (>15G) develop; binary exists buildroot/output/target/usr/lib/systemd/systemd-hostnamed -rwxr-xr-x 59416B unit ExecStart confirmed; grep before timedated/logind/resolved already packed (:46/:78/:94) hostnamed 0 hits no duplicates added. Test-first stub fixture (/tmp/opencode/f2-check.sh stub TOOL ROOT=real target RO OUT=/tmp): before exit1 7pass1fail (missing stage-core/systemd-hostnamed companions present). After bash -n ok sh -n ok (2pass); grep systemd-hostnamed 1 hit :47; fixture exit0 9 TOOLCALL 8/8 cmp stage-core (hostnamed binary timedated binary hostname1+timedate1 svc/conf hostnamed unit+socket) + extra 6/6 cmp stage-logind/stage-resolved (login1/resolve1 binary+companions). Total 14pass0fail after 0 skipped sources RO real target never real packing.
+Report: split-systemd.sh:47 added hostnamed pack core timedated pattern; hostname1 companions/unit/socket already staged core now binary-backed fixing 203/EXEC activation. Risk diff vs HEAD also prior f1 companions not this task. Deliberately not done real .bulb packing/install test; timesync1/network1 companions out scope as v2.
+
+Reply: findings first (path:line, what breaks, why), then exactly:
+Agent: v2
+Status: PASS | ISSUES | incomplete
+Evidence: <commands and pass/fail/skip counts>
+Issues: <numbered list, or none>
+
