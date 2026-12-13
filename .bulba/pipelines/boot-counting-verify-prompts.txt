@@ -1,0 +1,66 @@
+===== stage 1 'verify' - agent v1 (1 of 2) =====
+Dispatch as: bulba-reviewer (fresh context, read-only)
+Task boot-counting-fallback - stage 1 'verify' (parallel) - agent v1 (1 of 2)
+
+ANGLE: claims against code tests tampering
+You own only this angle. Other agents cover different angles; do not duplicate them.
+
+RULES
+- Read-only: never edit, fix, or commit.
+- Run every command yourself. No claim counts without fresh output in your reply.
+- Do not weaken, skip, delete, or xfail a test or fixture.
+- A missing acceptance check is ISSUES. If evidence is unavailable, return incomplete.
+- incomplete does not count as a pass; the stage stays open.
+
+PREVIOUS STAGE REPORTS (claims to verify, not truth)
+### i1 - boot counting tries installer entries fallback test broken UKI
+# boot-counting i1 (general) — implementer report
+
+systemd-boot boot counting implemented proven QEMU. Syntax/lifecycle source in-tree systemd258.12 buildroot/output/build/systemd-258.12/man/systemd-boot.xml "Automatic Boot Assessment" + src/boot/boot.c:1149-1192,1647-1712,1715-1800,3141 + src/bless-boot/bless-boot-generator.c:48-50. Pattern <id>+<tries-left>[-<tries-done>].conf id strips counters attempts decrement (bulba+3.conf→+2-1→+1-2→+0-3 bad) bad sorts after good/indeterminate config_find_entry first glob match sorted order. Success path no installer symlink generator (verified present target) auto-pulls systemd-bless-boot.service from basic.target when LoaderBootCountPath set service renames counted entry plain bulba.conf (good). Installer fails closed if generator/service missing.
+Design bulba-install:393 default bulba*.conf entry bulba+3.conf:400. Recovery deliberately uncounted (bulba-recovery.conf) generator never pulls bless into rescue.target (generator.c:48-50) counted recovery would burn try per rescue boot never reset last resort bad after3 rescues. Fallback uncounted good recovery entry first-glob-match once normal bad pinning default bulba.conf alone would defeat bad entry stripped id still matches. rEFInd+bulba-boot branches untouched entry names stable.
+Test mechanism rename blessed entry bulba+1.conf truncate ESP UKI 4096 bytes rescue root shell restoring installer default setup only. Attempt1 bumps bulba+0-1.conf load fails loader reboot-on-error exits VM attempt2 reaches recovery gate no manual default rewrite (systemd-boot GOP-only proof attempt count+rescue-shell ESP listing). Helpers extracted (recovery_gate_unlock rescue_reboot serial_clean_lines test:63,131) last fixes OSC-glued first line failed first run ESP assertion (bless had actually worked). Full gates systemd-boot PASS transcript markers B12 normal-path PASS: successful boot blessed counted entry to bulba.conf B12 attempt1: broken normal entry attempted... VM exited rc=0 B12 fallback PASS: recovery gate reached on attempt2 of3 B12 PASS: broken counted entry exhausted to bulba+0-1.conf (bad)... loader.conf 'default bulba*.conf' unchanged UKI4096 bytes fallback serial password occurrences=0 rEFInd PASS SKIP: B12 boot counting N/A for rEFInd. ISO rebuilt incrementally mkiso.sh (1m45s contains bulba+3.conf×2 target installer). Risks recovery-uncounted deviates counted-recovery suggestion (justified proven over3 rescue boots one gate) no git ops concurrent agents de/bulba-comp/* de/bulba-settings edits+ISO rebuild (sha changed between two gates) untouched.
+
+Agent: i1
+Status: PASS
+Evidence: bash -n installer OK py_compile -W error::SyntaxWarning OK (0 warnings) QEMU systemd-boot gate PASS (attempt2 of3 B12 PASS marker artifacts bulba-uefi-test-yraccnfj) QEMU rEFInd gate PASS+B12 SKIP line (bulba-uefi-test-5_d0xfms) first systemd run failed only OSC-glued serial line parsing fixed rerun PASS
+Report installer (+35/-3 counted bulba+3.conf default bulba*.conf bless prereq fail-closed uncounted recovery rationale) test only (275-line diff helpers normal-path bless assertion B12+1/truncate fallback segment B07 default update) boot/ logic read-only unchanged.
+
+Reply: findings first (path:line, what breaks, why), then exactly:
+Agent: v1
+Status: PASS | ISSUES | incomplete
+Evidence: <commands and pass/fail/skip counts>
+Issues: <numbered list, or none>
+
+===== stage 1 'verify' - agent v2 (2 of 2) =====
+Dispatch as: bulba-verifier (fresh context, read-only)
+Task boot-counting-fallback - stage 1 'verify' (parallel) - agent v2 (2 of 2)
+
+ANGLE: behaviour under tries exhaustion broken UKI successful boot reset
+You own only this angle. Other agents cover different angles; do not duplicate them.
+
+RULES
+- Read-only: never edit, fix, or commit.
+- Run every command yourself. No claim counts without fresh output in your reply.
+- Do not weaken, skip, delete, or xfail a test or fixture.
+- A missing acceptance check is ISSUES. If evidence is unavailable, return incomplete.
+- incomplete does not count as a pass; the stage stays open.
+
+PREVIOUS STAGE REPORTS (claims to verify, not truth)
+### i1 - boot counting tries installer entries fallback test broken UKI
+# boot-counting i1 (general) — implementer report
+
+systemd-boot boot counting implemented proven QEMU. Syntax/lifecycle source in-tree systemd258.12 buildroot/output/build/systemd-258.12/man/systemd-boot.xml "Automatic Boot Assessment" + src/boot/boot.c:1149-1192,1647-1712,1715-1800,3141 + src/bless-boot/bless-boot-generator.c:48-50. Pattern <id>+<tries-left>[-<tries-done>].conf id strips counters attempts decrement (bulba+3.conf→+2-1→+1-2→+0-3 bad) bad sorts after good/indeterminate config_find_entry first glob match sorted order. Success path no installer symlink generator (verified present target) auto-pulls systemd-bless-boot.service from basic.target when LoaderBootCountPath set service renames counted entry plain bulba.conf (good). Installer fails closed if generator/service missing.
+Design bulba-install:393 default bulba*.conf entry bulba+3.conf:400. Recovery deliberately uncounted (bulba-recovery.conf) generator never pulls bless into rescue.target (generator.c:48-50) counted recovery would burn try per rescue boot never reset last resort bad after3 rescues. Fallback uncounted good recovery entry first-glob-match once normal bad pinning default bulba.conf alone would defeat bad entry stripped id still matches. rEFInd+bulba-boot branches untouched entry names stable.
+Test mechanism rename blessed entry bulba+1.conf truncate ESP UKI 4096 bytes rescue root shell restoring installer default setup only. Attempt1 bumps bulba+0-1.conf load fails loader reboot-on-error exits VM attempt2 reaches recovery gate no manual default rewrite (systemd-boot GOP-only proof attempt count+rescue-shell ESP listing). Helpers extracted (recovery_gate_unlock rescue_reboot serial_clean_lines test:63,131) last fixes OSC-glued first line failed first run ESP assertion (bless had actually worked). Full gates systemd-boot PASS transcript markers B12 normal-path PASS: successful boot blessed counted entry to bulba.conf B12 attempt1: broken normal entry attempted... VM exited rc=0 B12 fallback PASS: recovery gate reached on attempt2 of3 B12 PASS: broken counted entry exhausted to bulba+0-1.conf (bad)... loader.conf 'default bulba*.conf' unchanged UKI4096 bytes fallback serial password occurrences=0 rEFInd PASS SKIP: B12 boot counting N/A for rEFInd. ISO rebuilt incrementally mkiso.sh (1m45s contains bulba+3.conf×2 target installer). Risks recovery-uncounted deviates counted-recovery suggestion (justified proven over3 rescue boots one gate) no git ops concurrent agents de/bulba-comp/* de/bulba-settings edits+ISO rebuild (sha changed between two gates) untouched.
+
+Agent: i1
+Status: PASS
+Evidence: bash -n installer OK py_compile -W error::SyntaxWarning OK (0 warnings) QEMU systemd-boot gate PASS (attempt2 of3 B12 PASS marker artifacts bulba-uefi-test-yraccnfj) QEMU rEFInd gate PASS+B12 SKIP line (bulba-uefi-test-5_d0xfms) first systemd run failed only OSC-glued serial line parsing fixed rerun PASS
+Report installer (+35/-3 counted bulba+3.conf default bulba*.conf bless prereq fail-closed uncounted recovery rationale) test only (275-line diff helpers normal-path bless assertion B12+1/truncate fallback segment B07 default update) boot/ logic read-only unchanged.
+
+Reply: findings first (path:line, what breaks, why), then exactly:
+Agent: v2
+Status: PASS | ISSUES | incomplete
+Evidence: <commands and pass/fail/skip counts>
+Issues: <numbered list, or none>
+
