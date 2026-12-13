@@ -1,0 +1,70 @@
+===== stage 1 'verify' - agent v1 (1 of 2) =====
+Dispatch as: bulba-reviewer (fresh context, read-only)
+Task capture-librsvg-patch - stage 1 'verify' (parallel) - agent v1 (1 of 2)
+
+ANGLE: claims against code tests tampering
+You own only this angle. Other agents cover different angles; do not duplicate them.
+
+RULES
+- Read-only: never edit, fix, or commit.
+- Run every command yourself. No claim counts without fresh output in your reply.
+- Do not weaken, skip, delete, or xfail a test or fixture.
+- A missing acceptance check is ISSUES. If evidence is unavailable, return incomplete.
+- incomplete does not count as a pass; the stage stays open.
+
+PREVIOUS STAGE REPORTS (claims to verify, not truth)
+### i1 - librsvg tree edit captured as patch clean tree equality
+# capture-librsvg-patch i1 (general) — implementer report
+
+Created patches/buildroot/0008-librsvg-no-tools.patch only (number0008 free others patches0001,0002x2,0003,0005,0006,0007). Generated temp git repo upstream buildroot-2026.08.2/package/librsvg/librsvg.mk committed tree file byte-copied git diff uniform a/package/librsvg/librsvg.mk paths siblings0005/0007.
+Drift diff -r pristine package/librsvg vs tree buildroot/package/librsvg ONLY librsvg.mk differing (Config.in librsvg.hash 0001-gdk-pixbuf patch identical). Hand edits folded verbatim HOST_LIBRSVG_CONF_OPTS=--enable-introspection=no --disable-tools + post-patch hook block define LIBRSVG_DISABLE_CONVERT / sed -i 's/^bin_PROGRAMS = rsvg-convert.*/bin_PROGRAMS =/' $(@D)/Makefile.am / endef / LIBRSVG_POST_PATCH_HOOKS += LIBRSVG_DISABLE_CONVERT / HOST_LIBRSVG_POST_PATCH_HOOKS += LIBRSVG_DISABLE_CONVERT (blank-line spacing tree). Note LIBRSVG_CONF_OPTS --disable-tools already upstream unchanged.
+Tests pristine temp apply forward git apply --check/apply rc0 diff -r vs tree librsvg identical rc0 reverse --check/--reverse rc0 byte-identical upstream (sha256 fd4efaf2... matches pristine). Real tree GIT_CEILING_DIRECTORIES=/home/sehaxe/bulbaos git -C buildroot apply --reverse --check rc0 forward check rc1 expected (already applied).
+make configure genuine delete-check backed up tree mk (sha256 e9e3bcc4...) reverted tree mk pristine (fd4efaf2...) ran make configure rc0 loop forward-applied0008 after configure tree mk sha256 e9e3bcc4... byte-identical backup cmp rc0 unchanged hand-edited state reproduced pristine.
+Full audit copied pristine buildroot /tmp/opencode/librsvg0008-audit/br applied all9 patches loop order each APPLY rc=0 (9/9 0 fail 0 skip). Patch-touched scope (29 paths patch headers) 28 IDENTICAL vs real tree 1 BOTH-ABSENT explained (package/nvidia-driver/0001-use-LDFLAGS.patch deleted by0002-nvidia absent both). Full-tree diff beyond scope only build artifacts (build logs .config defconfig copies __pycache__) plus known mesa3d note tree lacks upstream package/mesa3d/0004-src-util-u_math.c-...patch+0005-src-intel-compiler-...patch (pre-existing not patch-touched). git status only ?? patches/buildroot/0008-librsvg-no-tools.patch develop no git ops.
+
+Agent: i1
+Status: PASS
+Evidence: diff -r pristine vs tree librsvg rc1 (only librsvg.mk) pristine fwd-check/fwd rc0+diff identical rc0 rev-check/rev rc0+sha256 fd4efaf2 upstream identical tree GIT_CEILING reverse-check rc0 make configure rc0 after revert-to-pristine tree mk cmp identical rc0 audit9/9 patches rc0 touched scope28 identical/1 both-absent(deleted-by-patch) mesa3d0004/0005 absence only other drift
+Report New file patches/buildroot/0008-librsvg-no-tools.patch (1 file26 lines) capturing hand edits verbatim HOST_LIBRSVG_CONF_OPTS gains --disable-tools+LIBRSVG_DISABLE_CONVERT post-patch hook (LIBRSVG+HOST) tree blank lines. No other librsvg drift. Risks mesa3d upstream0004/0005 patch-file absence tree remains uncaptured (outside partition pre-existing) none librsvg.
+
+Reply: findings first (path:line, what breaks, why), then exactly:
+Agent: v1
+Status: PASS | ISSUES | incomplete
+Evidence: <commands and pass/fail/skip counts>
+Issues: <numbered list, or none>
+
+===== stage 1 'verify' - agent v2 (2 of 2) =====
+Dispatch as: bulba-verifier (fresh context, read-only)
+Task capture-librsvg-patch - stage 1 'verify' (parallel) - agent v2 (2 of 2)
+
+ANGLE: behaviour under clean tree remaining drift audit
+You own only this angle. Other agents cover different angles; do not duplicate them.
+
+RULES
+- Read-only: never edit, fix, or commit.
+- Run every command yourself. No claim counts without fresh output in your reply.
+- Do not weaken, skip, delete, or xfail a test or fixture.
+- A missing acceptance check is ISSUES. If evidence is unavailable, return incomplete.
+- incomplete does not count as a pass; the stage stays open.
+
+PREVIOUS STAGE REPORTS (claims to verify, not truth)
+### i1 - librsvg tree edit captured as patch clean tree equality
+# capture-librsvg-patch i1 (general) — implementer report
+
+Created patches/buildroot/0008-librsvg-no-tools.patch only (number0008 free others patches0001,0002x2,0003,0005,0006,0007). Generated temp git repo upstream buildroot-2026.08.2/package/librsvg/librsvg.mk committed tree file byte-copied git diff uniform a/package/librsvg/librsvg.mk paths siblings0005/0007.
+Drift diff -r pristine package/librsvg vs tree buildroot/package/librsvg ONLY librsvg.mk differing (Config.in librsvg.hash 0001-gdk-pixbuf patch identical). Hand edits folded verbatim HOST_LIBRSVG_CONF_OPTS=--enable-introspection=no --disable-tools + post-patch hook block define LIBRSVG_DISABLE_CONVERT / sed -i 's/^bin_PROGRAMS = rsvg-convert.*/bin_PROGRAMS =/' $(@D)/Makefile.am / endef / LIBRSVG_POST_PATCH_HOOKS += LIBRSVG_DISABLE_CONVERT / HOST_LIBRSVG_POST_PATCH_HOOKS += LIBRSVG_DISABLE_CONVERT (blank-line spacing tree). Note LIBRSVG_CONF_OPTS --disable-tools already upstream unchanged.
+Tests pristine temp apply forward git apply --check/apply rc0 diff -r vs tree librsvg identical rc0 reverse --check/--reverse rc0 byte-identical upstream (sha256 fd4efaf2... matches pristine). Real tree GIT_CEILING_DIRECTORIES=/home/sehaxe/bulbaos git -C buildroot apply --reverse --check rc0 forward check rc1 expected (already applied).
+make configure genuine delete-check backed up tree mk (sha256 e9e3bcc4...) reverted tree mk pristine (fd4efaf2...) ran make configure rc0 loop forward-applied0008 after configure tree mk sha256 e9e3bcc4... byte-identical backup cmp rc0 unchanged hand-edited state reproduced pristine.
+Full audit copied pristine buildroot /tmp/opencode/librsvg0008-audit/br applied all9 patches loop order each APPLY rc=0 (9/9 0 fail 0 skip). Patch-touched scope (29 paths patch headers) 28 IDENTICAL vs real tree 1 BOTH-ABSENT explained (package/nvidia-driver/0001-use-LDFLAGS.patch deleted by0002-nvidia absent both). Full-tree diff beyond scope only build artifacts (build logs .config defconfig copies __pycache__) plus known mesa3d note tree lacks upstream package/mesa3d/0004-src-util-u_math.c-...patch+0005-src-intel-compiler-...patch (pre-existing not patch-touched). git status only ?? patches/buildroot/0008-librsvg-no-tools.patch develop no git ops.
+
+Agent: i1
+Status: PASS
+Evidence: diff -r pristine vs tree librsvg rc1 (only librsvg.mk) pristine fwd-check/fwd rc0+diff identical rc0 rev-check/rev rc0+sha256 fd4efaf2 upstream identical tree GIT_CEILING reverse-check rc0 make configure rc0 after revert-to-pristine tree mk cmp identical rc0 audit9/9 patches rc0 touched scope28 identical/1 both-absent(deleted-by-patch) mesa3d0004/0005 absence only other drift
+Report New file patches/buildroot/0008-librsvg-no-tools.patch (1 file26 lines) capturing hand edits verbatim HOST_LIBRSVG_CONF_OPTS gains --disable-tools+LIBRSVG_DISABLE_CONVERT post-patch hook (LIBRSVG+HOST) tree blank lines. No other librsvg drift. Risks mesa3d upstream0004/0005 patch-file absence tree remains uncaptured (outside partition pre-existing) none librsvg.
+
+Reply: findings first (path:line, what breaks, why), then exactly:
+Agent: v2
+Status: PASS | ISSUES | incomplete
+Evidence: <commands and pass/fail/skip counts>
+Issues: <numbered list, or none>
+
