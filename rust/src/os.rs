@@ -1121,6 +1121,17 @@ pub fn plan_update_for_root(root: &Path, bundle: &Path, key_path: &Path) -> Resu
     plan_update(bundle, key_path, &input)
 }
 
+/// A plan blocked only by free space can be retried after pruning old
+/// snapshots; every other blocked reason is final.
+fn space_blocked_only(plan: &PlanOutcome) -> bool {
+    plan.code != PLAN_READY
+        && !plan.blocked_reasons.is_empty()
+        && plan
+            .blocked_reasons
+            .iter()
+            .all(|r| r.starts_with("free-space:"))
+}
+
 // ---------------------------------------------------------------------------
 // A/B apply foundation: slot entries, rotation plans, update/confirm/rollback.
 // ---------------------------------------------------------------------------
@@ -1375,6 +1386,30 @@ fn rollback_source(
     }
 }
 
+/// What `rollback --plan` reasons about: [`reconcile_rotation`]'s decision
+/// without its renames, with the renames' effect on the subvolume listing
+/// applied, so the dry run reports the plan apply would take.
+fn rollback_view(state: &AbState, subvols: &[String]) -> Result<(AbState, Vec<String>)> {
+    let recovery = reconcile_decision(state, subvols);
+    if recovery.broken {
+        bail!("{}", broken_rotation_message(state));
+    }
+    let mut after = subvols.to_vec();
+    if recovery.promote_next {
+        after.retain(|s| s != SLOT_B_SUBVOL);
+        // Only promoted when @root is gone, so this cannot duplicate it.
+        after.push(SLOT_A_SUBVOL.to_string());
+    }
+    if recovery.promote_prev {
+        if let Some(prev) = journaled_prev(state) {
+            after.retain(|s| s != prev);
+            // Only promoted when @root is gone, so this cannot duplicate it.
+            after.push(SLOT_A_SUBVOL.to_string());
+        }
+    }
+    Ok((recovery.state, after))
+}
+
 pub fn rollback_plan(source: &RollbackSource, ts: u64) -> Vec<SlotOp> {
     let mut plan = Vec::new();
     match source {
@@ -1545,6 +1580,16 @@ pub fn render_ab_state(state: &AbState) -> String {
         AbState::Confirmed { prev } => format!("confirmed {prev}\n"),
         AbState::Restoring { prev } => format!("restoring {prev}\n"),
         AbState::Broken { line } => format!("{line}\n"),
+    }
+}
+
+/// The `prev` snapshot a journal state may still restore.
+fn journaled_prev(state: &AbState) -> Option<&str> {
+    match state {
+        AbState::Rotating { prev } | AbState::Confirmed { prev } | AbState::Restoring { prev } => {
+            Some(prev)
+        }
+        _ => None,
     }
 }
 
@@ -2003,29 +2048,31 @@ impl Drop for SubvolMount {
     }
 }
 
+/// Read-only half of [`reconcile_rotation`]: what the next run would decide
+/// from the journal and the subvolumes, without renaming or writing anything.
+fn reconcile_decision(state: &AbState, subvols: &[String]) -> AbRecovery {
+    let root = subvols.iter().any(|s| s == SLOT_A_SUBVOL);
+    let next = subvols.iter().any(|s| s == SLOT_B_SUBVOL);
+    let prev = journaled_prev(state).is_some_and(|p| subvols.iter().any(|s| s == p));
+    recover_ab_state(state, root, next, prev)
+}
+
+fn broken_rotation_message(state: &AbState) -> String {
+    let journal = match state {
+        AbState::Broken { line } => format!("corrupt journal line {line:?}"),
+        other => format!("journal {other:?}"),
+    };
+    format!(
+        "the A/B journal and subvolumes disagree with no usable root; manual recovery required ({journal})"
+    )
+}
+
 fn reconcile_rotation(top: &AbTop) -> Result<(AbState, Option<String>)> {
     let before = top.read_state()?;
     let subvols = top.subvols()?;
-    let root = subvols.iter().any(|s| s == SLOT_A_SUBVOL);
-    let next = subvols.iter().any(|s| s == SLOT_B_SUBVOL);
-    let journaled_prev = match &before {
-        AbState::Rotating { prev } | AbState::Confirmed { prev } | AbState::Restoring { prev } => {
-            Some(prev.clone())
-        }
-        _ => None,
-    };
-    let prev = journaled_prev
-        .as_deref()
-        .is_some_and(|p| subvols.iter().any(|s| s == p));
-    let recovery = recover_ab_state(&before, root, next, prev);
+    let recovery = reconcile_decision(&before, &subvols);
     if recovery.broken {
-        let journal = match &before {
-            AbState::Broken { line } => format!("corrupt journal line {line:?}"),
-            other => format!("journal {other:?}"),
-        };
-        bail!(
-            "the A/B journal and subvolumes disagree with no usable root; manual recovery required ({journal})"
-        );
+        bail!("{}", broken_rotation_message(&before));
     }
     let mut note = None;
     if recovery.promote_next {
@@ -2035,7 +2082,7 @@ fn reconcile_rotation(top: &AbTop) -> Result<(AbState, Option<String>)> {
         ));
     }
     if recovery.promote_prev {
-        if let Some(prev) = journaled_prev.as_deref() {
+        if let Some(prev) = journaled_prev(&before) {
             top.rename(prev, SLOT_A_SUBVOL)?;
             note = Some(format!(
                 "recovered interrupted rollback: restored {prev} to {SLOT_A_SUBVOL}"
@@ -2141,7 +2188,11 @@ fn execute_esp_ops(esp: &Path, ops: &[SlotOp]) -> Result<Vec<String>> {
 /// the slot B boot entry; the running root, `@home` and `@var` are untouched.
 pub fn update(root: &Path, bundle: &Path, key: &Path, dry_run: bool) -> Result<ActionOutcome> {
     let plan = plan_update_for_root(root, bundle, key)?;
-    if plan.code != PLAN_READY {
+    // Free space is reclaimable by pruning old snapshots, so a plan blocked
+    // only on space continues to the apply path, which prunes before it
+    // refuses. Every other blocked reason is final.
+    let reclaim = plan.code != PLAN_READY && !dry_run && space_blocked_only(&plan);
+    if plan.code != PLAN_READY && !reclaim {
         return Ok(ActionOutcome {
             text: format!("{}\napply: refused (plan is not READY)", plan.text),
             code: PLAN_BLOCKED,
@@ -2226,13 +2277,24 @@ pub fn update(root: &Path, bundle: &Path, key: &Path, dry_run: bool) -> Result<A
     if !top.exists(SNAPSHOTS_SUBVOL)? {
         top.create(SNAPSHOTS_SUBVOL)?;
     }
-    let current = match &state {
-        AbState::Rotating { prev } | AbState::Confirmed { prev } | AbState::Restoring { prev } => {
-            Some(prev.as_str())
+    prune_snapshots(&top, journaled_prev(&state), &mut lines)?;
+    if plan.code != PLAN_READY {
+        // The prune above is the reclaim step: only touch the slot when the
+        // gate is READY now.
+        let replanned = plan_update_for_root(root, bundle, key)?;
+        if replanned.code != PLAN_READY {
+            lines.push(
+                "apply: refused (plan is still not READY after pruning old snapshots)".to_string(),
+            );
+            for reason in &replanned.blocked_reasons {
+                lines.push(format!("  - {reason}"));
+            }
+            return Ok(ActionOutcome {
+                text: lines.join("\n"),
+                code: PLAN_BLOCKED,
+            });
         }
-        _ => None,
-    };
-    prune_snapshots(&top, current, &mut lines)?;
+    }
     if top.exists(SLOT_B_SUBVOL)? {
         top.delete(SLOT_B_SUBVOL)?;
         lines.push(format!("removed stale {SLOT_B_SUBVOL}"));
@@ -2332,6 +2394,18 @@ pub fn confirm(root: &Path, dry_run: bool) -> Result<ActionOutcome> {
                 None
             }
             Err(e) => return Err(e),
+        };
+        // Apply serialises the pending check and the ESP writes with the
+        // slot-state lock; --plan is read-only and stays unlocked. `_top`
+        // stays mounted so the lock file is not unlinked under the lock.
+        let _top = if dry_run {
+            None
+        } else {
+            Some(AbTop::open(root)?)
+        };
+        let _lock = match &_top {
+            Some(top) => Some(top.lock()?),
+            None => None,
         };
         if let Some(esp) = &esp {
             let pending = boot_entries(esp, ENTRY_B)?;
@@ -2468,15 +2542,18 @@ pub fn rollback(root: &Path, dry_run: bool, if_bad: bool) -> Result<ActionOutcom
             "interrupted rotation detected; run without --plan to recover it first",
         ));
     }
-    let (state, note) = if dry_run {
-        (state, None)
+    let (state, subvols, note) = if dry_run {
+        // --plan never renames: decide what apply's reconcile would do and
+        // report that plan, so an interrupted restore is predicted exactly.
+        let (state, subvols) = rollback_view(&state, &subvols)?;
+        (state, subvols, None)
     } else {
-        reconcile_rotation(&top)?
+        let (state, note) = reconcile_rotation(&top)?;
+        (state, top.subvols()?, note)
     };
     if let Some(msg) = note {
         lines.push(msg);
     }
-    let subvols = if dry_run { subvols } else { top.subvols()? };
     let has_next = subvols.iter().any(|s| s == SLOT_B_SUBVOL);
     let prev_exists = match &state {
         AbState::Confirmed { prev } => subvols.iter().any(|s| s == prev),
@@ -2554,6 +2631,10 @@ pub fn rollback(root: &Path, dry_run: bool, if_bad: bool) -> Result<ActionOutcom
         }
     }
     top.write_state(&AbState::Idle)?;
+    // The parked failed-*/reverted-* is the newest of its family: pruning now
+    // keeps it as the marker and reclaims older snapshots instead of leaving
+    // them until the next update is space-blocked.
+    prune_snapshots(&top, None, &mut lines)?;
     for done in execute_esp_ops(&esp, &plan)? {
         lines.push(done);
     }
@@ -3936,6 +4017,72 @@ mod tests {
     }
 
     #[test]
+    fn rollback_plan_from_restoring_predicts_the_restore_retry() {
+        let prev = "@snapshots/prev-7".to_string();
+        // Kill between write_state(Restoring) and the first rename: @root and
+        // the journaled snapshot are both still there, with or without a
+        // stale @root-next from an earlier update.
+        for stale_next in [false, true] {
+            let mut subvols = vec![SLOT_A_SUBVOL.to_string(), prev.clone()];
+            if stale_next {
+                subvols.push(SLOT_B_SUBVOL.to_string());
+            }
+            let journal = AbState::Restoring { prev: prev.clone() };
+            let (state, after) = rollback_view(&journal, &subvols).unwrap();
+            assert_eq!(
+                state,
+                AbState::Confirmed { prev: prev.clone() },
+                "stale_next={stale_next}"
+            );
+
+            // --plan must report the restore apply takes: never PendingNext
+            // (parking @root-next) and never "nothing to roll back".
+            let has_next = after.iter().any(|s| s == SLOT_B_SUBVOL);
+            let prev_exists = after.iter().any(|s| s == &prev);
+            let source = rollback_source(&state, has_next, prev_exists).unwrap();
+            assert_eq!(
+                source,
+                Some(RollbackSource::PreviousSnapshot(prev.clone())),
+                "stale_next={stale_next}"
+            );
+            let plan = rollback_plan(&source.unwrap(), 1000);
+            assert!(
+                plan.contains(&SlotOp::RenameSubvol {
+                    from: prev.clone(),
+                    to: SLOT_A_SUBVOL.to_string(),
+                }),
+                "{plan:?}"
+            );
+            assert!(
+                !plan.iter().any(|op| matches!(
+                    op,
+                    SlotOp::RenameSubvol { from, .. } if from == SLOT_B_SUBVOL
+                )),
+                "{plan:?}"
+            );
+        }
+
+        // The same view follows the renames apply's reconcile would do: a
+        // lone @root-next is promoted, so --plan must not park it.
+        let (state, after) =
+            rollback_view(&AbState::Pending, &[SLOT_B_SUBVOL.to_string()]).unwrap();
+        assert_eq!(state, AbState::Pending);
+        assert!(after.iter().any(|s| s == SLOT_A_SUBVOL));
+        let has_next = after.iter().any(|s| s == SLOT_B_SUBVOL);
+        assert_eq!(rollback_source(&state, has_next, false), Ok(None));
+        // After the first restore rename, the snapshot is already @root:
+        // the retry view is Idle, not a stale PreviousSnapshot.
+        let (state, after) = rollback_view(
+            &AbState::Restoring { prev: prev.clone() },
+            std::slice::from_ref(&prev),
+        )
+        .unwrap();
+        assert_eq!(state, AbState::Idle);
+        assert!(after.iter().any(|s| s == SLOT_A_SUBVOL));
+        assert!(!after.iter().any(|s| s == &prev));
+    }
+
+    #[test]
     fn root_mount_and_esp_detection() {
         let mounts = "/dev/nvme0n1p3 / btrfs rw,relatime,subvol=/@root 0 0\n\
             /dev/nvme0n1p3 /home btrfs rw,subvol=/@home 0 0\n\
@@ -4124,6 +4271,52 @@ mod tests {
     }
 
     #[test]
+    fn space_blocked_plan_is_reclaimed_before_refusing() {
+        // A partial update left snapshots behind and the disk is nearly full.
+        let payload = vec![0u8; 8 * 1024 * 1024];
+        let compressed = zstd::stream::encode_all(&payload[..], 3).unwrap();
+        let (_tmp, bundle, pubkey) = write_bundle(|_| {}, &compressed);
+        let mut input = ready_input();
+        input.free_bytes = Some(64 * 1024);
+        let blocked = plan_update(&bundle, &pubkey, &input).unwrap();
+        assert_eq!(blocked.code, PLAN_BLOCKED);
+        assert!(space_blocked_only(&blocked), "{}", blocked.text);
+
+        // Only a free-space block is reclaimable; the prune keeps the newest
+        // two per family and drops the older failed-*/reverted-* snapshots.
+        let snapshots: Vec<String> = [
+            "@snapshots/failed-1",
+            "@snapshots/failed-2",
+            "@snapshots/failed-3",
+            "@snapshots/reverted-1",
+            "@snapshots/reverted-2",
+            "@snapshots/reverted-3",
+        ]
+        .iter()
+        .map(|s| s.to_string())
+        .collect();
+        assert_eq!(
+            snapshots_to_prune(&snapshots, None),
+            vec![
+                "@snapshots/failed-1".to_string(),
+                "@snapshots/reverted-1".to_string(),
+            ]
+        );
+
+        // After the prune frees the space the same plan is READY.
+        input.free_bytes = Some(16 * 1024 * 1024);
+        let after = plan_update(&bundle, &pubkey, &input).unwrap();
+        assert_eq!(after.code, PLAN_READY, "{}", after.text);
+
+        // A block for another reason is final: no prune is attempted for it.
+        let mut input = ready_input();
+        input.bulb_version = "0.0.1".to_string();
+        let blocked = plan_update(&bundle, &pubkey, &input).unwrap();
+        assert_eq!(blocked.code, PLAN_BLOCKED);
+        assert!(!space_blocked_only(&blocked), "{}", blocked.text);
+    }
+
+    #[test]
     fn squashfs_listing_sums_entry_sizes() {
         let listing = "drwxr-xr-x root/root              339 2026-11-25 23:25 squashfs-root\n\
             -rw-r--r-- root/root             5000 2026-11-25 19:17 squashfs-root/a\n\
@@ -4189,6 +4382,37 @@ mod tests {
             ]
         );
         assert!(snapshots_to_prune(&[], None).is_empty());
+    }
+
+    #[test]
+    fn rollback_prune_keeps_the_just_parked_marker() {
+        // rollback parks @root-next as failed-<ts> (or @root as reverted-<ts>)
+        // and then prunes: what it just created is the newest of its family,
+        // so it survives while older snapshots reclaim their space.
+        let snapshots: Vec<String> = [
+            "@snapshots/failed-1700001000",
+            "@snapshots/failed-1700000900",
+            "@snapshots/failed-1700000800",
+            "@snapshots/reverted-1700001000",
+            "@snapshots/reverted-1700000900",
+            "@snapshots/reverted-1700000800",
+        ]
+        .iter()
+        .map(|s| s.to_string())
+        .collect();
+        let doomed = snapshots_to_prune(&snapshots, None);
+        assert_eq!(doomed.len(), 2, "{doomed:?}");
+        assert!(
+            !doomed.contains(&"@snapshots/failed-1700001000".to_string())
+                && !doomed.contains(&"@snapshots/reverted-1700001000".to_string()),
+            "{doomed:?}"
+        );
+        // A journaled marker older than the newest two is kept as well.
+        let doomed = snapshots_to_prune(&snapshots, Some("@snapshots/failed-1700000800"));
+        assert!(
+            !doomed.contains(&"@snapshots/failed-1700000800".to_string()),
+            "{doomed:?}"
+        );
     }
 
     #[test]
