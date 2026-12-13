@@ -1,0 +1,62 @@
+===== stage 1 'verify' - agent v1 (1 of 2) =====
+Dispatch as: bulba-reviewer (fresh context, read-only)
+Task tick-tasks-docs - stage 1 'verify' (parallel) - agent v1 (1 of 2)
+
+ANGLE: claims against code tests tampering
+You own only this angle. Other agents cover different angles; do not duplicate them.
+
+RULES
+- Read-only: never edit, fix, or commit.
+- Run every command yourself. No claim counts without fresh output in your reply.
+- Do not weaken, skip, delete, or xfail a test or fixture.
+- A missing acceptance check is ISSUES. If evidence is unavailable, return incomplete.
+- incomplete does not count as a pass; the stage stays open.
+
+PREVIOUS STAGE REPORTS (claims to verify, not truth)
+### i1 - tick verified completed TASKS boxes with evidence list
+# tick-tasks i1 (general) — implementer report
+
+Facts branch develop df49G avail end no git ops partition docs/TASKS-100.md only. Before grep -c '^- \[ \]' =284 unchecked checked0. After267 unchecked17 checked. git diff -U0 audit removed17 added37 (17 checkbox flips+20 appendix lines) checkbox pairs identical except space to x 0 other line changes. Spot-check vs .bulba/pipelines/*-state.json B01 uki-first-installer B12 boot-counting E04 bulb-db-window F26 sleep-test-math Q01 hosting-doc all i1/v1/v2 done.
+
+Agent: i1
+Status: PASS
+Evidence counts above (284/0 to267/17 delta+17) diff audit above ticked IDs gate justification B01 uefi-install PASS systemd-boot+refind1/1 exit0 (uki-first v1r) B03 section hash equals installed file hash asserted test both loaders B04 sbverify count1 cert OK real bulba-boot.efi B06 sbverify OK recovery UKI+QEMU recovery shell unlock official test (recovery-uki+recovery-environment union) B07 test boots recovery entry default entry assertions B09 task text hide or warn EXPERIMENTAL warn landed B10 logic tests8/8+QEMU bulba-boot live install+NVRAM boot PASS B12 broken counted entry test boots fallback recovery (attempt2) C02 primary panic replaced typed DeviceAddError log+return session retry death E02 saved_dir_modes persisted+restored recover red/green tests E03 corrupt journal bails loudly named unit test passes E04 pending-state marker before commit reconcile before db load install+remove tests pass E06 load_index bails keyless unless --insecure fingerprint tests pass F25 fixture zz last-sorted-wins battery15% suspend entry writes20m (16 PASS) F26 synthetic fixtures exact Wh%/h charge fallback indicative flag M08 harness prints worst continuous black gap FAIL verdict algebra (harness task only B11+M09 not ticked) Q01 docs/HOSTING.md decision recorded per-row source URLs API sizes verified estimates labelled.
+Report file docs/TASKS-100.md only (+17 checkbox flips +20-line Completed evidence index appendix). Not ticked despite PASS pipelines B11/M13/M14/M02 (HW/QEMU frame proof absent or measured FAIL) M06 (no progress-vs-time plot fake elapsed/6s still bulba-splash) B02/B05/H04/B08/M15/N01-N10 (equality/release-mode/QEMU-enroll/plot/HW gates unmet) E01 (VM poweroff gate unrun) E18 (no10k fixture measure) F12/F17/F18/F19 (quirk files/HW matrix/HW drain gates unmet) I12/D12 (screenshot proof deferred no GUI run). Risk B06 rests two-pipeline union evidence appendix noted.
+
+Reply: findings first (path:line, what breaks, why), then exactly:
+Agent: v1
+Status: PASS | ISSUES | incomplete
+Evidence: <commands and pass/fail/skip counts>
+Issues: <numbered list, or none>
+
+===== stage 1 'verify' - agent v2 (2 of 2) =====
+Dispatch as: bulba-verifier (fresh context, read-only)
+Task tick-tasks-docs - stage 1 'verify' (parallel) - agent v2 (2 of 2)
+
+ANGLE: behaviour under partial HW-gated items wrongly ticked
+You own only this angle. Other agents cover different angles; do not duplicate them.
+
+RULES
+- Read-only: never edit, fix, or commit.
+- Run every command yourself. No claim counts without fresh output in your reply.
+- Do not weaken, skip, delete, or xfail a test or fixture.
+- A missing acceptance check is ISSUES. If evidence is unavailable, return incomplete.
+- incomplete does not count as a pass; the stage stays open.
+
+PREVIOUS STAGE REPORTS (claims to verify, not truth)
+### i1 - tick verified completed TASKS boxes with evidence list
+# tick-tasks i1 (general) — implementer report
+
+Facts branch develop df49G avail end no git ops partition docs/TASKS-100.md only. Before grep -c '^- \[ \]' =284 unchecked checked0. After267 unchecked17 checked. git diff -U0 audit removed17 added37 (17 checkbox flips+20 appendix lines) checkbox pairs identical except space to x 0 other line changes. Spot-check vs .bulba/pipelines/*-state.json B01 uki-first-installer B12 boot-counting E04 bulb-db-window F26 sleep-test-math Q01 hosting-doc all i1/v1/v2 done.
+
+Agent: i1
+Status: PASS
+Evidence counts above (284/0 to267/17 delta+17) diff audit above ticked IDs gate justification B01 uefi-install PASS systemd-boot+refind1/1 exit0 (uki-first v1r) B03 section hash equals installed file hash asserted test both loaders B04 sbverify count1 cert OK real bulba-boot.efi B06 sbverify OK recovery UKI+QEMU recovery shell unlock official test (recovery-uki+recovery-environment union) B07 test boots recovery entry default entry assertions B09 task text hide or warn EXPERIMENTAL warn landed B10 logic tests8/8+QEMU bulba-boot live install+NVRAM boot PASS B12 broken counted entry test boots fallback recovery (attempt2) C02 primary panic replaced typed DeviceAddError log+return session retry death E02 saved_dir_modes persisted+restored recover red/green tests E03 corrupt journal bails loudly named unit test passes E04 pending-state marker before commit reconcile before db load install+remove tests pass E06 load_index bails keyless unless --insecure fingerprint tests pass F25 fixture zz last-sorted-wins battery15% suspend entry writes20m (16 PASS) F26 synthetic fixtures exact Wh%/h charge fallback indicative flag M08 harness prints worst continuous black gap FAIL verdict algebra (harness task only B11+M09 not ticked) Q01 docs/HOSTING.md decision recorded per-row source URLs API sizes verified estimates labelled.
+Report file docs/TASKS-100.md only (+17 checkbox flips +20-line Completed evidence index appendix). Not ticked despite PASS pipelines B11/M13/M14/M02 (HW/QEMU frame proof absent or measured FAIL) M06 (no progress-vs-time plot fake elapsed/6s still bulba-splash) B02/B05/H04/B08/M15/N01-N10 (equality/release-mode/QEMU-enroll/plot/HW gates unmet) E01 (VM poweroff gate unrun) E18 (no10k fixture measure) F12/F17/F18/F19 (quirk files/HW matrix/HW drain gates unmet) I12/D12 (screenshot proof deferred no GUI run). Risk B06 rests two-pipeline union evidence appendix noted.
+
+Reply: findings first (path:line, what breaks, why), then exactly:
+Agent: v2
+Status: PASS | ISSUES | incomplete
+Evidence: <commands and pass/fail/skip counts>
+Issues: <numbered list, or none>
+
