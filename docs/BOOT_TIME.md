@@ -230,3 +230,122 @@ release-gate check.
   battery-backed hardware.
 - Live ISO/first-run onboarding with a real `/dev/dri/card0`.
 - Suspend/hibernate timing and real-laptop power behavior.
+
+## Boot timeline measurement (M08 harness, 2026-12-13)
+
+Harness: `test/boot-timeline.py`. It boots an ISO in QEMU with the
+`test/uefi-install.py` display config (`-vga virtio -display
+egl-headless,gl=on`, OVMF pflash with a copied VARS file) plus a unix
+monitor socket, and captures monitor `screendump` PPM frames from launch
+(100 ms scheduled cadence to the first non-pure-black frame, then 250 ms,
+overhead-compensated; achieved mean 0.249-0.250 s, max 0.261 s on the
+current runs below). Mechanism proof on this host: screendump captured the firmware
+frame and the bulba-boot logo frame (1280x800, black fraction 0.9515,
+unique colours 306 in a 96x60 downscale, palette matching
+`assets/boot-splash.bmp`) on the UEFI ISO; the same black timeline was
+reproduced with `-vga std -display none`, so the post-logo black is
+invariant to the VGA backend. VNC was rejected without a fallback
+implementation: the RFB handshake completes (1280x800 "QEMU") but
+FramebufferUpdateRequest times out repeatedly on this QEMU build, and
+`vncdotool` is not installed. QEMU writes PPM regardless of the requested
+extension (3,072,016 bytes per 1280x800 frame).
+
+Serial anchors (firmware boot line, GRUB entry, kernel banner, graphical
+target, login, shell prompt) are stamped on the same monotonic clock as
+frames when their bytes are first pumped, so the report correlates both
+clocks by offset from launch. Frame timestamps are screendump completion
+times. Classification heuristics (stated in the harness): pure_black is an
+exact (0,0,0) pixel fraction >= 0.999 at full resolution; logo_like is
+non-pure-black with >= 100 unique colours in a 96x60 downscale;
+text_suspect is non-pure-black with 2 to 99 unique colours and black
+fraction >= 0.80. First-logo anchoring: the first-logo search starts
+at/after the loader-chain serial anchor (preference grub_entry, then
+firmware_starting, then firmware_loading); logo-like frames before that
+anchor are reported separately as `pre_loader_logo_like` (count/first-t),
+and with no anchor the source is disclosed as unanchored. Text-after-logo
+is a changed-frame/text-band suspect detector, not OCR: a post-logo frame
+counts when it matches the text band above (including unique96 81-99 at
+black >= 0.80) or is logo_like with a coarse frame signature (16x10
+quantized downscale hash; stored frames fall back to a
+unique96/black-fraction bucket) differing from the first-logo frame.
+Identical held-logo repeats never count; animated splash frames do.
+Black-gap verdicts are bands, because 250 ms cadence sampling only bounds
+the true gap: for a bounded run the true duration lies in (observed span
+= last_black - first_black, upper = next_nonblack - prev_nonblack); for
+an open-ended run reaching capture end it exceeds the lower-bound
+interval last_black - prev_nonblack, so the upper bound is unbounded and
+the run can never PASS. Verdict: FAIL only if the lower bound exceeds the
+gate, PASS only if the upper bound is <= the gate, otherwise
+INCONCLUSIVE (distinct from PASS/FAIL). Gate: 0.5 s on QEMU, 1.0 s on
+hardware. The harness exits 0 when it measured successfully, even when
+the verdict is FAIL or INCONCLUSIVE; it exits nonzero only on harness
+failure (no ISO, or no frames). If QEMU exits before any desktop anchor,
+report.json is written from the captured frames first
+(verdict=GUEST_EXITED, measured verdict preserved) and the harness then
+exits 2. `make boot-timeline-check` (optional
+`BOOT_TIMELINE_ISO=<iso>`) runs the harness and exits nonzero unless the
+report verdict is PASS (INCONCLUSIVE also fails the gate). Artifacts
+(report.json, serial.log, sample PNGs; PPM frames deleted by default)
+are regenerable under `build/test-tmp/boot-timeline-*/` (the gate target
+uses `build/test-tmp/boot-timeline-gate/`).
+
+Primary path, UEFI ISO (bulba-boot critical chain), rebuilt with
+`scripts/mkiso-uefi.sh` from the fresh 2026-12-13 `build/iso` staging
+(the Makefile has no `uefi-iso` target; the shipped bulbaos-uefi.iso was
+stale at Dec 1). Current run (`make boot-timeline-check`, artifacts
+`build/test-tmp/boot-timeline-gate/`, started 2026-12-13T04:09:01Z):
+
+| Metric | Measured |
+|---|---|
+| ISO | `build/bulbaos-uefi.iso`, sha256 `ba5e5899599a23881304d352a8878199e003fa944e48f994c8815d4b82ece6f2` |
+| Frames | 360 in 90.0 s capture (timeout stop), cadence mean 0.250 s / max 0.261 s |
+| First frame / first non-black | 0.256 s / 0.256 s |
+| First logo-like frame | 2.476 s after firmware_starting 2.329 s (bulba-boot logo, held continuously to 8.730 s); pre_loader_logo_like count 0 |
+| Serial anchors | firmware_loading 2.324 s, firmware_starting 2.329 s; no kernel, systemd, login or shell anchor in 90 s |
+| Worst continuous pure-black gap after logo | open-ended: observed span 81.041 s (pure black 8.980 s to 90.021 s), lower-bound interval >= 81.291 s (prev non-black 8.730 s to last black 90.021 s); true gap band (81.291 s, unbounded) |
+| Text-suspect frames after first logo | 0 (identical-signature logo repeats) |
+| Verdict vs 0.5 s QEMU gate | FAIL (lower bound > gate); `make boot-timeline-check` exited nonzero with this verdict |
+
+Comparison path, standard GRUB ISO (`--iso build/bulbaos.iso`, rebuilt
+externally at 06:36 during this session). Current run (artifacts
+`build/test-tmp/boot-timeline-20261213-070831/`, started
+2026-12-13T04:08:37Z):
+
+| Metric | Measured |
+|---|---|
+| ISO | `build/bulbaos.iso`, sha256 `09d0e80728d298dfc0b6b163cab0f58967750f63f0e15c422c71b20056d417eb` |
+| Frames | 51, stopped 2 s after the shell-prompt anchor, last frame 12.753 s; cadence mean 0.249 s / max 0.261 s |
+| First logo-like frame | 3.237 s after grub_entry 3.052 s (held to 5.749 s); pre_loader_logo_like count 3, first 2.497 s (TianoCore firmware frame before GRUB entry, not bulba-boot, kernel or Plymouth) |
+| Serial anchors | firmware_loading 2.400 s, firmware_starting 2.404 s, grub_entry 3.052 s, getty_login 10.906 s, shell_prompt 11.055 s |
+| Worst continuous pure-black gaps after logo | bounded band (2.251 s observed span 5.999-8.250 s, 2.752 s upper to next non-black 8.501 s); open-ended worst: observed span 3.007 s (9.746 s to 12.753 s), lower-bound interval >= 3.257 s (prev non-black 9.496 s to last black 12.753 s), true gap band (3.257 s, unbounded) |
+| Text-suspect frames after first logo | 5 (frames 33-37, Plymouth frames with signature differing from the anchored logo frame; changed-frame suspect detector, not OCR) |
+| Verdict vs 0.5 s QEMU gate | FAIL |
+
+Superseded runs (kept for provenance; superseded by the anchored/banded
+reruns above, verdicts unchanged): UEFI run
+`boot-timeline-20261213-065901` (started 2026-12-13T03:59:07Z, same ISO
+sha) re-derives to first logo 2.471 s, observed span 81.290 s with
+lower-bound interval >= 81.540 s, text-suspect 0, FAIL. Standard run
+`boot-timeline-20261213-070040` (started 2026-12-13T04:00:46Z, same ISO
+sha) had labelled the 2.436 s TianoCore firmware frame as first_logo
+before grub_entry 3.021 s; re-derived from its stored frames the anchored
+first logo is 3.186 s, pre_loader_logo_like count 3 (first 2.436 s), the
+bounded run band is (2.507 s, 3.002 s) and the open-ended observed span is
+3.007 s with lower-bound interval >= 3.252 s, text-suspect under the
+current detector is 5 (Plymouth frames 34-38, including the
+gradient+BIZCOM frame), FAIL. The superseded magnitudes were formerly
+printed as single gap values (81.540 s / 3.252 s) without the observed
+span or band.
+
+Reading of the standard-ISO timeline: the Plymouth bulba theme paints for
+about 1 s (now measured 8.501 s to 9.496 s, gradient background with zero
+pure-black pixels), then the frame goes pure black while serial reaches login and a
+shell. A guest-side check on the same ISO over serial found bulba-session
+inactive, no bulba-comp or bulba-shell process, plymouth-start active,
+and bulba-onboarding failed: after the splash window nothing presents a
+desktop frame on QEMU. On the UEFI ISO the failure is earlier: after the
+bulba-boot logo the screen is pure black and no kernel serial output
+appears within 90 s. Both results measure the current ISOs honestly; the
+harness does not tune its detector to pass, and fixing either chain is
+out of scope for this measurement (single-owner early-comp splash is
+M06).

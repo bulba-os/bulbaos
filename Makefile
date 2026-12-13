@@ -1,4 +1,7 @@
-.PHONY: all bulb base de initramfs iso installer test test-uefi clean configure
+.PHONY: all bulb base de initramfs iso installer test test-uefi clean configure boot-timeline-check
+
+BOOT_TIMELINE_ISO ?= build/bulbaos-uefi.iso
+BOOT_TIMELINE_REPORT ?= build/test-tmp/boot-timeline-gate/report.json
 
 ROOT := $(CURDIR)
 
@@ -43,6 +46,9 @@ test: bulb
 
 test-uefi:
 	python3 test/uefi-install.py
+
+boot-timeline-check:
+	@python3 test/boot-timeline.py --iso "$(BOOT_TIMELINE_ISO)" --out-dir build/test-tmp/boot-timeline-gate; rc=$$?; python3 -c "import json,sys; v=json.load(open('$(BOOT_TIMELINE_REPORT)'))['summary']['verdict']; print('boot-timeline-check verdict='+v); sys.exit(0 if v=='PASS' else 1)"; vrc=$$?; if [ $$rc -ne 0 ]; then exit $$rc; fi; exit $$vrc
 
 clean:
 	rm -rf build
