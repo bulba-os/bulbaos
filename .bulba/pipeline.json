@@ -130,6 +130,16 @@
       ]
     },
     {
+      "name": "fix4",
+      "parallel": false,
+      "agents": [
+        {
+          "id": "f4",
+          "angle": "append errata round four r8 r12 r17 r18 mentions"
+        }
+      ]
+    },
+    {
       "name": "verify",
       "parallel": true,
       "agents": [

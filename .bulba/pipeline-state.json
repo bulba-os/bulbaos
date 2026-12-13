@@ -33,13 +33,13 @@
       "report": ".bulba/reports/r6.md"
     },
     "v1": {
-      "status": "done",
-      "verdict": "PASS",
-      "report": ".bulba/reports/wave0-v1l.md"
+      "status": "pending",
+      "verdict": "",
+      "report": ""
     },
     "v2": {
-      "status": "done",
-      "verdict": "incomplete",
+      "status": "pending",
+      "verdict": "",
       "report": ""
     },
     "r7": {
@@ -141,6 +141,11 @@
       "status": "done",
       "verdict": "PASS",
       "report": ".bulba/pipelines/wave0-f3.md"
+    },
+    "f4": {
+      "status": "pending",
+      "verdict": "",
+      "report": ""
     }
   }
 }
