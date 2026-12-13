@@ -1,0 +1,7 @@
+# settings-pages v1 (retry) — claims against code tests tampering
+
+No blocking findings Every i1 claim checked code tests own run holds real nmcli/pkexec/timedatectl/whoami/passwd/evdev/compositor calls honest no-polkit read-only texts PAGES keywords+build_page arms all five new pages no dead ActionRow new region (13 direct rows all suffix Switch/Combo rows wired) Non-blocking nits main:2428-2433 "Active profile: Auto" while combo lands "Balanced" when no profile recorded main:1847-1855 ValueRow rows visible empty labels until async refresh lands Cosmetic only.
+Agent: v1
+Status: PASS
+Evidence: cargo test -p bulba-settings22 passed0 failed0 ignored cargo clippy -p bulba-settings --all-targets -- -D warnings exit0 cargo fmt --check exit0 Tamper parent17 #[test] vs HEAD22 whole main.rs diff exactly1 deletion (sidebar append old line) all17 baseline names present no #[ignore]/skip/xfail nmcli deviation confirmed (-f WIFI,DEVICE,STATE general exits2 allowed-field error -f WIFI,STATE general exits0) Own Xvfb:250 980x700 captured Network Devices/Displays Power Keyboard Accounts Date and Time (OCR) displays real /run/user/1000/bulba-comp.sock connect error power "No battery detected" Balanced/Apply Read-only sleep note accounts real passwd data date live timedatectl WM_NORMAL_HINTS minimum487x200 sidebar scrolls that size 2504→3911 lines matches report bulba-settings tree clean vs HEAD.
+Issues: none
