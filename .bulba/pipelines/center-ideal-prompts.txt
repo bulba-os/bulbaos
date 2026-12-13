@@ -1,22 +1,66 @@
-===== stage 0 'implement' - agent i1 (1 of 1) =====
-Dispatch as: bulba-implementer (fresh context)
-Task center-ideal - stage 0 'implement' (serial) - agent i1 (1 of 1)
+===== stage 1 'verify' - agent v1 (1 of 2) =====
+Dispatch as: bulba-reviewer (fresh context, read-only)
+Task center-ideal - stage 1 'verify' (parallel) - agent v1 (1 of 2)
 
-ANGLE: center N1-N4 palette accent metadata row states updates
+ANGLE: claims against code tests tampering
 You own only this angle. Other agents cover different angles; do not duplicate them.
 
 RULES
-- Exactly one task, smallest diff. No git commit, push, reset, or checkout.
-- Test-first where practical; run the task's tests and read the real output.
-- Do not tick the plan. Report files, commands, counts, risks.
-- If blocked, stop and name the missing fact.
+- Read-only: never edit, fix, or commit.
+- Run every command yourself. No claim counts without fresh output in your reply.
+- Do not weaken, skip, delete, or xfail a test or fixture.
+- A missing acceptance check is ISSUES. If evidence is unavailable, return incomplete.
+- incomplete does not count as a pass; the stage stays open.
 
-PREVIOUS STAGE REPORTS (inputs; do not re-derive them)
-none (first stage)
+PREVIOUS STAGE REPORTS (claims to verify, not truth)
+### i1 - center N1-N4 palette accent metadata row states updates
+# center-ideal i1 (general) — implementer report
 
-Reply: report first (facts, commands, counts), then exactly:
+Implemented N1 N3 N4 de/bulba-center/src/main.rs only N2 deferred as instructed 12 tests pass format clean UI checked Xvfb screenshots stub bulb.
+Facts N1 accent read ~/.config/bulba/palette then /etc/bulba/palette [dark]/[light] section 6-hex validation per-scheme fallback (#ffa62b dark #ff8a00 light) Luminance fg (0.55 threshold) injected @define-color accent_bg_color accent_color accent_fg_color theme_selected_bg_color theme_selected_fg_color Sampled Install button pixel Xvfb (255,138,0)=#ff8a00 matching fixture [light] accent N3 async check/install already existed added spinner Status row both actions transaction log view 12-line output tail error row honest rollback hint ("After an A/B system update, bulb os rollback returns to the previous slot") Install failure re-enables button instead stuck N4 "No packages found" empty search "Everything is up to date" up-to-date checks row subtitle clean Version·desc restored after successful install installed terminal state+failure error subtitle kept unchanged N2 deferred metadata schema de/rust/src store repo outside partition.
+Commands cargo test -p bulba-center12 passed0 failed0 ignored cargo fmt -p bulba-center -- --check clean cargo check -p bulba-center no warnings Screenshots viewed /tmp/opencode/i1/shots/{14-updates-log,16-updates-empty,18-search-empty,19-updates-error,20-search-results}.png.
+
 Agent: i1
-Status: PASS | incomplete
-Evidence: <commands and pass/fail/skip counts, or sources>
-Report: <findings, files, risks>
+Status: PASS
+Evidence: cargo test -p bulba-center12 passed0 failed0 ignored (7 baseline+5 new palette_section_follows_saved_theme palette_accent_parsed_and_validated accent_foreground_uses_luminance palette_css_overrides_accent_and_selection output_tail_keeps_last_lines) cargo fmt --check clean cargo check no warnings 5 Xvfb screenshots stub bulb viewed Install button accent pixel #ff8a00.
+Report Only de/bulba-center/src/main.rs changed Risks auto theme selects [dark] palette section (same rule bulba-installer) light system auto mode gets dark accent rollback row hint without button because bulb os rollback exists CLI but A/B slot management still pending screenshot harness ad hoc /tmp not committed test N2 not implemented metadata schema outside partition.
+
+Reply: findings first (path:line, what breaks, why), then exactly:
+Agent: v1
+Status: PASS | ISSUES | incomplete
+Evidence: <commands and pass/fail/skip counts>
+Issues: <numbered list, or none>
+
+===== stage 1 'verify' - agent v2 (2 of 2) =====
+Dispatch as: bulba-verifier (fresh context, read-only)
+Task center-ideal - stage 1 'verify' (parallel) - agent v2 (2 of 2)
+
+ANGLE: behaviour under adversarial inputs failure paths
+You own only this angle. Other agents cover different angles; do not duplicate them.
+
+RULES
+- Read-only: never edit, fix, or commit.
+- Run every command yourself. No claim counts without fresh output in your reply.
+- Do not weaken, skip, delete, or xfail a test or fixture.
+- A missing acceptance check is ISSUES. If evidence is unavailable, return incomplete.
+- incomplete does not count as a pass; the stage stays open.
+
+PREVIOUS STAGE REPORTS (claims to verify, not truth)
+### i1 - center N1-N4 palette accent metadata row states updates
+# center-ideal i1 (general) — implementer report
+
+Implemented N1 N3 N4 de/bulba-center/src/main.rs only N2 deferred as instructed 12 tests pass format clean UI checked Xvfb screenshots stub bulb.
+Facts N1 accent read ~/.config/bulba/palette then /etc/bulba/palette [dark]/[light] section 6-hex validation per-scheme fallback (#ffa62b dark #ff8a00 light) Luminance fg (0.55 threshold) injected @define-color accent_bg_color accent_color accent_fg_color theme_selected_bg_color theme_selected_fg_color Sampled Install button pixel Xvfb (255,138,0)=#ff8a00 matching fixture [light] accent N3 async check/install already existed added spinner Status row both actions transaction log view 12-line output tail error row honest rollback hint ("After an A/B system update, bulb os rollback returns to the previous slot") Install failure re-enables button instead stuck N4 "No packages found" empty search "Everything is up to date" up-to-date checks row subtitle clean Version·desc restored after successful install installed terminal state+failure error subtitle kept unchanged N2 deferred metadata schema de/rust/src store repo outside partition.
+Commands cargo test -p bulba-center12 passed0 failed0 ignored cargo fmt -p bulba-center -- --check clean cargo check -p bulba-center no warnings Screenshots viewed /tmp/opencode/i1/shots/{14-updates-log,16-updates-empty,18-search-empty,19-updates-error,20-search-results}.png.
+
+Agent: i1
+Status: PASS
+Evidence: cargo test -p bulba-center12 passed0 failed0 ignored (7 baseline+5 new palette_section_follows_saved_theme palette_accent_parsed_and_validated accent_foreground_uses_luminance palette_css_overrides_accent_and_selection output_tail_keeps_last_lines) cargo fmt --check clean cargo check no warnings 5 Xvfb screenshots stub bulb viewed Install button accent pixel #ff8a00.
+Report Only de/bulba-center/src/main.rs changed Risks auto theme selects [dark] palette section (same rule bulba-installer) light system auto mode gets dark accent rollback row hint without button because bulb os rollback exists CLI but A/B slot management still pending screenshot harness ad hoc /tmp not committed test N2 not implemented metadata schema outside partition.
+
+Reply: findings first (path:line, what breaks, why), then exactly:
+Agent: v2
+Status: PASS | ISSUES | incomplete
+Evidence: <commands and pass/fail/skip counts>
+Issues: <numbered list, or none>
 

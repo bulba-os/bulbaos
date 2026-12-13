@@ -195,28 +195,31 @@ pub fn persist_to(path: &Path, lang: &str) -> io::Result<()> {
 
 /// CLDR cardinal plural rule family. Integer operands only: `n` is a
 /// `u64`, so categories that CLDR reserves for fractions (`many` in
-/// cs/sk, `other` in ru/uk/hr/pl) are unreachable here.
+/// cs/sk, `other` in ru/uk/pl) are unreachable here.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum PluralRule {
-    /// Every count is `other` (tr, ja, ko, zh, id, vi, th).
+    /// Every count is `other` (ja, ko, zh, id, th).
     OtherOnly,
-    /// `one` for 1 (en, de, nl, sv, hu, el, da, fi, nb).
+    /// `one` for 1 (en, de, nl, sv, hu, el, da, fi, nb, tr).
     OneOther,
-    /// `one` for 0 and 1 (hi, fa: CLDR `i = 0 or n = 1`).
+    /// `one` for 0 and 1 (hi, fa, vi: CLDR `i = 0 or n = 1`).
     OneZeroOther,
     /// `one` for 1 (and 0 when `zero_is_one`: fr, pt), `many` for exact
     /// millions (fr, es, it, pt).
     MillionMany { zero_is_one: bool },
     /// East Slavic: `one` for 1/21/31..., `few` for 2-4/22-24..., else
-    /// `many` (ru, uk, hr).
+    /// `many` (ru, uk).
     EastSlavic,
+    /// Croatian: same `one`/`few` modulo rule as East Slavic, but the
+    /// remainder is `other` (hr has no `many`).
+    Croatian,
     /// Polish: `one` only for 1, `few` for 2-4/22-24..., else `many`.
     Polish,
     /// Czech/Slovak: `one` for 1, `few` for 2-4, else `other`.
     CzechSlovak,
     /// Romanian: `one` for 1, `few` for 0 and 1-19 modulo 100, else `other`.
     Romanian,
-    /// Hebrew: `one` 1, `two` 2, `many` nonzero multiples of 10, else `other`.
+    /// Hebrew: `one` 1, `two` 2, else `other`.
     Hebrew,
     /// Slovenian: `one`/`two`/`few` on 1/2/3-4 modulo 100, else `other`.
     Slovenian,
@@ -251,14 +254,16 @@ impl PluralRule {
                     "other"
                 }
             }
-            PluralRule::EastSlavic => {
+            PluralRule::EastSlavic | PluralRule::Croatian => {
                 let (mod10, mod100) = (n % 10, n % 100);
                 if mod10 == 1 && mod100 != 11 {
                     "one"
                 } else if (2..=4).contains(&mod10) && !(12..=14).contains(&mod100) {
                     "few"
-                } else {
+                } else if self == PluralRule::EastSlavic {
                     "many"
+                } else {
+                    "other"
                 }
             }
             PluralRule::Polish => {
@@ -285,17 +290,11 @@ impl PluralRule {
                     "other"
                 }
             }
-            PluralRule::Hebrew => {
-                if n == 1 {
-                    "one"
-                } else if n == 2 {
-                    "two"
-                } else if n != 0 && n.is_multiple_of(10) {
-                    "many"
-                } else {
-                    "other"
-                }
-            }
+            PluralRule::Hebrew => match n {
+                1 => "one",
+                2 => "two",
+                _ => "other",
+            },
             PluralRule::Slovenian => match n % 100 {
                 1 => "one",
                 2 => "two",
@@ -327,8 +326,9 @@ impl PluralRule {
             PluralRule::OneOther | PluralRule::OneZeroOther => &["one", "other"],
             PluralRule::MillionMany { .. } => &["one", "many", "other"],
             PluralRule::EastSlavic | PluralRule::Polish => &["one", "few", "many"],
+            PluralRule::Croatian => &["one", "few", "other"],
             PluralRule::CzechSlovak | PluralRule::Romanian => &["one", "few", "other"],
-            PluralRule::Hebrew => &["one", "two", "many", "other"],
+            PluralRule::Hebrew => &["one", "two", "other"],
             PluralRule::Slovenian => &["one", "two", "few", "other"],
             PluralRule::Arabic => &["zero", "one", "two", "few", "many", "other"],
         }
@@ -343,11 +343,9 @@ const PLURAL_RULES: &[(&str, PluralRule)] = &[
     ("ja", PluralRule::OtherOnly),
     ("ko", PluralRule::OtherOnly),
     ("th", PluralRule::OtherOnly),
-    ("tr", PluralRule::OtherOnly),
     ("id", PluralRule::OtherOnly),
-    ("vi", PluralRule::OtherOnly),
     ("zh", PluralRule::OtherOnly),
-    // one/other (hi/fa: one for 0-1)
+    // one/other (hi/fa/vi: one for 0-1)
     ("da", PluralRule::OneOther),
     ("de", PluralRule::OneOther),
     ("el", PluralRule::OneOther),
@@ -357,15 +355,18 @@ const PLURAL_RULES: &[(&str, PluralRule)] = &[
     ("nb", PluralRule::OneOther),
     ("nl", PluralRule::OneOther),
     ("sv", PluralRule::OneOther),
+    ("tr", PluralRule::OneOther),
     ("fa", PluralRule::OneZeroOther),
     ("hi", PluralRule::OneZeroOther),
+    ("vi", PluralRule::OneZeroOther),
     // one/many/other (many = exact millions)
     ("es", PluralRule::MillionMany { zero_is_one: false }),
     ("it", PluralRule::MillionMany { zero_is_one: false }),
     ("fr", PluralRule::MillionMany { zero_is_one: true }),
     ("pt", PluralRule::MillionMany { zero_is_one: true }),
-    // one/few/many/other
-    ("hr", PluralRule::EastSlavic),
+    // one/few/other (Croatian has no `many`)
+    ("hr", PluralRule::Croatian),
+    // one/few/many
     ("ru", PluralRule::EastSlavic),
     ("uk", PluralRule::EastSlavic),
     ("pl", PluralRule::Polish),
@@ -926,7 +927,7 @@ mod tests {
             assert_eq!(plural_category("ar", n), want, "ar n={n}");
         }
         assert_eq!(plural_category("ar-EG", 2), "two");
-        for locale in ["ja", "ko", "zh", "zh-Hant", "th", "id", "vi"] {
+        for locale in ["ja", "ko", "zh", "zh-Hant", "th", "id"] {
             assert_eq!(plural_category(locale, 1), "other", "{locale}");
             assert_eq!(plural_category(locale, 7), "other", "{locale}");
         }
@@ -1119,19 +1120,16 @@ mod tests {
     #[test]
     fn plural_category_cldr_wave_locales() {
         let other = ["other"; 11];
+        assert_plural_group(&["ja", "ko", "zh-Hans", "zh-Hant", "id", "th"], other);
         assert_plural_group(
-            &["tr", "ja", "ko", "zh-Hans", "zh-Hant", "id", "vi", "th"],
-            other,
-        );
-        assert_plural_group(
-            &["en", "de", "nl", "sv", "hu", "el", "da", "fi", "nb"],
+            &["en", "de", "nl", "sv", "hu", "el", "da", "fi", "nb", "tr"],
             [
                 "other", "one", "other", "other", "other", "other", "other", "other", "other",
                 "other", "other",
             ],
         );
         assert_plural_group(
-            &["hi", "fa"],
+            &["hi", "fa", "vi"],
             [
                 "one", "one", "other", "other", "other", "other", "other", "other", "other",
                 "other", "other",
@@ -1152,9 +1150,16 @@ mod tests {
             ],
         );
         assert_plural_group(
-            &["ru", "uk", "hr"],
+            &["ru", "uk"],
             [
                 "many", "one", "few", "many", "one", "few", "many", "many", "one", "few", "many",
+            ],
+        );
+        assert_plural_group(
+            &["hr"],
+            [
+                "other", "one", "few", "other", "one", "few", "other", "other", "one", "few",
+                "other",
             ],
         );
         assert_plural_group(
@@ -1179,7 +1184,7 @@ mod tests {
         assert_plural_group(
             &["he"],
             [
-                "other", "one", "two", "other", "other", "other", "other", "many", "other",
+                "other", "one", "two", "other", "other", "other", "other", "other", "other",
                 "other", "other",
             ],
         );
@@ -1211,6 +1216,49 @@ mod tests {
         assert_eq!(plural_category("fa-IR", 0), "one");
     }
 
+    /// CLDR 50 boundary values for the locales corrected against the
+    /// chart: hr and he have no `many`, tr has `one` for 1, vi has `one`
+    /// for 0 and 1.
+    #[test]
+    fn plural_category_cldr_boundaries() {
+        let samples = [0, 1, 2, 3, 5, 10, 11, 21, 100, 101, 111];
+        let cases: [(&str, [&str; 11]); 4] = [
+            (
+                "hr",
+                [
+                    "other", "one", "few", "few", "other", "other", "other", "one", "other", "one",
+                    "other",
+                ],
+            ),
+            (
+                "he",
+                [
+                    "other", "one", "two", "other", "other", "other", "other", "other", "other",
+                    "other", "other",
+                ],
+            ),
+            (
+                "tr",
+                [
+                    "other", "one", "other", "other", "other", "other", "other", "other", "other",
+                    "other", "other",
+                ],
+            ),
+            (
+                "vi",
+                [
+                    "one", "one", "other", "other", "other", "other", "other", "other", "other",
+                    "other", "other",
+                ],
+            ),
+        ];
+        for (locale, expected) in cases {
+            for (n, want) in samples.iter().zip(expected) {
+                assert_eq!(plural_category(locale, *n), want, "{locale} n={n}");
+            }
+        }
+    }
+
     #[test]
     fn plural_category_defaults_to_other() {
         for locale in ["xx", "xx-XX", "", "C", "POSIX"] {
@@ -1233,10 +1281,10 @@ mod tests {
             required_plural_suffixes("sl"),
             ["one", "two", "few", "other"]
         );
-        assert_eq!(
-            required_plural_suffixes("he"),
-            ["one", "two", "many", "other"]
-        );
+        assert_eq!(required_plural_suffixes("he"), ["one", "two", "other"]);
+        assert_eq!(required_plural_suffixes("hr"), ["one", "few", "other"]);
+        assert_eq!(required_plural_suffixes("tr"), ["one", "other"]);
+        assert_eq!(required_plural_suffixes("vi"), ["one", "other"]);
         assert_eq!(required_plural_suffixes("fr"), ["one", "many", "other"]);
         assert_eq!(required_plural_suffixes("en"), ["one", "other"]);
         assert_eq!(required_plural_suffixes("zh-Hant"), ["other"]);

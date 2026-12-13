@@ -3,7 +3,7 @@ resolver = "2"
 members = [
     "bulba-center",
     "bulba-hello",
-    "bulba-oobe-apply","bulba-comp", "bulba-shell", "bulba-settings", "bulba-palette", "bulba-installer", "bulba-oobe", "bulba-splash", "bulba-i18n"]
+    "bulba-oobe-apply","bulba-comp", "bulba-shell", "bulba-settings", "bulba-palette", "bulba-installer", "bulba-oobe", "bulba-splash", "bulba-i18n", "bulba-launcher"]
 
 [workspace.package]
 version = "0.1.0"

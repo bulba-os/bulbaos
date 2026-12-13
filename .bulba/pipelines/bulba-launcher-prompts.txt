@@ -1,0 +1,58 @@
+===== stage 1 'verify' - agent v1 (1 of 2) =====
+Dispatch as: bulba-reviewer (fresh context, read-only)
+Task bulba-launcher - stage 1 'verify' (parallel) - agent v1 (1 of 2)
+
+ANGLE: claims against code tests tampering
+You own only this angle. Other agents cover different angles; do not duplicate them.
+
+RULES
+- Read-only: never edit, fix, or commit.
+- Run every command yourself. No claim counts without fresh output in your reply.
+- Do not weaken, skip, delete, or xfail a test or fixture.
+- A missing acceptance check is ISSUES. If evidence is unavailable, return incomplete.
+- incomplete does not count as a pass; the stage stays open.
+
+PREVIOUS STAGE REPORTS (claims to verify, not truth)
+### i1 - new gtk adwaita launcher crate global shortcut bar button appear disappear
+# bulba-launcher i1 (general) — implementer report
+
+Agent: i1
+Status: implemented and tested pending independent verification (manager records PASS stage-complete)
+Evidence cargo test -p bulba-launcher3 passed0 failed cargo test -p bulba-comp super_space1 passed46 filtered cargo test -p bulba-comp -p bulba-shell -p bulba-launcher57 passed5 binaries (comp47 launcher3 shell7) comp baseline start42 added1 test shared tree gained rest concurrently cargo test --workspace159 passed0 failed0 ignored19 binaries final run Xvfb behaviour run escape_exit=0 enter_exit=0 marker_launched=yes focus_out_closed=yes exit=0 Screenshots /tmp/opencode/launcher-shot-{1-empty,2-query,3-none}.png each640x460 7 result rows empty query2 rows fi No results zzz Pixel-band content ends y=325 no clipping Fixture XDG dirs plus symlink system icon theme real Adwaita icons.
+Report New crate de/bulba-launcher (Cargo.toml mirrors bulba-hello gtk4 0.7 glib 0.18 libadwaita 0.5) Undecorated640x460 gtk::ApplicationWindow gtk::Application NON_UNIQUE SearchEntry+ScrolledWindow/ListBox adw::init XDG scan $XDG_DATA_HOME/applications $XDG_DATA_DIRS/applications (defaults ~/.local/share /usr/local/share:/usr/share) first id wins XDG precedence Parser [Desktop Entry] only Name Exec Icon Type NoDisplay Terminal NoDisplay+non-Application types skipped Ranking case-insensitive name prefix tier0 subsequence gap penalty tier1 ties name Empty query lists everything name Icons gtk::Image::from_icon_name checked display icon theme fallback application-x-executable-symbolic Keys Up/Down move selection (skipping non-selectable rows scrolling adjustment) Enter emits selected row Escape closes Focus loss closes guarded headless start before first focus does not self-close shared close-once flag stops double close Launch gio::DesktopAppInfo::new(id).launch() first else splits Exec whitespace strips %u/%f/%U/%F wraps Terminal=true foot -e Measured deviation prompt g_application_hold() dropped With hold window closed process stayed alive (ps state S no window) breaking required exit0 Without hold Escape+focus-out exit0 Keybinding reconciliation comp had no Super+Space binding (only Super+Q Super+Return Super+1..4 Super+Shift+1..9/M/P/W/R/T/D Ctrl+Alt+Backspace VT switches) nothing overridden added logo&&Keysym::space→KeyAction::Run("bulba-launcher") plus test shell Super+Space controller only receives keys shell surface focus comp handles keys globally real session shell binding never fired retired inline spotlight UI (Panel Lazy CSS builder) shell key branch spawns same bulba-launcher nested sessions Top bar magnifier button (system-search-symbolic) dock search button spawn it One launcher Follow-up wiring bulba-launcher not yet installed image belongs scripts/post-build.sh+build-de-target.sh hello-wiring agent owns right now did not touch bulba-comp-lite own input path out partition Files changed de/Cargo.toml (1 member) de/Cargo.lock (cargo update) de/bulba-launcher/{Cargo.toml,src/main.rs} de/bulba-comp/src/input_handler.rs de/bulba-shell/src/main.rs No git operations.
+
+Reply: findings first (path:line, what breaks, why), then exactly:
+Agent: v1
+Status: PASS | ISSUES | incomplete
+Evidence: <commands and pass/fail/skip counts>
+Issues: <numbered list, or none>
+
+===== stage 1 'verify' - agent v2 (2 of 2) =====
+Dispatch as: bulba-verifier (fresh context, read-only)
+Task bulba-launcher - stage 1 'verify' (parallel) - agent v2 (2 of 2)
+
+ANGLE: behaviour under escape focus loss empty query launch missing app
+You own only this angle. Other agents cover different angles; do not duplicate them.
+
+RULES
+- Read-only: never edit, fix, or commit.
+- Run every command yourself. No claim counts without fresh output in your reply.
+- Do not weaken, skip, delete, or xfail a test or fixture.
+- A missing acceptance check is ISSUES. If evidence is unavailable, return incomplete.
+- incomplete does not count as a pass; the stage stays open.
+
+PREVIOUS STAGE REPORTS (claims to verify, not truth)
+### i1 - new gtk adwaita launcher crate global shortcut bar button appear disappear
+# bulba-launcher i1 (general) — implementer report
+
+Agent: i1
+Status: implemented and tested pending independent verification (manager records PASS stage-complete)
+Evidence cargo test -p bulba-launcher3 passed0 failed cargo test -p bulba-comp super_space1 passed46 filtered cargo test -p bulba-comp -p bulba-shell -p bulba-launcher57 passed5 binaries (comp47 launcher3 shell7) comp baseline start42 added1 test shared tree gained rest concurrently cargo test --workspace159 passed0 failed0 ignored19 binaries final run Xvfb behaviour run escape_exit=0 enter_exit=0 marker_launched=yes focus_out_closed=yes exit=0 Screenshots /tmp/opencode/launcher-shot-{1-empty,2-query,3-none}.png each640x460 7 result rows empty query2 rows fi No results zzz Pixel-band content ends y=325 no clipping Fixture XDG dirs plus symlink system icon theme real Adwaita icons.
+Report New crate de/bulba-launcher (Cargo.toml mirrors bulba-hello gtk4 0.7 glib 0.18 libadwaita 0.5) Undecorated640x460 gtk::ApplicationWindow gtk::Application NON_UNIQUE SearchEntry+ScrolledWindow/ListBox adw::init XDG scan $XDG_DATA_HOME/applications $XDG_DATA_DIRS/applications (defaults ~/.local/share /usr/local/share:/usr/share) first id wins XDG precedence Parser [Desktop Entry] only Name Exec Icon Type NoDisplay Terminal NoDisplay+non-Application types skipped Ranking case-insensitive name prefix tier0 subsequence gap penalty tier1 ties name Empty query lists everything name Icons gtk::Image::from_icon_name checked display icon theme fallback application-x-executable-symbolic Keys Up/Down move selection (skipping non-selectable rows scrolling adjustment) Enter emits selected row Escape closes Focus loss closes guarded headless start before first focus does not self-close shared close-once flag stops double close Launch gio::DesktopAppInfo::new(id).launch() first else splits Exec whitespace strips %u/%f/%U/%F wraps Terminal=true foot -e Measured deviation prompt g_application_hold() dropped With hold window closed process stayed alive (ps state S no window) breaking required exit0 Without hold Escape+focus-out exit0 Keybinding reconciliation comp had no Super+Space binding (only Super+Q Super+Return Super+1..4 Super+Shift+1..9/M/P/W/R/T/D Ctrl+Alt+Backspace VT switches) nothing overridden added logo&&Keysym::space→KeyAction::Run("bulba-launcher") plus test shell Super+Space controller only receives keys shell surface focus comp handles keys globally real session shell binding never fired retired inline spotlight UI (Panel Lazy CSS builder) shell key branch spawns same bulba-launcher nested sessions Top bar magnifier button (system-search-symbolic) dock search button spawn it One launcher Follow-up wiring bulba-launcher not yet installed image belongs scripts/post-build.sh+build-de-target.sh hello-wiring agent owns right now did not touch bulba-comp-lite own input path out partition Files changed de/Cargo.toml (1 member) de/Cargo.lock (cargo update) de/bulba-launcher/{Cargo.toml,src/main.rs} de/bulba-comp/src/input_handler.rs de/bulba-shell/src/main.rs No git operations.
+
+Reply: findings first (path:line, what breaks, why), then exactly:
+Agent: v2
+Status: PASS | ISSUES | incomplete
+Evidence: <commands and pass/fail/skip counts>
+Issues: <numbered list, or none>
+

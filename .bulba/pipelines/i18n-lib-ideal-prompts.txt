@@ -1,6 +1,6 @@
-===== stage 1 'verify' - agent v1 (1 of 2) =====
+===== stage 2 'verify' - agent v1 (1 of 2) =====
 Dispatch as: bulba-reviewer (fresh context, read-only)
-Task i18n-lib-ideal - stage 1 'verify' (parallel) - agent v1 (1 of 2)
+Task i18n-lib-ideal - stage 2 'verify' (parallel) - agent v1 (1 of 2)
 
 ANGLE: claims against code tests tampering
 You own only this angle. Other agents cover different angles; do not duplicate them.
@@ -13,15 +13,19 @@ RULES
 - incomplete does not count as a pass; the stage stays open.
 
 PREVIOUS STAGE REPORTS (claims to verify, not truth)
-### i1 - i18n library fallback plural formatting API
-# i18n-lib-ideal i1 (general) — implementer report
+### f1 - CLDR corrections hr he tr vi rules+suffixes+tests
+# i18n-lib-ideal fix f1 (general) — implementer report
 
-Implemented de/bulba-i18n/src/lib.rs only no git operations.
+Fixed de/bulba-i18n/src/lib.rs only no git operations.
+Changes hr moved off EastSlavic new Croatian rule one n%10==1&&n%100!=11 few n%10 2..=4&&n%100 not12..=14 else other NO many he rule reduced 1=>one 2=>two _=>other multiples-of-10 many branch gone tr remapped OtherOnly→OneOther (n=1 one) vi remapped OtherOnly→OneZeroOther (CLDR i=0 or n=1 one0+1) required_plural_suffixes unchanged mechanically reads PluralRule::suffixes() same table Updated suffixes hr ["one","few","other"] he ["one","two","other"] tr/vi ["one","other"] Tests corrected4 wrong expectations (hr5→other he100→other tr1→one vi0/1→one) removed vi other-only loop tr/vi other-only wave group regrouped hr tr vi added plural_category_cldr_boundaries n=0,1,2,3,5,10,11,21,100,101,111 all four locales plus suffix assertions hr/he/tr/vi.
+CLDR source https://www.unicode.org/cldr/charts/50/supplemental/language_plural_rules.html https://raw.githubusercontent.com/unicode-org/cldr-json/main/cldr-json/cldr-core/supplemental/plurals.json both agree these locales (integers v=0 f=0 i=n).
+Table locale before after CLDR50 integer rule hr one/few/many→one/few/other (one n%10=1&n%100!=11 few n%10=2..4&n%100!=12..14 other) he one/two/many/other→one/two/other (one n=1 two n=2 other) tr other→one/other (one n=1) vi other→one/other (one n=0 or n=1).
+Commands cargo test -p bulba-i18n26 passed0 failed0 ignored (was25 +1 boundary test) cargo clippy -p bulba-i18n --all-targets exit0 no warnings cargo fmt -p bulba-i18n --check clean after fmt Disk guard37G free before builds.
 
-Agent: i1
+Agent: f1
 Status: PASS
-Evidence: cargo test -p bulba-i18n25 passed0 failed0 ignored (15 pre-existing+10 new) cargo clippy -p bulba-i18n --all-targets clean cargo fmt -p bulba-i18n --check clean Disk guard38G free start37G after builds.
-Report Fallback to en new generic test loads sample fixture locale no catalog (xx-XX) asserts every key en.toml resolves en value Not vacuous fixture asserted non-empty Plurals plural_category table-driven CLDR all33 wave locales r16 grouping (32 language subtags zh-Hans/zh-Hant share zh) one/other one/zero-other (hi/fa) millions-many (fr/es/it/pt) East Slavic (ru/uk/hr) Polish Czech/Slovak Romanian Hebrew Slovenian Arabic other-only Unknown languages CLDR root rule (other) One test drives every locale n=0,1,2,5,21,22,25,100,101,102,105 required_plural_suffixes derives same table no drift Format errors new FormatError (unknown placeholder unclosed brace unmatched brace missing argument all byte offsets) format_checked Result instead panicking Catalog::t_checked keeps missing-key contract (Ok(key)) format_template untouched existing lenient callers keep behavior RTL/bidi is_rtl(locale) language subtag or explicit script (az-Arab true az-Latn false) bidi_isolate(value) FSI U+2068/PDI U+2069 both tested Risks behavior changed locales previously approximation cs/sk now other (not many) integers hr/sl/he/ro corrected unknown-locale default other instead one/other Nothing workspace consumes crate yet (grep only crate itself) no app depends old output is_rtl locale list not full bidi algorithm callers choose which interpolated values isolate.
+Evidence: cargo test -p bulba-i18n26 passed0 failed0 ignored cargo clippy --all-targets exit0 no warnings cargo fmt --check exit0 CLDR50 chart+cldr-json plurals.json rules hr/he/tr/vi.
+Report de/bulba-i18n/src/lib.rs only Risks Croatian shares East Slavic modulo arm selected self==PluralRule::EastSlavic (clippy clean) Hebrew many no longer emitted any catalog _many he extra form rather required no workspace consumer crate yet.
 
 Reply: findings first (path:line, what breaks, why), then exactly:
 Agent: v1
@@ -29,9 +33,9 @@ Status: PASS | ISSUES | incomplete
 Evidence: <commands and pass/fail/skip counts>
 Issues: <numbered list, or none>
 
-===== stage 1 'verify' - agent v2 (2 of 2) =====
+===== stage 2 'verify' - agent v2 (2 of 2) =====
 Dispatch as: bulba-verifier (fresh context, read-only)
-Task i18n-lib-ideal - stage 1 'verify' (parallel) - agent v2 (2 of 2)
+Task i18n-lib-ideal - stage 2 'verify' (parallel) - agent v2 (2 of 2)
 
 ANGLE: behaviour under adversarial inputs failure paths
 You own only this angle. Other agents cover different angles; do not duplicate them.
@@ -44,15 +48,19 @@ RULES
 - incomplete does not count as a pass; the stage stays open.
 
 PREVIOUS STAGE REPORTS (claims to verify, not truth)
-### i1 - i18n library fallback plural formatting API
-# i18n-lib-ideal i1 (general) — implementer report
+### f1 - CLDR corrections hr he tr vi rules+suffixes+tests
+# i18n-lib-ideal fix f1 (general) — implementer report
 
-Implemented de/bulba-i18n/src/lib.rs only no git operations.
+Fixed de/bulba-i18n/src/lib.rs only no git operations.
+Changes hr moved off EastSlavic new Croatian rule one n%10==1&&n%100!=11 few n%10 2..=4&&n%100 not12..=14 else other NO many he rule reduced 1=>one 2=>two _=>other multiples-of-10 many branch gone tr remapped OtherOnly→OneOther (n=1 one) vi remapped OtherOnly→OneZeroOther (CLDR i=0 or n=1 one0+1) required_plural_suffixes unchanged mechanically reads PluralRule::suffixes() same table Updated suffixes hr ["one","few","other"] he ["one","two","other"] tr/vi ["one","other"] Tests corrected4 wrong expectations (hr5→other he100→other tr1→one vi0/1→one) removed vi other-only loop tr/vi other-only wave group regrouped hr tr vi added plural_category_cldr_boundaries n=0,1,2,3,5,10,11,21,100,101,111 all four locales plus suffix assertions hr/he/tr/vi.
+CLDR source https://www.unicode.org/cldr/charts/50/supplemental/language_plural_rules.html https://raw.githubusercontent.com/unicode-org/cldr-json/main/cldr-json/cldr-core/supplemental/plurals.json both agree these locales (integers v=0 f=0 i=n).
+Table locale before after CLDR50 integer rule hr one/few/many→one/few/other (one n%10=1&n%100!=11 few n%10=2..4&n%100!=12..14 other) he one/two/many/other→one/two/other (one n=1 two n=2 other) tr other→one/other (one n=1) vi other→one/other (one n=0 or n=1).
+Commands cargo test -p bulba-i18n26 passed0 failed0 ignored (was25 +1 boundary test) cargo clippy -p bulba-i18n --all-targets exit0 no warnings cargo fmt -p bulba-i18n --check clean after fmt Disk guard37G free before builds.
 
-Agent: i1
+Agent: f1
 Status: PASS
-Evidence: cargo test -p bulba-i18n25 passed0 failed0 ignored (15 pre-existing+10 new) cargo clippy -p bulba-i18n --all-targets clean cargo fmt -p bulba-i18n --check clean Disk guard38G free start37G after builds.
-Report Fallback to en new generic test loads sample fixture locale no catalog (xx-XX) asserts every key en.toml resolves en value Not vacuous fixture asserted non-empty Plurals plural_category table-driven CLDR all33 wave locales r16 grouping (32 language subtags zh-Hans/zh-Hant share zh) one/other one/zero-other (hi/fa) millions-many (fr/es/it/pt) East Slavic (ru/uk/hr) Polish Czech/Slovak Romanian Hebrew Slovenian Arabic other-only Unknown languages CLDR root rule (other) One test drives every locale n=0,1,2,5,21,22,25,100,101,102,105 required_plural_suffixes derives same table no drift Format errors new FormatError (unknown placeholder unclosed brace unmatched brace missing argument all byte offsets) format_checked Result instead panicking Catalog::t_checked keeps missing-key contract (Ok(key)) format_template untouched existing lenient callers keep behavior RTL/bidi is_rtl(locale) language subtag or explicit script (az-Arab true az-Latn false) bidi_isolate(value) FSI U+2068/PDI U+2069 both tested Risks behavior changed locales previously approximation cs/sk now other (not many) integers hr/sl/he/ro corrected unknown-locale default other instead one/other Nothing workspace consumes crate yet (grep only crate itself) no app depends old output is_rtl locale list not full bidi algorithm callers choose which interpolated values isolate.
+Evidence: cargo test -p bulba-i18n26 passed0 failed0 ignored cargo clippy --all-targets exit0 no warnings cargo fmt --check exit0 CLDR50 chart+cldr-json plurals.json rules hr/he/tr/vi.
+Report de/bulba-i18n/src/lib.rs only Risks Croatian shares East Slavic modulo arm selected self==PluralRule::EastSlavic (clippy clean) Hebrew many no longer emitted any catalog _many he extra form rather required no workspace consumer crate yet.
 
 Reply: findings first (path:line, what breaks, why), then exactly:
 Agent: v2

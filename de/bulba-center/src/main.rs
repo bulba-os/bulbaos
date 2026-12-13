@@ -29,7 +29,12 @@ fn load_css() {
     let provider = gtk::CssProvider::new();
     // Caption-sized text comes from the Adwaita `caption` class where used;
     // this class only carries the monospace family, no custom font-size.
-    provider.load_from_data(".bulba-mono { font-family: monospace; }");
+    let accent = load_palette_accent(palette_is_light(&saved_theme_mode()));
+    let css = format!(
+        "{}\n.bulba-mono {{ font-family: monospace; }}",
+        palette_css(&accent)
+    );
+    provider.load_from_data(&css);
     if let Some(display) = gtk::gdk::Display::default() {
         gtk::style_context_add_provider_for_display(
             &display,
@@ -50,10 +55,96 @@ fn theme_color_scheme(mode: &str) -> adw::ColorScheme {
     }
 }
 
-fn apply_saved_theme() {
+fn saved_theme_mode() -> String {
     let home = std::env::var("HOME").unwrap_or_else(|_| "/root".into());
-    let saved = std::fs::read_to_string(format!("{home}/.config/bulba/theme")).unwrap_or_default();
-    adw::StyleManager::default().set_color_scheme(theme_color_scheme(saved.trim()));
+    std::fs::read_to_string(format!("{home}/.config/bulba/theme"))
+        .unwrap_or_default()
+        .trim()
+        .to_string()
+}
+
+fn apply_saved_theme() {
+    adw::StyleManager::default().set_color_scheme(theme_color_scheme(&saved_theme_mode()));
+}
+
+/// Palette section selection, same as bulba-installer: only an explicit
+/// `light` theme reads `[light]`; auto/dark/missing read `[dark]`.
+fn palette_is_light(mode: &str) -> bool {
+    mode.trim() == "light"
+}
+
+fn valid_hex6(value: &str) -> bool {
+    value.len() == 6 && value.bytes().all(|byte| byte.is_ascii_hexdigit())
+}
+
+/// `accent` from one `[section]` of a bulba palette file, 6-hex validated.
+/// Same section/accent parsing as bulba-shell `parse_palette` (accent only).
+fn palette_accent(text: &str, section: &str) -> Option<String> {
+    let mut active = false;
+    for line in text.lines() {
+        let line = line.trim();
+        if line.starts_with('[') {
+            active = line == format!("[{section}]");
+            continue;
+        }
+        if !active {
+            continue;
+        }
+        let Some((key, value)) = line.split_once('=') else {
+            continue;
+        };
+        if key.trim() == "accent" {
+            let value = value.trim();
+            return valid_hex6(value).then(|| format!("#{value}"));
+        }
+    }
+    None
+}
+
+/// `~/.config/bulba/palette` first, then `/etc/bulba/palette`; invalid or
+/// missing accents fall through to the per-scheme default from bulba-shell.
+fn load_palette_accent(light: bool) -> String {
+    let section = if light { "light" } else { "dark" };
+    let home = std::env::var("HOME").unwrap_or_else(|_| "/root".into());
+    for path in [
+        format!("{home}/.config/bulba/palette"),
+        "/etc/bulba/palette".to_string(),
+    ] {
+        if let Ok(text) = std::fs::read_to_string(&path) {
+            if let Some(accent) = palette_accent(&text, section) {
+                return accent;
+            }
+        }
+    }
+    if light { "#ff8a00" } else { "#ffa62b" }.to_string()
+}
+
+/// Readable foreground for an accent from its perceived luminance, with the
+/// same 0.55 threshold as bulba-installer `accent_fg`.
+fn accent_fg(accent: &str) -> &'static str {
+    let hex = accent.strip_prefix('#').unwrap_or(accent);
+    let channel = |start: usize| {
+        u8::from_str_radix(hex.get(start..start + 2).unwrap_or("00"), 16).unwrap_or(0) as f32
+    };
+    let luminance = (0.2126 * channel(0) + 0.7152 * channel(2) + 0.0722 * channel(4)) / 255.0;
+    if luminance > 0.55 {
+        "black"
+    } else {
+        "white"
+    }
+}
+
+/// Adwaita named-color overrides so primary (`suggested-action`) buttons and
+/// selected rows follow the palette accent instead of the stock blue.
+fn palette_css(accent: &str) -> String {
+    format!(
+        "@define-color accent_bg_color {accent};\n\
+         @define-color accent_color @accent_bg_color;\n\
+         @define-color accent_fg_color {};\n\
+         @define-color theme_selected_bg_color @accent_bg_color;\n\
+         @define-color theme_selected_fg_color @accent_fg_color;\n",
+        accent_fg(accent)
+    )
 }
 
 fn os_version() -> String {
@@ -276,6 +367,20 @@ fn build_ui(app: &adw::Application) {
     window.present();
 }
 
+/// Last `max_lines` lines of bulb output for the transaction log, with a
+/// count of what was folded away.
+fn output_tail(text: &str, max_lines: usize) -> String {
+    let lines: Vec<&str> = text.lines().collect();
+    if lines.len() <= max_lines {
+        return lines.join("\n");
+    }
+    format!(
+        "… {} earlier line(s)\n{}",
+        lines.len() - max_lines,
+        lines[lines.len() - max_lines..].join("\n")
+    )
+}
+
 fn updates_page(overlay: &adw::ToastOverlay) -> adw::PreferencesPage {
     let page = adw::PreferencesPage::new();
     let group = adw::PreferencesGroup::builder()
@@ -287,6 +392,10 @@ fn updates_page(overlay: &adw::ToastOverlay) -> adw::PreferencesPage {
         .title("Status")
         .subtitle("Not checked yet")
         .build();
+    let spinner = gtk::Spinner::new();
+    spinner.set_visible(false);
+    spinner.set_valign(gtk::Align::Center);
+    status.add_suffix(&spinner);
     group.add(&status);
 
     let check = gtk::Button::with_label("Check for updates");
@@ -309,6 +418,23 @@ fn updates_page(overlay: &adw::ToastOverlay) -> adw::PreferencesPage {
     apply_row.add_suffix(&apply);
     group.add(&apply_row);
 
+    let up_to_date = adw::ActionRow::builder()
+        .title("Everything is up to date")
+        .subtitle("No updates available")
+        .build();
+    up_to_date.set_visible(false);
+    group.add(&up_to_date);
+
+    let error_row = adw::ActionRow::builder()
+        .title("Update error")
+        .subtitle("")
+        .subtitle_lines(0)
+        .subtitle_selectable(true)
+        .build();
+    error_row.add_css_class("error");
+    error_row.set_visible(false);
+    group.add(&error_row);
+
     // Log inside an ExpanderRow (child is a row, so the boxed group stays
     // valid); completion itself is reported with a Toast, not by opening it.
     let log_row = adw::ActionRow::builder()
@@ -320,56 +446,81 @@ fn updates_page(overlay: &adw::ToastOverlay) -> adw::PreferencesPage {
     log_row.add_css_class("bulba-mono");
     log_row.add_css_class("caption");
     let log_expander = adw::ExpanderRow::builder()
-        .title("Log")
-        .subtitle("Command output")
+        .title("Transaction log")
+        .subtitle("Last 12 lines of bulb output")
         .build();
     log_expander.add_row(&log_row);
     log_expander.set_visible(false);
     group.add(&log_expander);
 
+    // Package upgrades above are not A/B slot updates, so only claim the
+    // rollback that `bulb os rollback` actually implements.
+    let rollback_row = adw::ActionRow::builder()
+        .title("System rollback")
+        .subtitle("After an A/B system update, `bulb os rollback` returns to the previous slot")
+        .build();
+    rollback_row.add_css_class("caption");
+    group.add(&rollback_row);
+
     page.add(&group);
 
     {
         let status = status.clone();
+        let spinner = spinner.clone();
         let apply = apply.clone();
         let apply_row = apply_row.clone();
+        let up_to_date = up_to_date.clone();
+        let error_row = error_row.clone();
         let log_row = log_row.clone();
         let log_expander = log_expander.clone();
         let overlay = overlay.clone();
         check.connect_clicked(move |button| {
             button.set_sensitive(false);
+            spinner.start();
+            spinner.set_visible(true);
             status.set_subtitle("Checking…");
+            error_row.set_visible(false);
+            up_to_date.set_visible(false);
             let button = button.clone();
             let status = status.clone();
+            let spinner = spinner.clone();
             let apply = apply.clone();
             let apply_row = apply_row.clone();
+            let up_to_date = up_to_date.clone();
+            let error_row = error_row.clone();
             let log_row = log_row.clone();
             let log_expander = log_expander.clone();
             let overlay = overlay.clone();
             bulb_async(
                 vec!["upgrade".into(), "--dry-run".into()],
                 move |(ok, output)| {
-                    let lines: Vec<&str> =
-                        output.lines().filter(|l| l.contains(" -> ")).collect();
+                    spinner.stop();
+                    spinner.set_visible(false);
+                    let lines: Vec<&str> = output.lines().filter(|l| l.contains(" -> ")).collect();
+                    let tail = output_tail(&output, 12);
                     if !ok {
                         apply.set_visible(false);
                         status.set_subtitle("Check failed");
-                        log_row.set_subtitle(&output);
+                        error_row.set_subtitle(&tail);
+                        error_row.set_visible(true);
+                        log_row.set_subtitle(&tail);
                         log_expander.set_visible(true);
+                        log_expander.set_expanded(true);
                         toast(&overlay, "Check failed");
                     } else if lines.is_empty() {
                         apply.set_visible(false);
                         apply.set_sensitive(false);
-                        status.set_subtitle("System is up to date");
+                        status.set_subtitle("Everything is up to date");
                         apply_row.set_subtitle("Nothing to install");
+                        up_to_date.set_visible(true);
                         log_expander.set_visible(false);
-                        toast(&overlay, "System is up to date");
+                        toast(&overlay, "Everything is up to date");
                     } else {
                         status.set_subtitle(&format!("{} update(s) available", lines.len()));
                         apply_row.set_subtitle(&lines.join("\n"));
                         apply.set_visible(true);
                         apply.set_sensitive(true);
-                        log_row.set_subtitle(&output);
+                        log_row.set_subtitle(&tail);
                         log_expander.set_visible(true);
                         toast(&overlay, &format!("{} update(s) available", lines.len()));
                     }
@@ -381,35 +532,47 @@ fn updates_page(overlay: &adw::ToastOverlay) -> adw::PreferencesPage {
 
     {
         let status = status.clone();
+        let spinner = spinner.clone();
         let apply_row = apply_row.clone();
+        let up_to_date = up_to_date.clone();
+        let error_row = error_row.clone();
         let log_row = log_row.clone();
         let log_expander = log_expander.clone();
         let overlay = overlay.clone();
         apply.connect_clicked(move |button| {
             button.set_sensitive(false);
+            spinner.start();
+            spinner.set_visible(true);
             status.set_subtitle("Installing…");
+            error_row.set_visible(false);
+            up_to_date.set_visible(false);
             let status = status.clone();
+            let spinner = spinner.clone();
             let apply_row = apply_row.clone();
+            let error_row = error_row.clone();
             let log_row = log_row.clone();
             let log_expander = log_expander.clone();
             let overlay = overlay.clone();
+            let button = button.clone();
             bulb_async(vec!["upgrade".into()], move |(ok, output)| {
-                status.set_subtitle(if ok {
-                    "Updates installed"
+                spinner.stop();
+                spinner.set_visible(false);
+                let tail = output_tail(&output, 12);
+                log_row.set_subtitle(&tail);
+                log_expander.set_visible(!tail.is_empty());
+                if ok {
+                    status.set_subtitle("Updates installed");
+                    apply_row.set_subtitle("Restart applications to use new versions");
+                    button.set_visible(false);
+                    toast(&overlay, "Updates installed");
                 } else {
-                    "Install failed"
-                });
-                apply_row.set_subtitle("Restart applications to use new versions");
-                log_row.set_subtitle(&output);
-                log_expander.set_visible(true);
-                toast(
-                    &overlay,
-                    if ok {
-                        "Updates installed"
-                    } else {
-                        "Install failed"
-                    },
-                );
+                    status.set_subtitle("Install failed");
+                    error_row.set_subtitle(&tail);
+                    error_row.set_visible(true);
+                    log_expander.set_expanded(true);
+                    button.set_sensitive(true);
+                    toast(&overlay, "Install failed");
+                }
             });
         });
     }
@@ -450,6 +613,12 @@ fn store_page(overlay: &adw::ToastOverlay) -> gtk::Box {
         .build();
     status.add_css_class("caption");
     group.add(&status);
+    let empty = adw::ActionRow::builder()
+        .title("No packages found")
+        .subtitle("Try a different name")
+        .build();
+    empty.set_visible(false);
+    group.add(&empty);
     page.add(&group);
     container.append(&page);
 
@@ -459,6 +628,7 @@ fn store_page(overlay: &adw::ToastOverlay) -> gtk::Box {
     {
         let group = group.clone();
         let status = status.clone();
+        let empty = empty.clone();
         let spinner = spinner.clone();
         let results = results.clone();
         let generation = generation.clone();
@@ -473,6 +643,7 @@ fn store_page(overlay: &adw::ToastOverlay) -> gtk::Box {
             if query.trim().len() < 2 {
                 spinner.stop();
                 spinner.set_visible(false);
+                empty.set_visible(false);
                 status.set_subtitle("Type a name to search the configured repositories");
                 return;
             }
@@ -481,6 +652,7 @@ fn store_page(overlay: &adw::ToastOverlay) -> gtk::Box {
             spinner.set_visible(true);
             let group = group.clone();
             let status = status.clone();
+            let empty = empty.clone();
             let spinner = spinner.clone();
             let results = results.clone();
             let generation = generation.clone();
@@ -492,6 +664,7 @@ fn store_page(overlay: &adw::ToastOverlay) -> gtk::Box {
                 spinner.stop();
                 spinner.set_visible(false);
                 if !ok {
+                    empty.set_visible(false);
                     status.set_subtitle("Search failed");
                     toast(&overlay, "Search failed");
                     return;
@@ -507,18 +680,20 @@ fn store_page(overlay: &adw::ToastOverlay) -> gtk::Box {
                         .subtitle(&subtitle)
                         .build();
                     let icon_name = prefix_icon(&hit.name);
-                    let icon = if icon_name.contains('/')
-                        && std::path::Path::new(&icon_name).exists()
-                    {
-                        gtk::Image::from_file(&icon_name)
-                    } else {
-                        gtk::Image::from_icon_name(&icon_name)
-                    };
+                    let icon =
+                        if icon_name.contains('/') && std::path::Path::new(&icon_name).exists() {
+                            gtk::Image::from_file(&icon_name)
+                        } else {
+                            gtk::Image::from_icon_name(&icon_name)
+                        };
                     icon.set_pixel_size(32);
                     row.add_prefix(&icon);
 
-                    let button =
-                        gtk::Button::with_label(if hit.installed { "Installed" } else { "Install" });
+                    let button = gtk::Button::with_label(if hit.installed {
+                        "Installed"
+                    } else {
+                        "Install"
+                    });
                     button.add_css_class("pill");
                     button.set_valign(gtk::Align::Center);
                     let installed_icon = gtk::Image::from_icon_name(INSTALLED_ICON);
@@ -551,7 +726,7 @@ fn store_page(overlay: &adw::ToastOverlay) -> gtk::Box {
                                         &installed_icon,
                                         &row_state(true),
                                     );
-                                    row.set_subtitle("Installed");
+                                    row.set_subtitle(&subtitle);
                                     toast(&overlay, &format!("Installed {package}"));
                                 } else {
                                     apply_row_state(
@@ -560,9 +735,7 @@ fn store_page(overlay: &adw::ToastOverlay) -> gtk::Box {
                                         &installed_icon,
                                         &row_state(false),
                                     );
-                                    row.set_subtitle(&format!(
-                                        "Install failed · {subtitle}"
-                                    ));
+                                    row.set_subtitle(&format!("Install failed · {subtitle}"));
                                     toast(&overlay, &format!("Install failed: {package}"));
                                 }
                             });
@@ -574,8 +747,10 @@ fn store_page(overlay: &adw::ToastOverlay) -> gtk::Box {
                     count += 1;
                 }
                 status.set_subtitle(&if count == 0 {
-                    "No matches".to_string()
+                    empty.set_visible(true);
+                    "No packages found".to_string()
                 } else {
+                    empty.set_visible(false);
                     format!("{count} result(s)")
                 });
             });
@@ -591,7 +766,9 @@ mod tests {
 
     #[test]
     fn installed_line() {
-        let hit = parse_search_line("● firefox              130.0         trusted     repo  Web browser").unwrap();
+        let hit =
+            parse_search_line("● firefox              130.0         trusted     repo  Web browser")
+                .unwrap();
         assert_eq!(hit.name, "firefox");
         assert_eq!(hit.version, "130.0");
         assert_eq!(hit.description, "Web browser");
@@ -600,7 +777,9 @@ mod tests {
 
     #[test]
     fn uninstalled_line() {
-        let hit = parse_search_line("  firefox              130.0         trusted     repo  Web browser").unwrap();
+        let hit =
+            parse_search_line("  firefox              130.0         trusted     repo  Web browser")
+                .unwrap();
         assert_eq!(hit.name, "firefox");
         assert_eq!(hit.version, "130.0");
         assert!(!hit.installed);
@@ -638,10 +817,7 @@ mod tests {
         );
         assert!(parse_desktop_icon("#Icon=off\nName=X\n").is_none());
         assert!(parse_desktop_icon("Icon=\n").is_none());
-        assert_eq!(
-            prefix_icon("bulba-nonexistent-package-xyz"),
-            GENERIC_ICON
-        );
+        assert_eq!(prefix_icon("bulba-nonexistent-package-xyz"), GENERIC_ICON);
     }
 
     #[test]
@@ -673,5 +849,52 @@ mod tests {
         assert_eq!(theme_color_scheme("auto"), adw::ColorScheme::Default);
         assert_eq!(theme_color_scheme(""), adw::ColorScheme::Default);
         assert_eq!(theme_color_scheme("weird"), adw::ColorScheme::Default);
+    }
+
+    #[test]
+    fn palette_section_follows_saved_theme() {
+        assert!(palette_is_light("light"));
+        assert!(palette_is_light(" light \n"));
+        assert!(!palette_is_light("dark"));
+        assert!(!palette_is_light("auto"));
+        assert!(!palette_is_light(""));
+    }
+
+    #[test]
+    fn palette_accent_parsed_and_validated() {
+        let text = "[dark]\naccent=ffa62b\nbg=000000\n[light]\naccent=ff8a00\n";
+        assert_eq!(palette_accent(text, "dark").as_deref(), Some("#ffa62b"));
+        assert_eq!(palette_accent(text, "light").as_deref(), Some("#ff8a00"));
+        assert_eq!(palette_accent("[dark]\naccent=red\n", "dark"), None);
+        assert_eq!(palette_accent("[dark]\naccent=12345\n", "dark"), None);
+        assert_eq!(palette_accent("[dark]\naccent=gggggg\n", "dark"), None);
+        assert_eq!(palette_accent("[light]\naccent=ff8a00\n", "dark"), None);
+        assert_eq!(palette_accent("[dark]\nbg=000000\n", "dark"), None);
+        assert_eq!(palette_accent("accent=ffa62b\n", "dark"), None);
+    }
+
+    #[test]
+    fn accent_foreground_uses_luminance() {
+        assert_eq!(accent_fg("#ffa62b"), "black");
+        assert_eq!(accent_fg("#ff8a00"), "black");
+        assert_eq!(accent_fg("#ffffff"), "black");
+        assert_eq!(accent_fg("#101010"), "white");
+        assert_eq!(accent_fg("#000000"), "white");
+        assert_eq!(accent_fg("bad"), "white");
+    }
+
+    #[test]
+    fn palette_css_overrides_accent_and_selection() {
+        let css = palette_css("#101010");
+        assert!(css.contains("@define-color accent_bg_color #101010;"));
+        assert!(css.contains("@define-color accent_fg_color white;"));
+        assert!(css.contains("@define-color theme_selected_bg_color @accent_bg_color;"));
+    }
+
+    #[test]
+    fn output_tail_keeps_last_lines() {
+        assert_eq!(output_tail("a\nb\nc\n", 2), "… 1 earlier line(s)\nb\nc");
+        assert_eq!(output_tail("a\nb\n", 2), "a\nb");
+        assert_eq!(output_tail("", 2), "");
     }
 }

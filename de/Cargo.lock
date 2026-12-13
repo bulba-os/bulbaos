@@ -227,6 +227,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "bulba-launcher"
+version = "0.1.0"
+dependencies = [
+ "glib",
+ "gtk4",
+ "libadwaita",
+]
+
+[[package]]
 name = "bulba-oobe"
 version = "0.1.0"
 dependencies = [

@@ -1466,6 +1466,9 @@ fn process_keyboard_shortcut(modifiers: ModifiersState, keysym: Keysym) -> Optio
     } else if modifiers.logo && keysym == Keysym::Return {
         // run terminal
         Some(KeyAction::Run("foot".into()))
+    } else if modifiers.logo && keysym == Keysym::space {
+        // run the application launcher
+        Some(KeyAction::Run("bulba-launcher".into()))
     } else if modifiers.logo
         && !modifiers.shift
         && (xkb::KEY_1..=xkb::KEY_4).contains(&keysym.raw())
@@ -1575,6 +1578,14 @@ mod tests {
         assert!(matches!(
             process_keyboard_shortcut(logo(), Keysym::Return),
             Some(KeyAction::Run(command)) if command == "foot"
+        ));
+    }
+
+    #[test]
+    fn super_space_runs_the_launcher() {
+        assert!(matches!(
+            process_keyboard_shortcut(logo(), Keysym::space),
+            Some(KeyAction::Run(command)) if command == "bulba-launcher"
         ));
     }
 }

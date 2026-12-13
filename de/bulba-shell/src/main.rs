@@ -76,24 +76,6 @@ window, .root { background: transparent; color: @window_fg_color; }
     color: @view_fg_color;
 }
 .dock button:hover { background: alpha(@view_fg_color, 0.12); border-color: @accent_bg_color; }
-.spotlight {
-    background: @popover_bg_color;
-    color: @popover_fg_color;
-    border: 1px solid @borders;
-    border-radius: 22px;
-    padding: 14px;
-    min-width: 320px;
-    box-shadow: 0 24px 80px alpha(@popover_fg_color, 0.25);
-}
-.result {
-    background: transparent;
-    border: none;
-    border-radius: 10px;
-    padding: 8px 10px;
-    color: @popover_fg_color;
-}
-.result:hover { background: alpha(@popover_fg_color, 0.12); }
-.result:selected { background: @accent_bg_color; color: @accent_fg_color; }
 .overview { background: @window_bg_color; color: @window_fg_color; padding: 24px; }
 .ws-card { background: @card_bg_color; color: @card_fg_color; border: 1px solid @borders; border-radius: 14px; padding: 12px; min-width: 280px; min-height: 160px; }
 .ws-card:hover { border-color: @accent_bg_color; }
@@ -199,6 +181,12 @@ fn launch_exec(exec: &str) {
 
 fn run_command(cmd: &str) {
     let _ = Command::new("sh").arg("-c").arg(cmd).spawn();
+}
+
+/// The single application launcher for the session (Super+Space and the
+/// magnifier buttons all go through it).
+fn spawn_launcher() {
+    let _ = Command::new("bulba-launcher").spawn();
 }
 
 fn comp_command(command: &str) -> Option<String> {
@@ -707,7 +695,7 @@ fn build_cc_overview() -> gtk::Widget {
     for text in [
         "Four workspaces: Super+1–4 or click a workspace card",
         "Pinned apps: icons only, no labels",
-        "Spotlight: Super+Space",
+        "Launcher: Super+Space",
         "Overview: Super+Tab / F1",
     ] {
         let l = gtk::Label::new(Some(text));
@@ -804,7 +792,6 @@ enum Panel {
     Overview,
     Control,
     Calendar,
-    Spotlight,
 }
 
 #[derive(Clone)]
@@ -812,7 +799,6 @@ struct Panels {
     overview: Lazy,
     control: Lazy,
     calendar: Lazy,
-    spotlight: Lazy,
 }
 
 impl Panels {
@@ -821,7 +807,6 @@ impl Panels {
             Panel::Overview => &self.overview,
             Panel::Control => &self.control,
             Panel::Calendar => &self.calendar,
-            Panel::Spotlight => &self.spotlight,
         }
     }
 
@@ -842,7 +827,6 @@ impl Panels {
         self.overview.hide();
         self.control.hide();
         self.calendar.hide();
-        self.spotlight.hide();
     }
 }
 
@@ -881,6 +865,12 @@ fn build_topbar(
         workspace_dots.append(&dot);
     }
     left.append(&workspace_dots);
+    let search = gtk::Button::new();
+    search.add_css_class("logo-button");
+    search.set_tooltip_text(Some("Search applications (Super+Space)"));
+    search.set_child(Some(&symbolic_icon("system-search-symbolic", 24)));
+    search.connect_clicked(|_| spawn_launcher());
+    left.append(&search);
 
     clock.add_css_class("heading");
     let clock_button = gtk::Button::new();
@@ -982,7 +972,7 @@ fn dock_mode() -> String {
     .into()
 }
 
-fn build_dock(panels: &Panels) -> gtk::Box {
+fn build_dock() -> gtk::Box {
     let dock = gtk::Box::new(gtk::Orientation::Horizontal, 8);
     dock.add_css_class("dock");
     dock.set_halign(gtk::Align::Center);
@@ -994,17 +984,16 @@ fn build_dock(panels: &Panels) -> gtk::Box {
             "folder-symbolic",
         ),
         ("Settings", "bulba-settings", "preferences-system-symbolic"),
-        ("Spotlight", "", "system-search-symbolic"),
+        ("Launcher", "", "system-search-symbolic"),
     ];
     for (tooltip, command, icon) in apps {
         let button = gtk::Button::new();
         button.add_css_class("dock-icon");
         button.set_tooltip_text(Some(tooltip));
         button.set_child(Some(&symbolic_icon(icon, 24)));
-        let panels = panels.clone();
         button.connect_clicked(move |_| {
             if command.is_empty() {
-                panels.toggle(Panel::Spotlight);
+                spawn_launcher();
             } else {
                 run_command(command);
             }
@@ -1012,85 +1001,6 @@ fn build_dock(panels: &Panels) -> gtk::Box {
         dock.append(&button);
     }
     dock
-}
-
-fn build_spotlight(
-    apps: Rc<Vec<AppEntry>>,
-    entry_slot: &Rc<RefCell<Option<gtk::SearchEntry>>>,
-) -> gtk::Box {
-    let panel = gtk::Box::new(gtk::Orientation::Vertical, 8);
-    panel.add_css_class("spotlight");
-    panel.set_halign(gtk::Align::Center);
-    panel.set_valign(gtk::Align::Start);
-    panel.set_margin_top(56);
-    panel.set_visible(false);
-
-    let entry = gtk::SearchEntry::new();
-    entry.set_placeholder_text(Some("Spotlight — search applications"));
-    entry.set_hexpand(true);
-    panel.append(&entry);
-    *entry_slot.borrow_mut() = Some(entry.clone());
-
-    let list = gtk::ListBox::new();
-    list.set_selection_mode(gtk::SelectionMode::Single);
-    panel.append(&list);
-
-    let hint = gtk::Label::new(Some("Type to search · Enter to launch · Esc to close"));
-    hint.add_css_class("caption");
-    hint.add_css_class("dim-label");
-    hint.set_halign(gtk::Align::Start);
-    panel.append(&hint);
-
-    let apps_for_search = apps.clone();
-    let list_for_search = list.clone();
-    let list_for_activate = list.clone();
-    let panel_for_key = panel.clone();
-    entry.connect_search_changed(move |entry| {
-        while let Some(row) = list_for_search.first_child() {
-            list_for_search.remove(&row);
-        }
-        let query = entry.text().to_string().to_lowercase();
-        if query.is_empty() {
-            return;
-        }
-        let mut shown = 0;
-        let mut first: Option<gtk::ListBoxRow> = None;
-        for app in apps_for_search.iter() {
-            if shown >= 8 {
-                break;
-            }
-            if app.name.to_lowercase().contains(&query) {
-                let row = gtk::ListBoxRow::new();
-                row.add_css_class("result");
-                let line = gtk::Box::new(gtk::Orientation::Horizontal, 8);
-                line.append(&app_icon(app, 16));
-                let label = gtk::Label::new(Some(&app.name));
-                label.set_halign(gtk::Align::Start);
-                line.append(&label);
-                row.set_child(Some(&line));
-                let exec = app.exec.clone();
-                row.connect_activate(move |_| launch_exec(&exec));
-                if first.is_none() {
-                    first = Some(row.clone());
-                }
-                list_for_search.append(&row);
-                shown += 1;
-            }
-        }
-        if let Some(row) = first {
-            list_for_search.select_row(Some(&row));
-        }
-    });
-    entry.connect_activate(move |_| {
-        let row = list_for_activate
-            .selected_row()
-            .or_else(|| list_for_activate.row_at_index(0));
-        if let Some(row) = row {
-            row.activate();
-            panel_for_key.set_visible(false);
-        }
-    });
-    panel
 }
 
 fn build_overview(
@@ -1493,22 +1403,6 @@ fn run_shell() -> glib::ExitCode {
         });
         let control = Lazy::new(&root, build_control_center);
         let calendar = Lazy::new(&root, build_calendar);
-        let spotlight_entry: Rc<RefCell<Option<gtk::SearchEntry>>> = Rc::new(RefCell::new(None));
-        let spotlight = Lazy::new(&root, {
-            let apps = apps.clone();
-            let entry_slot = spotlight_entry.clone();
-            move || build_spotlight(apps.clone(), &entry_slot)
-        })
-        .on_show({
-            let entry_slot = spotlight_entry.clone();
-            move |open| {
-                if open {
-                    if let Some(entry) = entry_slot.borrow().as_ref() {
-                        entry.grab_focus();
-                    }
-                }
-            }
-        });
 
         let dock_revealer = gtk::Revealer::new();
         dock_revealer.set_transition_type(gtk::RevealerTransitionType::SlideUp);
@@ -1524,7 +1418,6 @@ fn run_shell() -> glib::ExitCode {
             overview,
             control,
             calendar,
-            spotlight,
         };
 
         let layout = gtk::Box::new(gtk::Orientation::Vertical, 0);
@@ -1536,7 +1429,7 @@ fn run_shell() -> glib::ExitCode {
         let spacer = gtk::Box::new(gtk::Orientation::Vertical, 0);
         spacer.set_vexpand(true);
         layout.append(&spacer);
-        dock_revealer.set_child(Some(&build_dock(&panels)));
+        dock_revealer.set_child(Some(&build_dock()));
         layout.append(&dock_revealer);
         root.set_child(Some(&layout));
 
@@ -1563,7 +1456,7 @@ fn run_shell() -> glib::ExitCode {
         let window_for_key = window.clone();
         key.connect_key_pressed(move |_, keyval, _, modifiers| {
             if keyval == gdk::Key::space && modifiers.contains(gdk::ModifierType::SUPER_MASK) {
-                panels_for_key.toggle(Panel::Spotlight);
+                spawn_launcher();
                 return glib::Propagation::Stop;
             }
             if keyval == gdk::Key::F1
