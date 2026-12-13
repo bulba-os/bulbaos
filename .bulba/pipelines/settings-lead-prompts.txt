@@ -1,0 +1,64 @@
+===== stage 1 'verify' - agent v1 (1 of 2) =====
+Dispatch as: bulba-reviewer (fresh context, read-only)
+Task settings-lead - stage 1 'verify' (parallel) - agent v1 (1 of 2)
+
+ANGLE: claims against code tests tampering
+You own only this angle. Other agents cover different angles; do not duplicate them.
+
+RULES
+- Read-only: never edit, fix, or commit.
+- Run every command yourself. No claim counts without fresh output in your reply.
+- Do not weaken, skip, delete, or xfail a test or fixture.
+- A missing acceptance check is ISSUES. If evidence is unavailable, return incomplete.
+- incomplete does not count as a pass; the stage stays open.
+
+PREVIOUS STAGE REPORTS (claims to verify, not truth)
+### i1 - search dead rows about palette sidebar decoration
+# settings-lead i1 (general) — implementer report (pipeline declared post-hoc; spec was inline)
+
+Agent: i1
+Status: done T1-T5 implemented de/bulba-settings/src/main.rs only No git operations no other files touched.
+Evidence Dead rows before→after (9→0) 1 Appearance→Accent deleted (palette work T4/G-PAL scope) 2 Appearance→Font deleted (no system-font control exists) 3 Top bar and Dock→Overview deleted 4 Overview→Four workspaces deleted 5 Overview→Spotlight deleted 6 Devices→PipeWire deleted (Sound page real controls) 7 Devices→Wi-Fi and Ethernet deleted 8 Devices→Power profile deleted 9 About→"BulbaOS 0.1" replaced real content Standalone Devices→Outputs refresh row merged Compositor status row (Refresh suffix) Devices lost4 rows total Overview page no rows left page itself removed sidebar+stack rather than left empty Remaining ActionRows live status or read-only info rows (display data adapter name/address About facts error notices) already paired suffix or dynamic subtitle.
+Code T1 Page table (id title icon keywords)+pure page_matches/filter_pages SearchEntry above sidebar ListBox filter func Ctrl+F focuses Esc clears returns focus Rows mapped back pages widget identity because row.index() returns -1 while list filtered T3 parse_os_release/read_os_release uname -r std::env::consts::ARCH embedded logo() rows Version/Build/Kernel/Architecture/Copyright T4 ~/.config/bulba/palette then /etc/bulba/palette [dark]/[light] accent 6-hex validated #ffa62b fallback WCAG black/white accent fg injected @define-color accent_bg_color/accent_fg_color/accent_color/theme_selected_* reloaded Style row changes T5 fixed240px sidebar request removed decoration layout now :close.
+Commands cargo test -p bulba-settings17 passed0 failed (13 existing+4 new search/filter fixtures real page table os-release/About rows palette/contrast) cargo clippy -p bulba-settings --all-targets -- -D warnings clean cargo fmt --check clean Invariants font-size:0 BulbaOS 0.1 0 set_width_request(240)0.
+Screenshots Xvfb viewed /tmp/opencode/settings-i1/shots/ 01-appearance-dark-980x720.png 02-appearance-dark-920x640.png 03-appearance-dark-1280x800.png 04-search-bl.png (920x640 variant too) 05-about-dark.png 06-about-920x640.png 07-appearance-light-980x720.png All clipping checked920x640+1280x800 palette accent visible switches/selection (blue [dark] purple [light] fixture) Search query text did not repaint headless Xvfb capture but filter active sidebar reduced two matching pages app log query="bl".
+Report file green UI matches requested behaviour One deliberate choice beyond literal spec deleting Overview page after rows went away keeping empty page worse UX Remaining Devices content Displays only until T6 page pipeline lands.
+
+Reply: findings first (path:line, what breaks, why), then exactly:
+Agent: v1
+Status: PASS | ISSUES | incomplete
+Evidence: <commands and pass/fail/skip counts>
+Issues: <numbered list, or none>
+
+===== stage 1 'verify' - agent v2 (2 of 2) =====
+Dispatch as: bulba-verifier (fresh context, read-only)
+Task settings-lead - stage 1 'verify' (parallel) - agent v2 (2 of 2)
+
+ANGLE: behaviour under search edge palette invalid os-release missing
+You own only this angle. Other agents cover different angles; do not duplicate them.
+
+RULES
+- Read-only: never edit, fix, or commit.
+- Run every command yourself. No claim counts without fresh output in your reply.
+- Do not weaken, skip, delete, or xfail a test or fixture.
+- A missing acceptance check is ISSUES. If evidence is unavailable, return incomplete.
+- incomplete does not count as a pass; the stage stays open.
+
+PREVIOUS STAGE REPORTS (claims to verify, not truth)
+### i1 - search dead rows about palette sidebar decoration
+# settings-lead i1 (general) — implementer report (pipeline declared post-hoc; spec was inline)
+
+Agent: i1
+Status: done T1-T5 implemented de/bulba-settings/src/main.rs only No git operations no other files touched.
+Evidence Dead rows before→after (9→0) 1 Appearance→Accent deleted (palette work T4/G-PAL scope) 2 Appearance→Font deleted (no system-font control exists) 3 Top bar and Dock→Overview deleted 4 Overview→Four workspaces deleted 5 Overview→Spotlight deleted 6 Devices→PipeWire deleted (Sound page real controls) 7 Devices→Wi-Fi and Ethernet deleted 8 Devices→Power profile deleted 9 About→"BulbaOS 0.1" replaced real content Standalone Devices→Outputs refresh row merged Compositor status row (Refresh suffix) Devices lost4 rows total Overview page no rows left page itself removed sidebar+stack rather than left empty Remaining ActionRows live status or read-only info rows (display data adapter name/address About facts error notices) already paired suffix or dynamic subtitle.
+Code T1 Page table (id title icon keywords)+pure page_matches/filter_pages SearchEntry above sidebar ListBox filter func Ctrl+F focuses Esc clears returns focus Rows mapped back pages widget identity because row.index() returns -1 while list filtered T3 parse_os_release/read_os_release uname -r std::env::consts::ARCH embedded logo() rows Version/Build/Kernel/Architecture/Copyright T4 ~/.config/bulba/palette then /etc/bulba/palette [dark]/[light] accent 6-hex validated #ffa62b fallback WCAG black/white accent fg injected @define-color accent_bg_color/accent_fg_color/accent_color/theme_selected_* reloaded Style row changes T5 fixed240px sidebar request removed decoration layout now :close.
+Commands cargo test -p bulba-settings17 passed0 failed (13 existing+4 new search/filter fixtures real page table os-release/About rows palette/contrast) cargo clippy -p bulba-settings --all-targets -- -D warnings clean cargo fmt --check clean Invariants font-size:0 BulbaOS 0.1 0 set_width_request(240)0.
+Screenshots Xvfb viewed /tmp/opencode/settings-i1/shots/ 01-appearance-dark-980x720.png 02-appearance-dark-920x640.png 03-appearance-dark-1280x800.png 04-search-bl.png (920x640 variant too) 05-about-dark.png 06-about-920x640.png 07-appearance-light-980x720.png All clipping checked920x640+1280x800 palette accent visible switches/selection (blue [dark] purple [light] fixture) Search query text did not repaint headless Xvfb capture but filter active sidebar reduced two matching pages app log query="bl".
+Report file green UI matches requested behaviour One deliberate choice beyond literal spec deleting Overview page after rows went away keeping empty page worse UX Remaining Devices content Displays only until T6 page pipeline lands.
+
+Reply: findings first (path:line, what breaks, why), then exactly:
+Agent: v2
+Status: PASS | ISSUES | incomplete
+Evidence: <commands and pass/fail/skip counts>
+Issues: <numbered list, or none>
+

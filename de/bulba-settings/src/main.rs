@@ -1,6 +1,6 @@
 use std::cell::{Cell, RefCell};
 use std::fs;
-use std::io::{Read, Write};
+use std::io::{Cursor, Read, Write};
 use std::os::unix::net::UnixStream;
 use std::process::{Command, Stdio};
 use std::rc::Rc;
@@ -60,7 +60,203 @@ fn blur_on() -> bool {
         .unwrap_or(true)
 }
 
-fn appearance_page() -> adw::PreferencesPage {
+/// BulbaOS accent used when no palette file provides a valid one.
+const FALLBACK_ACCENT: &str = "ffa62b";
+
+/// Palette section selection: only an explicit `light` theme reads
+/// `[light]`; auto, dark and a missing theme read `[dark]`.
+fn palette_is_light(mode: &str) -> bool {
+    mode.trim() == "light"
+}
+
+fn valid_hex6(value: &str) -> bool {
+    value.len() == 6 && value.bytes().all(|byte| byte.is_ascii_hexdigit())
+}
+
+/// `accent` from one `[section]` of a bulba palette file, 6-hex validated.
+fn palette_accent(text: &str, section: &str) -> Option<String> {
+    let mut active = false;
+    for line in text.lines() {
+        let line = line.trim();
+        if line.starts_with('[') {
+            active = line == format!("[{section}]");
+            continue;
+        }
+        if !active {
+            continue;
+        }
+        let Some((key, value)) = line.split_once('=') else {
+            continue;
+        };
+        if key.trim() == "accent" {
+            let value = value.trim();
+            return valid_hex6(value).then(|| value.to_string());
+        }
+    }
+    None
+}
+
+/// `~/.config/bulba/palette` first, then `/etc/bulba/palette`; a missing or
+/// invalid accent falls back to the BulbaOS orange.
+fn load_palette_accent(light: bool) -> String {
+    let section = if light { "light" } else { "dark" };
+    let home = std::env::var("HOME").unwrap_or_else(|_| "/root".into());
+    for path in [
+        format!("{home}/.config/bulba/palette"),
+        "/etc/bulba/palette".to_string(),
+    ] {
+        if let Ok(text) = fs::read_to_string(&path) {
+            if let Some(accent) = palette_accent(&text, section) {
+                return accent;
+            }
+        }
+    }
+    FALLBACK_ACCENT.to_string()
+}
+
+fn relative_luminance(r: u8, g: u8, b: u8) -> f64 {
+    let channel = |c: u8| {
+        let c = f64::from(c) / 255.0;
+        if c <= 0.04045 {
+            c / 12.92
+        } else {
+            ((c + 0.055) / 1.055).powf(2.4)
+        }
+    };
+    0.2126 * channel(r) + 0.7152 * channel(g) + 0.0722 * channel(b)
+}
+
+fn contrast_ratio(a: f64, b: f64) -> f64 {
+    let (lighter, darker) = if a > b { (a, b) } else { (b, a) };
+    (lighter + 0.05) / (darker + 0.05)
+}
+
+/// WCAG contrast: whichever of black/white reads better on the accent.
+fn accent_fg_color(accent: &str) -> &'static str {
+    let rgb = |start: usize| u8::from_str_radix(accent.get(start..start + 2)?, 16).ok();
+    let (Some(r), Some(g), Some(b)) = (rgb(0), rgb(2), rgb(4)) else {
+        return "000000";
+    };
+    let background = relative_luminance(r, g, b);
+    if contrast_ratio(0.0, background) >= contrast_ratio(1.0, background) {
+        "000000"
+    } else {
+        "ffffff"
+    }
+}
+
+/// Accent-only Adwaita named-color override: switches, checks and selection
+/// pick it up; the rest of the theme stays stock.
+fn palette_css(accent: &str) -> String {
+    format!(
+        "@define-color accent_color #{accent};\n\
+         @define-color accent_bg_color #{accent};\n\
+         @define-color accent_fg_color #{accent_fg};\n\
+         @define-color theme_selected_bg_color @accent_bg_color;\n\
+         @define-color theme_selected_fg_color @accent_fg_color;",
+        accent_fg = accent_fg_color(accent),
+    )
+}
+
+fn apply_palette(provider: &gtk::CssProvider, light: bool) {
+    provider.load_from_data(&palette_css(&load_palette_accent(light)));
+}
+
+fn saved_theme_mode() -> String {
+    let home = std::env::var("HOME").unwrap_or_else(|_| "/root".into());
+    fs::read_to_string(format!("{home}/.config/bulba/theme"))
+        .unwrap_or_default()
+        .trim()
+        .to_string()
+}
+
+/// One Settings page in sidebar order; the stack uses `id` as child name.
+#[derive(Debug, Clone, Copy, PartialEq)]
+struct Page {
+    id: &'static str,
+    title: &'static str,
+    icon: &'static str,
+    keywords: &'static [&'static str],
+}
+
+const PAGES: &[Page] = &[
+    Page {
+        id: "appearance",
+        title: "Appearance",
+        icon: "applications-graphics-symbolic",
+        keywords: &[
+            "theme", "style", "dark", "light", "auto", "blur", "accent", "color",
+        ],
+    },
+    Page {
+        id: "bar",
+        title: "Top bar and Dock",
+        icon: "view-grid-symbolic",
+        keywords: &["bar", "dock", "panel", "topbar", "visibility", "autohide"],
+    },
+    Page {
+        id: "devices",
+        title: "Devices",
+        icon: "preferences-devices-symbolic",
+        keywords: &[
+            "display",
+            "displays",
+            "monitor",
+            "resolution",
+            "refresh",
+            "scale",
+            "vrr",
+        ],
+    },
+    Page {
+        id: "bluetooth",
+        title: "Bluetooth",
+        icon: "bluetooth-symbolic",
+        keywords: &["adapter", "pair", "devices", "wireless"],
+    },
+    Page {
+        id: "sound",
+        title: "Sound",
+        icon: "audio-volume-high-symbolic",
+        keywords: &[
+            "audio",
+            "volume",
+            "mute",
+            "microphone",
+            "pipewire",
+            "output",
+            "input",
+        ],
+    },
+    Page {
+        id: "about",
+        title: "About",
+        icon: "help-about-symbolic",
+        keywords: &["version", "build", "kernel", "arch", "copyright", "system"],
+    },
+];
+
+/// Case-insensitive match over a page title and its search keywords.
+fn page_matches(query: &str, page: &Page) -> bool {
+    let query = query.trim().to_lowercase();
+    query.is_empty()
+        || page.title.to_lowercase().contains(&query)
+        || page
+            .keywords
+            .iter()
+            .any(|keyword| keyword.to_lowercase().contains(&query))
+}
+
+fn filter_pages(query: &str, pages: &[Page]) -> Vec<usize> {
+    pages
+        .iter()
+        .enumerate()
+        .filter(|(_, page)| page_matches(query, page))
+        .map(|(index, _)| index)
+        .collect()
+}
+
+fn appearance_page(palette: &gtk::CssProvider) -> adw::PreferencesPage {
     let page = adw::PreferencesPage::new();
     let group = adw::PreferencesGroup::new();
     group.set_title("Appearance");
@@ -69,11 +265,11 @@ fn appearance_page() -> adw::PreferencesPage {
     theme.set_title("Style");
     theme.set_subtitle("Adwaita light or dark; Auto follows the wallpaper/sun position");
     theme.set_model(Some(&gtk::StringList::new(&["Auto", "Light", "Dark"])));
-    let home = std::env::var("HOME").unwrap_or_else(|_| "/root".into());
-    let saved_theme = fs::read_to_string(format!("{home}/.config/bulba/theme")).unwrap_or_default();
-    theme.set_selected(theme_selection(saved_theme.trim()));
-    adw::StyleManager::default().set_color_scheme(theme_color_scheme(saved_theme.trim()));
-    theme.connect_selected_notify(|row| {
+    let saved_theme = saved_theme_mode();
+    theme.set_selected(theme_selection(&saved_theme));
+    adw::StyleManager::default().set_color_scheme(theme_color_scheme(&saved_theme));
+    let palette = palette.clone();
+    theme.connect_selected_notify(move |row| {
         let mode = match row.selected() {
             1 => "light",
             2 => "dark",
@@ -81,6 +277,7 @@ fn appearance_page() -> adw::PreferencesPage {
         };
         if write_user("theme", &format!("{mode}\n")) {
             adw::StyleManager::default().set_color_scheme(theme_color_scheme(mode));
+            apply_palette(&palette, palette_is_light(mode));
         } else {
             eprintln!("bulba-settings: failed to write theme {mode}");
         }
@@ -97,16 +294,6 @@ fn appearance_page() -> adw::PreferencesPage {
         let _ = write_user("blur", if row.is_active() { "on\n" } else { "off\n" });
     });
     group.add(&blur);
-
-    let accent = adw::ActionRow::new();
-    accent.set_title("Accent");
-    accent.set_subtitle("Derived from the wallpaper by bulba-palette; Adwaita controls every app");
-    group.add(&accent);
-
-    let font = adw::ActionRow::new();
-    font.set_title("Font");
-    font.set_subtitle("Cantarell 10 (GNOME Adwaita default)");
-    group.add(&font);
 
     page.add(&group);
     page
@@ -148,32 +335,6 @@ fn bar_page() -> adw::PreferencesPage {
         let _ = write_user("dock", &format!("{mode}\n"));
     });
     group.add(&dock);
-
-    let overview = adw::ActionRow::new();
-    overview.set_title("Overview");
-    overview
-        .set_subtitle("GNOME-like workspaces, main desktop + scrollable neighbours; no + button");
-    group.add(&overview);
-    page.add(&group);
-    page
-}
-
-fn overview_page() -> adw::PreferencesPage {
-    let page = adw::PreferencesPage::new();
-    let group = adw::PreferencesGroup::new();
-    group.set_title("Overview");
-
-    let workspaces = adw::ActionRow::new();
-    workspaces.set_title("Four workspaces");
-    workspaces.set_subtitle(
-        "Click a workspace to switch; drag an app onto a workspace to launch it there",
-    );
-    group.add(&workspaces);
-
-    let spotlight = adw::ActionRow::new();
-    spotlight.set_title("Spotlight");
-    spotlight.set_subtitle("Super+Space — search installed applications; no rofi");
-    group.add(&spotlight);
     page.add(&group);
     page
 }
@@ -250,11 +411,12 @@ fn parse_display_list(text: &str) -> Result<Vec<DisplayInfo>, String> {
 
 /// One request/response round-trip on the compositor control socket.
 fn comp_request(command: &str) -> Result<String, String> {
-    let runtime = std::env::var("XDG_RUNTIME_DIR")
-        .map_err(|_| "XDG_RUNTIME_DIR is not set; cannot reach the compositor socket".to_string())?;
+    let runtime = std::env::var("XDG_RUNTIME_DIR").map_err(|_| {
+        "XDG_RUNTIME_DIR is not set; cannot reach the compositor socket".to_string()
+    })?;
     let path = format!("{runtime}/bulba-comp.sock");
-    let mut stream = UnixStream::connect(&path)
-        .map_err(|err| format!("cannot connect to {path}: {err}"))?;
+    let mut stream =
+        UnixStream::connect(&path).map_err(|err| format!("cannot connect to {path}: {err}"))?;
     stream.set_read_timeout(Some(Duration::from_secs(2))).ok();
     stream.set_write_timeout(Some(Duration::from_secs(2))).ok();
     stream
@@ -337,13 +499,18 @@ fn make_display_row(state: &Rc<RefCell<DisplaysState>>) -> DisplayRowWidgets {
 fn update_display_row(row: &DisplayRowWidgets, info: &DisplayInfo) {
     *row.key.borrow_mut() = info.key.clone();
     *row.modes.borrow_mut() = info.modes.clone();
-    row.info_row.set_title(&format!("{} {} {}", info.name, info.make, info.model));
+    row.info_row
+        .set_title(&format!("{} {} {}", info.name, info.make, info.model));
     row.info_row.set_subtitle(&format!(
         "Current {} \u{b7} max {} \u{b7} scale {} \u{b7} VRR {} \u{b7} {} modes \u{b7} serial {}",
         info.current,
         info.max,
         info.scale,
-        if info.vrr { "supported" } else { "not supported" },
+        if info.vrr {
+            "supported"
+        } else {
+            "not supported"
+        },
         info.modes.len(),
         info.serial,
     ));
@@ -398,13 +565,10 @@ fn devices_page() -> adw::PreferencesPage {
     let status = adw::ActionRow::new();
     status.set_title("Compositor");
     status.set_subtitle("Querying display-list...");
-    displays.add(&status);
-    let refresh_row = adw::ActionRow::new();
-    refresh_row.set_title("Outputs");
-    refresh_row.set_subtitle("Refresh the list from the compositor socket");
     let refresh = gtk::Button::with_label("Refresh");
-    refresh_row.add_suffix(&refresh);
-    displays.add(&refresh_row);
+    refresh.set_valign(gtk::Align::Center);
+    status.add_suffix(&refresh);
+    displays.add(&status);
     page.add(&displays);
 
     let state = Rc::new(RefCell::new(DisplaysState {
@@ -418,30 +582,6 @@ fn devices_page() -> adw::PreferencesPage {
     }
     refresh_displays(&state);
     // Dropping this handle is fine: the button closures hold clones.
-
-    let sound = adw::PreferencesGroup::new();
-    sound.set_title("Sound");
-    let r = adw::ActionRow::new();
-    r.set_title("PipeWire");
-    r.set_subtitle("Low-latency profile; PulseAudio and JACK compatibility");
-    sound.add(&r);
-    page.add(&sound);
-
-    let network = adw::PreferencesGroup::new();
-    network.set_title("Network");
-    let r = adw::ActionRow::new();
-    r.set_title("Wi-Fi and Ethernet");
-    r.set_subtitle("NetworkManager backend");
-    network.add(&r);
-    page.add(&network);
-
-    let power = adw::PreferencesGroup::new();
-    power.set_title("Power");
-    let r = adw::ActionRow::new();
-    r.set_title("Power profile");
-    r.set_subtitle("Automatic AC/battery profile, suspend and hibernation");
-    power.add(&r);
-    page.add(&power);
     page
 }
 
@@ -551,11 +691,19 @@ fn parse_bluetooth_info_connected(text: &str) -> bool {
 }
 
 fn bluetooth_power_arg(on: bool) -> &'static str {
-    if on { "on" } else { "off" }
+    if on {
+        "on"
+    } else {
+        "off"
+    }
 }
 
 fn bluetooth_status_text(powered: bool) -> &'static str {
-    if powered { "Bluetooth is on" } else { "Bluetooth is off" }
+    if powered {
+        "Bluetooth is on"
+    } else {
+        "Bluetooth is off"
+    }
 }
 
 fn bluetooth_device_subtitle(device: &BluetoothDevice) -> String {
@@ -734,8 +882,15 @@ struct BluetoothState {
 
 fn apply_bluetooth_snapshot(state: &Rc<RefCell<BluetoothState>>, snapshot: BluetoothSnapshot) {
     let present = snapshot.adapter.is_some();
-    let powered = snapshot.adapter.as_ref().map(|a| a.powered).unwrap_or(false);
-    let display_name = snapshot.adapter.as_ref().map(|a| a.display_name().to_string());
+    let powered = snapshot
+        .adapter
+        .as_ref()
+        .map(|a| a.powered)
+        .unwrap_or(false);
+    let display_name = snapshot
+        .adapter
+        .as_ref()
+        .map(|a| a.display_name().to_string());
     let address = snapshot.adapter.as_ref().map(|a| a.address.clone());
     let discoverable = snapshot.adapter.as_ref().map(|a| a.discoverable);
     let devices = snapshot.devices;
@@ -753,16 +908,22 @@ fn apply_bluetooth_snapshot(state: &Rc<RefCell<BluetoothState>>, snapshot: Bluet
         state.power.set_active(powered);
         state.applying.set(false);
         state.no_adapter.set_visible(!present);
-        if let (Some(name), Some(address), Some(discoverable)) = (&display_name, &address, discoverable) {
+        if let (Some(name), Some(address), Some(discoverable)) =
+            (&display_name, &address, discoverable)
+        {
             state.name_row.set_subtitle(name);
             state.address_row.set_subtitle(address);
-            state.discoverable_row.set_subtitle(if discoverable { "yes" } else { "no" });
+            state
+                .discoverable_row
+                .set_subtitle(if discoverable { "yes" } else { "no" });
         }
         state.name_row.set_visible(present);
         state.address_row.set_visible(present);
         state.discoverable_row.set_visible(present);
         if !present {
-            state.status.set_subtitle(error.as_deref().unwrap_or("No Bluetooth adapter found"));
+            state
+                .status
+                .set_subtitle(error.as_deref().unwrap_or("No Bluetooth adapter found"));
         } else if let Some(error) = &error {
             state.status.set_subtitle(error);
         } else {
@@ -1054,7 +1215,13 @@ fn parse_wpctl_row(line: &str) -> Option<AudioNode> {
 
 fn parse_vol_annotation(text: &str) -> Option<f64> {
     let rest = text.strip_prefix("[vol:")?;
-    rest.split(']').next()?.split(',').next()?.trim().parse().ok()
+    rest.split(']')
+        .next()?
+        .split(',')
+        .next()?
+        .trim()
+        .parse()
+        .ok()
 }
 
 /// `wpctl get-volume` output, e.g. `Volume: 0.65 [MUTED]`.
@@ -1121,11 +1288,7 @@ fn run_wpctl(args: &[&str]) -> Result<String, String> {
     } else if !stdout.is_empty() {
         Err(stdout)
     } else {
-        Err(format!(
-            "wpctl {} exited {}",
-            args.join(" "),
-            output.status
-        ))
+        Err(format!("wpctl {} exited {}", args.join(" "), output.status))
     }
 }
 
@@ -1138,9 +1301,8 @@ fn read_volume(target: &str) -> Result<VolumeState, String> {
 }
 
 fn parse_volume_output(out: &str) -> Result<VolumeState, String> {
-    parse_volume_state(out).ok_or_else(|| {
-        format!("wpctl get-volume could not parse {:?}", out.trim())
-    })
+    parse_volume_state(out)
+        .ok_or_else(|| format!("wpctl get-volume could not parse {:?}", out.trim()))
 }
 
 #[derive(Default)]
@@ -1289,11 +1451,9 @@ fn apply_sound_snapshot(state: &Rc<RefCell<SoundState>>, snapshot: SoundSnapshot
     state.output_mute.set_sensitive(output.is_some());
     state.input_scale.set_sensitive(input.is_some());
     state.input_mute.set_sensitive(input.is_some());
-    state.output_name.set_subtitle(
-        default_sink
-            .as_deref()
-            .unwrap_or("No output device"),
-    );
+    state
+        .output_name
+        .set_subtitle(default_sink.as_deref().unwrap_or("No output device"));
     fill_rows(&state.output_group, &mut state.output_rows, &sink_entries);
     fill_rows(&state.input_group, &mut state.input_rows, &source_entries);
     fill_rows(&state.stream_group, &mut state.stream_rows, &stream_entries);
@@ -1517,10 +1677,38 @@ fn sound_page() -> adw::PreferencesPage {
         let output_last = state_ref.output_last.clone();
         let input_last = state_ref.input_last.clone();
         drop(state_ref);
-        wire_volume(&output_scale, "@DEFAULT_AUDIO_SINK@", &status, &applying, &output_last, &state);
-        wire_mute(&output_mute, "@DEFAULT_AUDIO_SINK@", &status, &applying, &output_last, &state);
-        wire_volume(&input_scale, "@DEFAULT_AUDIO_SOURCE@", &status, &applying, &input_last, &state);
-        wire_mute(&input_mute, "@DEFAULT_AUDIO_SOURCE@", &status, &applying, &input_last, &state);
+        wire_volume(
+            &output_scale,
+            "@DEFAULT_AUDIO_SINK@",
+            &status,
+            &applying,
+            &output_last,
+            &state,
+        );
+        wire_mute(
+            &output_mute,
+            "@DEFAULT_AUDIO_SINK@",
+            &status,
+            &applying,
+            &output_last,
+            &state,
+        );
+        wire_volume(
+            &input_scale,
+            "@DEFAULT_AUDIO_SOURCE@",
+            &status,
+            &applying,
+            &input_last,
+            &state,
+        );
+        wire_mute(
+            &input_mute,
+            "@DEFAULT_AUDIO_SOURCE@",
+            &status,
+            &applying,
+            &input_last,
+            &state,
+        );
     }
     {
         let state = state.clone();
@@ -1535,20 +1723,137 @@ fn sound_page() -> adw::PreferencesPage {
     page
 }
 
-fn about_page() -> adw::PreferencesPage {
-    let page = adw::PreferencesPage::new();
+#[derive(Debug, Clone, PartialEq, Default)]
+struct OsInfo {
+    name: String,
+    version: String,
+    build_id: String,
+}
+
+/// Parses os-release: NAME, VERSION (falling back to VERSION_ID) and
+/// BUILD_ID; quotes are stripped and comments skipped.
+fn parse_os_release(text: &str) -> OsInfo {
+    let mut info = OsInfo {
+        name: "BulbaOS".into(),
+        ..OsInfo::default()
+    };
+    let mut version_id = String::new();
+    for line in text.lines() {
+        let line = line.trim();
+        if line.is_empty() || line.starts_with('#') {
+            continue;
+        }
+        let Some((key, value)) = line.split_once('=') else {
+            continue;
+        };
+        let value = value.trim().trim_matches('"').to_string();
+        match key.trim() {
+            "NAME" => info.name = value,
+            "VERSION" => info.version = value,
+            "VERSION_ID" => version_id = value,
+            "BUILD_ID" => info.build_id = value,
+            _ => {}
+        }
+    }
+    if info.version.is_empty() {
+        info.version = version_id;
+    }
+    info
+}
+
+fn read_os_release() -> OsInfo {
+    for path in ["/etc/os-release", "/usr/lib/os-release"] {
+        if let Ok(text) = fs::read_to_string(path) {
+            return parse_os_release(&text);
+        }
+    }
+    OsInfo {
+        name: "BulbaOS".into(),
+        ..OsInfo::default()
+    }
+}
+
+fn kernel_release() -> String {
+    Command::new("uname")
+        .arg("-r")
+        .output()
+        .ok()
+        .filter(|output| output.status.success())
+        .map(|output| String::from_utf8_lossy(&output.stdout).trim().to_string())
+        .unwrap_or_default()
+}
+
+/// Read-only About facts: Version, Build, Kernel, Architecture, Copyright.
+fn about_rows(info: &OsInfo, kernel: &str, arch: &str) -> [(&'static str, String); 5] {
+    let or_unknown = |value: &str| {
+        if value.trim().is_empty() {
+            "Unknown".to_string()
+        } else {
+            value.trim().to_string()
+        }
+    };
+    [
+        ("Version", or_unknown(&info.version)),
+        ("Build", or_unknown(&info.build_id)),
+        ("Kernel", or_unknown(kernel)),
+        ("Architecture", or_unknown(arch)),
+        ("Copyright", "© 2026 BulbaOS contributors".to_string()),
+    ]
+}
+
+fn logo() -> gtk::Image {
+    let bytes = include_bytes!("../../assets/icons/logo.png");
+    let pixbuf = gtk::gdk_pixbuf::Pixbuf::from_read(Cursor::new(bytes))
+        .expect("the embedded BulbaOS logo must decode");
+    let image = gtk::Image::from_paintable(Some(&gtk::gdk::Texture::for_pixbuf(&pixbuf)));
+    // Source PNG is 128 square with an 82x66 glyph bbox; show at true size.
+    image.set_pixel_size(128);
+    image
+}
+
+fn about_page() -> gtk::ScrolledWindow {
+    let info = read_os_release();
+    let body = gtk::Box::new(gtk::Orientation::Vertical, 0);
+
+    let hero = gtk::Box::new(gtk::Orientation::Vertical, 6);
+    hero.set_halign(gtk::Align::Center);
+    hero.set_margin_top(36);
+    hero.set_margin_bottom(24);
+    hero.append(&logo());
+    let name = gtk::Label::new(Some(&info.name));
+    name.add_css_class("title-1");
+    hero.append(&name);
+    let tagline = gtk::Label::new(Some(
+        "Bulba DE · Rust + Smithay compositor · GTK4 + libadwaita",
+    ));
+    tagline.add_css_class("dim-label");
+    tagline.set_wrap(true);
+    tagline.set_max_width_chars(52);
+    tagline.set_justify(gtk::Justification::Center);
+    hero.append(&tagline);
+    body.append(&hero);
+
     let group = adw::PreferencesGroup::new();
-    group.set_title("About BulbaOS");
-    let r = adw::ActionRow::new();
-    r.set_title("BulbaOS 0.1");
-    r.set_subtitle("Source-built · Wayland · btrfs zstd:15 · systemd-boot + UKI");
-    group.add(&r);
-    let de = adw::ActionRow::new();
-    de.set_title("Bulba DE");
-    de.set_subtitle("Rust + Smithay compositor · GTK4 + libadwaita apps");
-    group.add(&de);
-    page.add(&group);
-    page
+    group.set_title("System");
+    for (title, subtitle) in about_rows(&info, &kernel_release(), std::env::consts::ARCH) {
+        let row = adw::ActionRow::new();
+        row.set_title(title);
+        row.set_subtitle(&subtitle);
+        group.add(&row);
+    }
+    let clamp = adw::Clamp::new();
+    clamp.set_maximum_size(560);
+    clamp.set_margin_start(12);
+    clamp.set_margin_end(12);
+    clamp.set_margin_bottom(24);
+    clamp.set_child(Some(&group));
+    body.append(&clamp);
+
+    let scroll = gtk::ScrolledWindow::new();
+    scroll.set_child(Some(&body));
+    scroll.set_vexpand(true);
+    scroll.set_hscrollbar_policy(gtk::PolicyType::Never);
+    scroll
 }
 
 fn category(title: &str, icon: &str) -> adw::ActionRow {
@@ -1558,6 +1863,17 @@ fn category(title: &str, icon: &str) -> adw::ActionRow {
     let img = gtk::Image::from_icon_name(icon);
     row.add_prefix(&img);
     row
+}
+
+fn build_page(id: &str, palette: &gtk::CssProvider) -> gtk::Widget {
+    match id {
+        "appearance" => appearance_page(palette).upcast(),
+        "bar" => bar_page().upcast(),
+        "devices" => devices_page().upcast(),
+        "bluetooth" => bluetooth_page().upcast(),
+        "sound" => sound_page().upcast(),
+        _ => about_page().upcast(),
+    }
 }
 
 fn main() -> glib::ExitCode {
@@ -1577,60 +1893,149 @@ fn main() -> glib::ExitCode {
             .default_height(720)
             .build();
 
+        // Accent comes from the same palette contract as the shell; the
+        // provider is reloaded when the style switches light/dark.
+        let palette = gtk::CssProvider::new();
+        apply_palette(&palette, palette_is_light(&saved_theme_mode()));
+        if let Some(display) = gtk::gdk::Display::default() {
+            gtk::style_context_add_provider_for_display(
+                &display,
+                &palette,
+                gtk::STYLE_PROVIDER_PRIORITY_APPLICATION,
+            );
+        }
+
         let header = adw::HeaderBar::new();
         header.set_title_widget(Some(&adw::WindowTitle::new("Settings", "BulbaOS")));
         if let Some(settings) = gtk::Settings::default() {
-            settings.set_gtk_decoration_layout(Some(":minimize,close"));
+            settings.set_gtk_decoration_layout(Some(":close"));
         }
+
+        let search = gtk::SearchEntry::new();
+        search.set_placeholder_text(Some("Search Settings"));
+        search.set_margin_top(6);
+        search.set_margin_bottom(6);
+        search.set_margin_start(6);
+        search.set_margin_end(6);
 
         let sidebar = gtk::ListBox::new();
         sidebar.set_selection_mode(gtk::SelectionMode::Single);
         sidebar.add_css_class("navigation-sidebar");
-        sidebar.set_width_request(240);
-        for (title, icon) in [
-            ("Appearance", "applications-graphics-symbolic"),
-            ("Top bar and Dock", "view-grid-symbolic"),
-            ("Overview", "view-fullscreen-symbolic"),
-            ("Devices", "preferences-devices-symbolic"),
-            ("Bluetooth", "bluetooth-symbolic"),
-            ("Sound", "audio-volume-high-symbolic"),
-            ("About", "help-about-symbolic"),
-        ] {
-            let row = category(title, icon);
-            sidebar.append(&row);
+        let rows: Rc<Vec<gtk::ListBoxRow>> = Rc::new(
+            PAGES
+                .iter()
+                .map(|page| category(page.title, page.icon).upcast())
+                .collect(),
+        );
+        for row in rows.iter() {
+            sidebar.append(row);
         }
 
         let stack = gtk::Stack::new();
         stack.set_hexpand(true);
         stack.set_vexpand(true);
-        stack.add_titled(&appearance_page(), Some("appearance"), "Appearance");
-        stack.add_titled(&bar_page(), Some("bar"), "Top bar and Dock");
-        stack.add_titled(&overview_page(), Some("overview"), "Overview");
-        stack.add_titled(&devices_page(), Some("devices"), "Devices");
-        stack.add_titled(&bluetooth_page(), Some("bluetooth"), "Bluetooth");
-        stack.add_titled(&sound_page(), Some("sound"), "Sound");
-        stack.add_titled(&about_page(), Some("about"), "About");
+        for page in PAGES {
+            stack.add_titled(&build_page(page.id, &palette), Some(page.id), page.title);
+        }
+
+        let sidebar_content = gtk::Box::new(gtk::Orientation::Vertical, 0);
+        sidebar_content.append(&search);
+        sidebar_content.append(&sidebar);
 
         let split = adw::NavigationSplitView::new();
-        let side_page = adw::NavigationPage::new(&sidebar, "Settings");
-        let content_page = adw::NavigationPage::new(&stack, "Appearance");
+        let side_page = adw::NavigationPage::new(&sidebar_content, "Settings");
+        let content_page = adw::NavigationPage::new(&stack, PAGES[0].title);
         split.set_sidebar(Some(&side_page));
         split.set_content(Some(&content_page));
 
-        let stack_for_rows = stack.clone();
-        sidebar.connect_row_activated(move |_, row| {
-            let idx = row.index().max(0) as u32;
-            let name = match idx {
-                0 => "appearance",
-                1 => "bar",
-                2 => "overview",
-                3 => "devices",
-                4 => "bluetooth",
-                5 => "sound",
-                _ => "about",
-            };
-            stack_for_rows.set_visible_child_name(name);
-        });
+        let show_page: Rc<dyn Fn(usize)> = {
+            let stack = stack.clone();
+            let content_page = content_page.clone();
+            Rc::new(move |index| {
+                if let Some(page) = PAGES.get(index) {
+                    stack.set_visible_child_name(page.id);
+                    content_page.set_title(page.title);
+                }
+            })
+        };
+
+        // Map a sidebar row back to its page without row.index(), which is
+        // -1 while the list is filtered.
+        let page_of_row = {
+            let rows = rows.clone();
+            move |row: &gtk::ListBoxRow| rows.iter().position(|candidate| candidate == row)
+        };
+
+        {
+            let page_of_row = page_of_row.clone();
+            let show_page = show_page.clone();
+            sidebar.connect_row_activated(move |_, row| {
+                if let Some(index) = page_of_row(row) {
+                    show_page(index);
+                }
+            });
+        }
+        {
+            let page_of_row = page_of_row.clone();
+            let search = search.clone();
+            sidebar.set_filter_func(move |row| {
+                page_of_row(row).is_some_and(|index| page_matches(&search.text(), &PAGES[index]))
+            });
+        }
+        {
+            let rows = rows.clone();
+            let sidebar = sidebar.clone();
+            let page_of_row = page_of_row.clone();
+            let show_page = show_page.clone();
+            search.connect_search_changed(move |entry| {
+                sidebar.invalidate_filter();
+                let matches = filter_pages(&entry.text(), PAGES);
+                let selected = sidebar.selected_row().and_then(|row| page_of_row(&row));
+                if selected.is_some_and(|index| matches.contains(&index)) {
+                    return;
+                }
+                if let Some(&index) = matches.first() {
+                    if let Some(row) = rows.get(index) {
+                        sidebar.select_row(Some(row));
+                        show_page(index);
+                    }
+                }
+            });
+        }
+        {
+            let sidebar = sidebar.clone();
+            let page_of_row = page_of_row.clone();
+            let show_page = show_page.clone();
+            search.connect_activate(move |_| {
+                if let Some(index) = sidebar.selected_row().and_then(|row| page_of_row(&row)) {
+                    show_page(index);
+                }
+            });
+        }
+        {
+            let sidebar = sidebar.clone();
+            search.connect_stop_search(move |entry| {
+                entry.set_text("");
+                sidebar.grab_focus();
+            });
+        }
+        {
+            let search = search.clone();
+            let keys = gtk::EventControllerKey::new();
+            keys.connect_key_pressed(move |_, key, _, modifiers| {
+                if key == gtk::gdk::Key::f
+                    && modifiers.contains(gtk::gdk::ModifierType::CONTROL_MASK)
+                {
+                    search.grab_focus();
+                    glib::Propagation::Stop
+                } else {
+                    glib::Propagation::Proceed
+                }
+            });
+            window.add_controller(keys);
+        }
+
+        sidebar.select_row(sidebar.row_at_index(0).as_ref());
 
         let root = gtk::Box::new(gtk::Orientation::Vertical, 0);
         root.append(&header);
@@ -1694,7 +2099,9 @@ mod tests {
         assert!(adapter.powered);
         assert!(!adapter.discoverable);
         // No Alias line: falls back to the controller Name.
-        let off = parse_bluetooth_show("Controller AA:BB:CC:DD:EE:FF (public)\n\tName: off-host\n\tPowered: no\n");
+        let off = parse_bluetooth_show(
+            "Controller AA:BB:CC:DD:EE:FF (public)\n\tName: off-host\n\tPowered: no\n",
+        );
         let off = off.unwrap();
         assert_eq!(off.display_name(), "off-host");
         assert!(!off.powered);
@@ -1741,12 +2148,18 @@ mod tests {
             bluetooth_device_subtitle(&connected),
             "00:11:22:33:44:55 \u{b7} Connected"
         );
-        let paired = BluetoothDevice { connected: false, ..connected.clone() };
+        let paired = BluetoothDevice {
+            connected: false,
+            ..connected.clone()
+        };
         assert_eq!(
             bluetooth_device_subtitle(&paired),
             "00:11:22:33:44:55 \u{b7} Paired \u{b7} Not connected"
         );
-        let discovered = BluetoothDevice { paired: false, ..paired };
+        let discovered = BluetoothDevice {
+            paired: false,
+            ..paired
+        };
         assert_eq!(
             bluetooth_device_subtitle(&discovered),
             "00:11:22:33:44:55 \u{b7} Discovered \u{b7} Not paired"
@@ -1827,8 +2240,14 @@ Settings
         assert_eq!(status.streams[0].volume, Some(0.50));
         assert_eq!(status.streams[1].name, "Firefox input");
         // Video nodes and the Settings block are not mixed in.
-        assert!(status.sinks.iter().all(|node| node.name != "HDMI Video Sink"));
-        assert!(status.sources.iter().all(|node| node.name != "Video Source"));
+        assert!(status
+            .sinks
+            .iter()
+            .all(|node| node.name != "HDMI Video Sink"));
+        assert!(status
+            .sources
+            .iter()
+            .all(|node| node.name != "Video Source"));
     }
 
     #[test]
@@ -1836,7 +2255,9 @@ Settings
         let none = parse_wpctl_status("");
         assert!(!none.audio);
         assert!(none.sinks.is_empty() && none.sources.is_empty() && none.streams.is_empty());
-        let video = parse_wpctl_status("Video\n \u{2514}\u{2500} Sinks:\n \u{2502}      70. HDMI Video Sink  [vol: 0.20]\n");
+        let video = parse_wpctl_status(
+            "Video\n \u{2514}\u{2500} Sinks:\n \u{2502}      70. HDMI Video Sink  [vol: 0.20]\n",
+        );
         assert!(!video.audio);
         assert!(video.sinks.is_empty());
     }
@@ -1893,7 +2314,11 @@ Settings
         assert!(status.sinks[1].default);
         // Client containers (Zen, hex) are dropped; stream nodes and monitor
         // rows are kept, and the route target is trimmed from the name.
-        let names: Vec<&str> = status.streams.iter().map(|node| node.name.as_str()).collect();
+        let names: Vec<&str> = status
+            .streams
+            .iter()
+            .map(|node| node.name.as_str())
+            .collect();
         assert_eq!(
             names,
             [
@@ -1966,5 +2391,114 @@ Settings
             "wpctl get-volume failed"
         );
         assert_eq!(sound_status_text(true, true, None), "Connected to PipeWire");
+    }
+
+    const OS_RELEASE: &str = "NAME=\"BulbaOS\"\nVERSION=\"0.2\"\nVERSION_ID=0.2\nBUILD_ID=20261213.1\nID=bulbaos\nPRETTY_NAME=\"BulbaOS 0.2\"\n";
+
+    fn fixture_pages() -> Vec<Page> {
+        vec![
+            Page {
+                id: "wifi",
+                title: "Wi-Fi",
+                icon: "network-wireless-symbolic",
+                keywords: &["network"],
+            },
+            Page {
+                id: "bluetooth",
+                title: "Bluetooth",
+                icon: "bluetooth-symbolic",
+                keywords: &["devices"],
+            },
+            Page {
+                id: "power",
+                title: "Power",
+                icon: "battery-symbolic",
+                keywords: &["battery", "suspend"],
+            },
+            Page {
+                id: "about",
+                title: "About",
+                icon: "help-about-symbolic",
+                keywords: &["version"],
+            },
+        ]
+    }
+
+    #[test]
+    fn search_finds_pages_in_two_keystrokes() {
+        let pages = fixture_pages();
+        assert_eq!(filter_pages("wi", &pages), vec![0]);
+        assert_eq!(filter_pages("bl", &pages), vec![1]);
+        assert_eq!(filter_pages("po", &pages), vec![2]);
+        assert_eq!(filter_pages("WI-FI", &pages), vec![0]);
+        assert_eq!(filter_pages("battery", &pages), vec![2]);
+        assert_eq!(filter_pages("  ", &pages).len(), pages.len());
+        assert!(filter_pages("zz", &pages).is_empty());
+    }
+
+    #[test]
+    fn real_page_table_is_unique_and_prefix_searchable() {
+        let ids: Vec<&str> = PAGES.iter().map(|page| page.id).collect();
+        let mut unique = ids.clone();
+        unique.sort_unstable();
+        unique.dedup();
+        assert_eq!(unique.len(), ids.len());
+        for (index, page) in PAGES.iter().enumerate() {
+            let prefix: String = page.title.chars().take(2).collect();
+            assert!(
+                filter_pages(&prefix, PAGES).contains(&index),
+                "{} is not found by {prefix:?}",
+                page.title
+            );
+        }
+    }
+
+    #[test]
+    fn parses_os_release_and_builds_about_rows() {
+        let info = parse_os_release(OS_RELEASE);
+        assert_eq!(info.name, "BulbaOS");
+        assert_eq!(info.version, "0.2");
+        assert_eq!(info.build_id, "20261213.1");
+
+        let rows = about_rows(&info, "6.12.3-bulba\n", "x86_64");
+        let titles: Vec<&str> = rows.iter().map(|(title, _)| *title).collect();
+        assert_eq!(
+            titles,
+            ["Version", "Build", "Kernel", "Architecture", "Copyright"]
+        );
+        assert_eq!(rows[0].1, "0.2");
+        assert_eq!(rows[1].1, "20261213.1");
+        assert_eq!(rows[2].1, "6.12.3-bulba");
+        assert_eq!(rows[3].1, "x86_64");
+        assert!(rows[4].1.contains("BulbaOS"));
+
+        // VERSION_ID fills in a missing VERSION; empty facts stay honest.
+        let bare = parse_os_release("NAME=BulbaOS\nVERSION_ID=0.3\n");
+        assert_eq!(bare.version, "0.3");
+        let bare_rows = about_rows(&bare, "", "");
+        assert_eq!(bare_rows[0].1, "0.3");
+        assert_eq!(bare_rows[1].1, "Unknown");
+        assert_eq!(bare_rows[2].1, "Unknown");
+        assert_eq!(bare_rows[3].1, "Unknown");
+    }
+
+    #[test]
+    fn parses_palette_accent_and_contrast() {
+        let text = "[dark]\nbg=010307\naccent=ffa62b\n[light]\naccent=2255aa\n";
+        assert_eq!(palette_accent(text, "dark").as_deref(), Some("ffa62b"));
+        assert_eq!(palette_accent(text, "light").as_deref(), Some("2255aa"));
+        assert_eq!(palette_accent(text, "missing"), None);
+        assert_eq!(palette_accent("[dark]\naccent=nothex\n", "dark"), None);
+        assert_eq!(palette_accent("[dark]\naccent=#112233\n", "dark"), None);
+        assert!(palette_is_light("light"));
+        assert!(!palette_is_light("dark"));
+        assert!(!palette_is_light("auto"));
+        assert_eq!(accent_fg_color("ffa62b"), "000000");
+        assert_eq!(accent_fg_color("2255aa"), "ffffff");
+        assert_eq!(accent_fg_color("000000"), "ffffff");
+        assert_eq!(accent_fg_color("ffffff"), "000000");
+        let css = palette_css("ffa62b");
+        assert!(css.contains("@define-color accent_bg_color #ffa62b;"));
+        assert!(css.contains("@define-color accent_fg_color #000000;"));
     }
 }
