@@ -1,6 +1,6 @@
 {
   "task": "boot-cmdline-unify",
-  "stage": 1,
+  "stage": 2,
   "agents": {
     "i1": {
       "status": "done",
@@ -13,9 +13,9 @@
       "report": ""
     },
     "v2": {
-      "status": "pending",
-      "verdict": "",
-      "report": ""
+      "status": "done",
+      "verdict": "PASS",
+      "report": ".bulba/pipelines/boot-cmdline-unify-v2.md"
     },
     "f1": {
       "status": "done",
