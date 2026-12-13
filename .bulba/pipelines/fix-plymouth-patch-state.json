@@ -19,7 +19,7 @@
     },
     "f1": {
       "status": "done",
-      "verdict": "incomplete",
+      "verdict": "PASS",
       "report": ".bulba/pipelines/fix-plymouth-patch-f1.md"
     },
     "f2": {
