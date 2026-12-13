@@ -1,0 +1,58 @@
+===== stage 1 'verify' - agent v1 (1 of 2) =====
+Dispatch as: bulba-reviewer (fresh context, read-only)
+Task fix-recipe-extract - stage 1 'verify' (parallel) - agent v1 (1 of 2)
+
+ANGLE: claims against code tests tampering
+You own only this angle. Other agents cover different angles; do not duplicate them.
+
+RULES
+- Read-only: never edit, fix, or commit.
+- Run every command yourself. No claim counts without fresh output in your reply.
+- Do not weaken, skip, delete, or xfail a test or fixture.
+- A missing acceptance check is ISSUES. If evidence is unavailable, return incomplete.
+- incomplete does not count as a pass; the stage stays open.
+
+PREVIOUS STAGE REPORTS (claims to verify, not truth)
+### i1 - recipe extract strip path fix regression test jq build
+# fix-recipe-extract i1 (general) — implementer report
+
+Agent: i1
+Status: PASS
+Evidence: RED (pre-fix) bulb-dev build recipes/jq/recipe.toml exit1 sh: ./configure: No such file or directory extracted tree only src/jq-1.7.1/ (configure src/jq-1.7.1/configure) GREEN (post-fix fresh cache) same exit0 emitted jq-1.7.1-r1-x86_64.bulb (375646B) smoke src/jq --version→jq-1.7.1 echo '{"a":1}'|src/jq .a→1 src/configure present pv regression (extract=false bsdtar prepare) exit0 pv-1.9.27-r1-x86_64.bulb emitted pv --version→pv1.9.27 cargo test baseline91 lib+6+3=100 passed after97 lib+6+3=106 passed0 failed0 ignored Recipe subset12/12 passed (6 pre-existing incl source_archive_cannot_escape_extraction_directory+6 new) Diff confined rust/src/recipe.rs (+254/-9) no git ops.
+Report Fix mechanism new stripped_rel() recipe.rs:452 collects Normal components only (./ ignored not counted toward strip any ParentDir/RootDir/Prefix rejected safe_rel canonical check preserved) skips strip components (jq recipe strip=1) returns None single-component/shallow entries skipped extract() recipe.rs:492 now resolves each entry through checked_target() recipe.rs:475 (canonical root+crate::util::checked_path then stepwise parent creation re-validating each component real directory never symlink) writes stripped target regular files/symlinks via entry.unpack(target) (tar creates new file unlinks rather follows existing symlink symlink target preserved verbatim) hardlinks manually against strip-mapped checked_path-validated in-tree source (must existing regular file) directories created directly modes deferred applied deepest-first after all contents (mode&0o777 matching prior tar masking) Duplicates overwrite (last entry wins) New tests recipe.rs:1028,1046,1067,1105,1118,1135 strip on/off ./ prefix both modes single-component skip duplicate last-wins raw-header ..//absolute/mid-path ../hardlink-.. rejection symlink target preserved hardlink same-inode inside dst restrictive dir mode0o500 applied after contents Risks hardlink source must precede link archive order (same tar unpack_in) absolute symlink targets preserved verbatim tar semantics traversal through them rejected parent validation non-ustar trailing-slash directories fall back tar immediate-mode unpack (rare pre-existing behavior).
+
+Reply: findings first (path:line, what breaks, why), then exactly:
+Agent: v1
+Status: PASS | ISSUES | incomplete
+Evidence: <commands and pass/fail/skip counts>
+Issues: <numbered list, or none>
+
+===== stage 1 'verify' - agent v2 (2 of 2) =====
+Dispatch as: bulba-verifier (fresh context, read-only)
+Task fix-recipe-extract - stage 1 'verify' (parallel) - agent v2 (2 of 2)
+
+ANGLE: behaviour under traversal symlink strip edge cases
+You own only this angle. Other agents cover different angles; do not duplicate them.
+
+RULES
+- Read-only: never edit, fix, or commit.
+- Run every command yourself. No claim counts without fresh output in your reply.
+- Do not weaken, skip, delete, or xfail a test or fixture.
+- A missing acceptance check is ISSUES. If evidence is unavailable, return incomplete.
+- incomplete does not count as a pass; the stage stays open.
+
+PREVIOUS STAGE REPORTS (claims to verify, not truth)
+### i1 - recipe extract strip path fix regression test jq build
+# fix-recipe-extract i1 (general) — implementer report
+
+Agent: i1
+Status: PASS
+Evidence: RED (pre-fix) bulb-dev build recipes/jq/recipe.toml exit1 sh: ./configure: No such file or directory extracted tree only src/jq-1.7.1/ (configure src/jq-1.7.1/configure) GREEN (post-fix fresh cache) same exit0 emitted jq-1.7.1-r1-x86_64.bulb (375646B) smoke src/jq --version→jq-1.7.1 echo '{"a":1}'|src/jq .a→1 src/configure present pv regression (extract=false bsdtar prepare) exit0 pv-1.9.27-r1-x86_64.bulb emitted pv --version→pv1.9.27 cargo test baseline91 lib+6+3=100 passed after97 lib+6+3=106 passed0 failed0 ignored Recipe subset12/12 passed (6 pre-existing incl source_archive_cannot_escape_extraction_directory+6 new) Diff confined rust/src/recipe.rs (+254/-9) no git ops.
+Report Fix mechanism new stripped_rel() recipe.rs:452 collects Normal components only (./ ignored not counted toward strip any ParentDir/RootDir/Prefix rejected safe_rel canonical check preserved) skips strip components (jq recipe strip=1) returns None single-component/shallow entries skipped extract() recipe.rs:492 now resolves each entry through checked_target() recipe.rs:475 (canonical root+crate::util::checked_path then stepwise parent creation re-validating each component real directory never symlink) writes stripped target regular files/symlinks via entry.unpack(target) (tar creates new file unlinks rather follows existing symlink symlink target preserved verbatim) hardlinks manually against strip-mapped checked_path-validated in-tree source (must existing regular file) directories created directly modes deferred applied deepest-first after all contents (mode&0o777 matching prior tar masking) Duplicates overwrite (last entry wins) New tests recipe.rs:1028,1046,1067,1105,1118,1135 strip on/off ./ prefix both modes single-component skip duplicate last-wins raw-header ..//absolute/mid-path ../hardlink-.. rejection symlink target preserved hardlink same-inode inside dst restrictive dir mode0o500 applied after contents Risks hardlink source must precede link archive order (same tar unpack_in) absolute symlink targets preserved verbatim tar semantics traversal through them rejected parent validation non-ustar trailing-slash directories fall back tar immediate-mode unpack (rare pre-existing behavior).
+
+Reply: findings first (path:line, what breaks, why), then exactly:
+Agent: v2
+Status: PASS | ISSUES | incomplete
+Evidence: <commands and pass/fail/skip counts>
+Issues: <numbered list, or none>
+

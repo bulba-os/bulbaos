@@ -1,6 +1,6 @@
 {
   "task": "recipes-wave-core",
-  "stage": 1,
+  "stage": 2,
   "agents": {
     "i1": {
       "status": "done",
@@ -8,9 +8,9 @@
       "report": ".bulba/pipelines/recipes-wave-i1.md"
     },
     "v1": {
-      "status": "pending",
-      "verdict": "",
-      "report": ""
+      "status": "done",
+      "verdict": "PASS",
+      "report": ".bulba/pipelines/recipes-wave-v1.md"
     },
     "v2": {
       "status": "done",
