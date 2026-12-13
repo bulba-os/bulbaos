@@ -2,6 +2,7 @@ pub mod convert;
 pub mod db;
 pub mod install;
 pub mod model;
+pub mod os;
 pub mod pkg;
 pub mod recipe;
 pub mod repo;

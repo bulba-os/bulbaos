@@ -26,6 +26,7 @@ fn help() {
          \x20      bulb sync                      refresh all enabled repository indexes\n\
        \x20      bulb upgrade                   install newer versions of installed packages\n\
          \x20      bulb verify                     verify installed files\n\
+         \x20      bulb os status                  A/B slot status (read-only)\n\
          \x20      bulb owns <path>                which package owns a file\n\
          \x20      bulb files <package>            files of a package\n\
          \x20      bulb tui                        full-screen browser\n\n\
@@ -580,6 +581,7 @@ fn main() -> Result<()> {
             }
         }
         "tui" => bulb_core::tui::run(&root, insecure)?,
+        "os" => bulb_core::os::run(&root, rest)?,
         _ => match index_need(cmd) {
             IndexNeed::Local => local_command(&root, cmd, rest, insecure)?,
             IndexNeed::Package => {
