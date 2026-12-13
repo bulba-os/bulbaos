@@ -38,7 +38,7 @@ use smithay::{
     },
 };
 
-use super::ssd::HEADER_BAR_HEIGHT;
+use super::ssd::{HEADER_BAR_HEIGHT, header_contains};
 use crate::{AnvilState, focus::PointerFocusTarget, state::Backend};
 
 #[derive(Debug, Clone, PartialEq)]
@@ -51,7 +51,7 @@ impl WindowElement {
         window_type: WindowSurfaceType,
     ) -> Option<(PointerFocusTarget, Point<i32, Logical>)> {
         let state = self.decoration_state();
-        if state.is_ssd && location.y < HEADER_BAR_HEIGHT as f64 {
+        if state.is_ssd && header_contains(SpaceElement::geometry(&self.0).size.w, location) {
             return Some((PointerFocusTarget::SSD(SSD(self.clone())), Point::default()));
         }
         let offset = if state.is_ssd {
@@ -134,6 +134,24 @@ impl WindowElement {
     #[inline]
     pub fn is_wayland(&self) -> bool {
         self.0.is_wayland()
+    }
+
+    /// Whether the window is fullscreen. The focus ring is skipped there:
+    /// the screen edge is not a window edge.
+    pub fn is_fullscreen(&self) -> bool {
+        #[allow(irrefutable_let_patterns)]
+        if let Some(toplevel) = self.0.toplevel() {
+            return toplevel.with_pending_state(|state| {
+                state
+                    .states
+                    .contains(smithay::reexports::wayland_protocols::xdg::shell::server::xdg_toplevel::State::Fullscreen)
+            });
+        }
+        #[cfg(feature = "xwayland")]
+        if let Some(x11) = self.0.x11_surface() {
+            return x11.is_fullscreen();
+        }
+        false
     }
 
     #[inline]
@@ -486,7 +504,7 @@ impl SpaceElement for WindowElement {
     }
     fn is_in_input_region(&self, point: &Point<f64, Logical>) -> bool {
         if self.decoration_state().is_ssd {
-            point.y < HEADER_BAR_HEIGHT as f64
+            header_contains(SpaceElement::geometry(&self.0).size.w, *point)
                 || SpaceElement::is_in_input_region(
                     &self.0,
                     &(*point - Point::from((0.0, HEADER_BAR_HEIGHT as f64))),
@@ -501,6 +519,9 @@ impl SpaceElement for WindowElement {
 
     fn set_activate(&self, activated: bool) {
         SpaceElement::set_activate(&self.0, activated);
+        // Mirror activation into the chrome so the focus ring and the
+        // client see the same state.
+        self.decoration_state().active = activated;
     }
     fn output_enter(&self, output: &Output, overlap: Rectangle<i32, Logical>) {
         SpaceElement::output_enter(&self.0, output, overlap);
@@ -545,32 +566,62 @@ where
         alpha: f32,
     ) -> Vec<C> {
         let window_bbox = SpaceElement::bbox(&self.0);
-
-        if self.decoration_state().is_ssd && !window_bbox.is_empty() {
-            let window_geo = SpaceElement::geometry(&self.0);
-
-            let mut state = self.decoration_state();
-            let width = window_geo.size.w;
-            state.header_bar.redraw(width as u32);
-            let mut vec = AsRenderElements::<R>::render_elements::<WindowRenderElement<R>>(
-                &state.header_bar,
-                renderer,
-                location,
-                scale,
-                alpha,
-            );
-
-            location.y += (scale.y * HEADER_BAR_HEIGHT as f64) as i32;
-
-            let window_elements =
-                AsRenderElements::render_elements(&self.0, renderer, location, scale, alpha);
-            vec.extend(window_elements);
-            vec.into_iter().map(C::from).collect()
-        } else {
-            AsRenderElements::render_elements(&self.0, renderer, location, scale, alpha)
+        if window_bbox.is_empty() {
+            return AsRenderElements::render_elements(&self.0, renderer, location, scale, alpha)
                 .into_iter()
                 .map(C::from)
-                .collect()
+                .collect();
         }
+
+        let window_geo = SpaceElement::geometry(&self.0);
+        let origin = location;
+        let is_ssd = self.decoration_state().is_ssd;
+        let total_size = {
+            let mut size = window_geo.size;
+            if is_ssd {
+                size.h += HEADER_BAR_HEIGHT;
+            }
+            size
+        };
+
+        let mut elements = Vec::new();
+        let show_ring = !self.is_fullscreen();
+        {
+            let mut state = self.decoration_state();
+            let active = state.active;
+            if is_ssd {
+                state.header_bar.redraw(window_geo.size.w as u32, active);
+            }
+            if show_ring {
+                state.border.redraw(total_size, active, is_ssd);
+            }
+            if is_ssd {
+                elements.extend(AsRenderElements::<R>::render_elements::<
+                    WindowRenderElement<R>,
+                >(
+                    &state.header_bar, renderer, location, scale, alpha
+                ));
+            }
+        }
+
+        if is_ssd {
+            location.y += (scale.y * HEADER_BAR_HEIGHT as f64) as i32;
+        }
+        elements.extend(AsRenderElements::render_elements(
+            &self.0, renderer, location, scale, alpha,
+        ));
+
+        {
+            let state = self.decoration_state();
+            if show_ring {
+                elements.extend(
+                    state
+                        .border
+                        .render_elements::<WindowRenderElement<R>>(origin, scale, alpha),
+                );
+            }
+        }
+
+        elements.into_iter().map(C::from).collect()
     }
 }

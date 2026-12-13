@@ -1,0 +1,58 @@
+===== stage 1 'verify' - agent v1 (1 of 2) =====
+Dispatch as: bulba-reviewer (fresh context, read-only)
+Task comp-window-chrome - stage 1 'verify' (parallel) - agent v1 (1 of 2)
+
+ANGLE: claims against code tests tampering
+You own only this angle. Other agents cover different angles; do not duplicate them.
+
+RULES
+- Read-only: never edit, fix, or commit.
+- Run every command yourself. No claim counts without fresh output in your reply.
+- Do not weaken, skip, delete, or xfail a test or fixture.
+- A missing acceptance check is ISSUES. If evidence is unavailable, return incomplete.
+- incomplete does not count as a pass; the stage stays open.
+
+PREVIOUS STAGE REPORTS (claims to verify, not truth)
+### i1 - accent focus ring ssd polish focus stack damage rects
+# comp-window-chrome i1 (general) — implementer report
+
+Agent: i1
+Status: PASS
+Evidence: cargo test -p bulba-comp67 passed0 failed0 ignored0 filtered (15 new tests 12 shell::ssd 3 focus) rustfmt --edition2024 --check three changed files clean No git operations only de/bulba-comp/src/{shell/ssd.rs,shell/element.rs,focus.rs} changed.
+Report 1 Focus ring load_accent() ssd.rs ~/.config/bulba/palette then /etc/bulba/palette section ~/.config/bulba/theme then /etc/bulba/theme (light explicit otherwise dark) 6-hex validated fallback #ffa62b parsed once Active windows accent ring inactive subdued variant Ring follows rounded header skips fullscreen 2 SSD rounded top corners one radius constant (HEADER_BAR_RADIUS=10 clamped width/height) canonical24px buttons4px margin/gap hover fill plus white dot button_rect shared drawing hit-testing regions cannot drift Title ellipsize helper implemented tested compositor has no text renderer nothing paints title yet 3 Focus FocusStack<T> move-to-front dedupe close-to-previous semantics table tests removed panicking From<PointerFocusTarget> for WlSurface header hit regions match drawn rounded shape activation mirrored chrome Wiring stack into close path xdg.rs/input_handler.rs outside partition 4 Damage chrome persistent SolidColorBuffers Smithay damages only rects whose commit changed border rows focus button rects hover header resize focus_ring() tested rect helper render.rs/drawing.rs no change damage already delegates OutputDamageTracker drawing has no chrome colors.
+
+Reply: findings first (path:line, what breaks, why), then exactly:
+Agent: v1
+Status: PASS | ISSUES | incomplete
+Evidence: <commands and pass/fail/skip counts>
+Issues: <numbered list, or none>
+
+===== stage 1 'verify' - agent v2 (2 of 2) =====
+Dispatch as: bulba-verifier (fresh context, read-only)
+Task comp-window-chrome - stage 1 'verify' (parallel) - agent v2 (2 of 2)
+
+ANGLE: behaviour under hit regions radius clamp palette light focus order
+You own only this angle. Other agents cover different angles; do not duplicate them.
+
+RULES
+- Read-only: never edit, fix, or commit.
+- Run every command yourself. No claim counts without fresh output in your reply.
+- Do not weaken, skip, delete, or xfail a test or fixture.
+- A missing acceptance check is ISSUES. If evidence is unavailable, return incomplete.
+- incomplete does not count as a pass; the stage stays open.
+
+PREVIOUS STAGE REPORTS (claims to verify, not truth)
+### i1 - accent focus ring ssd polish focus stack damage rects
+# comp-window-chrome i1 (general) — implementer report
+
+Agent: i1
+Status: PASS
+Evidence: cargo test -p bulba-comp67 passed0 failed0 ignored0 filtered (15 new tests 12 shell::ssd 3 focus) rustfmt --edition2024 --check three changed files clean No git operations only de/bulba-comp/src/{shell/ssd.rs,shell/element.rs,focus.rs} changed.
+Report 1 Focus ring load_accent() ssd.rs ~/.config/bulba/palette then /etc/bulba/palette section ~/.config/bulba/theme then /etc/bulba/theme (light explicit otherwise dark) 6-hex validated fallback #ffa62b parsed once Active windows accent ring inactive subdued variant Ring follows rounded header skips fullscreen 2 SSD rounded top corners one radius constant (HEADER_BAR_RADIUS=10 clamped width/height) canonical24px buttons4px margin/gap hover fill plus white dot button_rect shared drawing hit-testing regions cannot drift Title ellipsize helper implemented tested compositor has no text renderer nothing paints title yet 3 Focus FocusStack<T> move-to-front dedupe close-to-previous semantics table tests removed panicking From<PointerFocusTarget> for WlSurface header hit regions match drawn rounded shape activation mirrored chrome Wiring stack into close path xdg.rs/input_handler.rs outside partition 4 Damage chrome persistent SolidColorBuffers Smithay damages only rects whose commit changed border rows focus button rects hover header resize focus_ring() tested rect helper render.rs/drawing.rs no change damage already delegates OutputDamageTracker drawing has no chrome colors.
+
+Reply: findings first (path:line, what breaks, why), then exactly:
+Agent: v2
+Status: PASS | ISSUES | incomplete
+Evidence: <commands and pass/fail/skip counts>
+Issues: <numbered list, or none>
+

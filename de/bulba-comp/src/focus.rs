@@ -78,13 +78,6 @@ impl IsAlive for PointerFocusTarget {
     }
 }
 
-impl From<PointerFocusTarget> for WlSurface {
-    #[inline]
-    fn from(target: PointerFocusTarget) -> Self {
-        target.wl_surface().unwrap().into_owned()
-    }
-}
-
 impl KeyboardFocusTarget {
     fn inner_keyboard_target<BackendData: Backend>(
         &self,
@@ -725,5 +718,102 @@ impl From<KeyboardFocusTarget> for PointerFocusTarget {
             }
             KeyboardFocusTarget::Popup(popup) => PointerFocusTarget::from(popup.wl_surface()),
         }
+    }
+}
+
+/// Most-recently-focused stack.
+///
+/// Focusing a target moves it to the front; closing the focused target
+/// reveals the one focused before it. Pure so the ordering rules are
+/// testable without a seat, and ready for the input handler to own.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct FocusStack<T> {
+    entries: Vec<T>,
+}
+
+impl<T> Default for FocusStack<T> {
+    fn default() -> Self {
+        Self {
+            entries: Vec::new(),
+        }
+    }
+}
+
+impl<T: PartialEq> FocusStack<T> {
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// Entries, most recently focused first.
+    pub fn entries(&self) -> &[T] {
+        &self.entries
+    }
+
+    pub fn focused(&self) -> Option<&T> {
+        self.entries.first()
+    }
+
+    pub fn contains(&self, target: &T) -> bool {
+        self.entries.contains(target)
+    }
+
+    pub fn len(&self) -> usize {
+        self.entries.len()
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.entries.is_empty()
+    }
+
+    /// Focus `target`, moving it to the front if it was already known.
+    pub fn focus(&mut self, target: T) {
+        self.entries.retain(|entry| entry != &target);
+        self.entries.insert(0, target);
+    }
+
+    /// Drop a closed target; returns the target that now has focus.
+    pub fn remove(&mut self, target: &T) -> Option<&T> {
+        self.entries.retain(|entry| entry != target);
+        self.entries.first()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::FocusStack;
+
+    #[test]
+    fn closing_the_focused_window_returns_to_the_previous() {
+        let mut stack = FocusStack::new();
+        assert_eq!(stack.focused(), None);
+        for window in ["terminal", "browser", "editor"] {
+            stack.focus(window);
+        }
+        assert_eq!(stack.entries(), ["editor", "browser", "terminal"]);
+        assert_eq!(stack.remove(&"editor"), Some(&"browser"));
+        assert_eq!(stack.remove(&"browser"), Some(&"terminal"));
+        assert_eq!(stack.remove(&"terminal"), None);
+        assert!(stack.is_empty());
+    }
+
+    #[test]
+    fn refocusing_moves_to_front_without_duplicates() {
+        let mut stack = FocusStack::new();
+        for window in ["a", "b", "c", "a"] {
+            stack.focus(window);
+        }
+        assert_eq!(stack.entries(), ["a", "c", "b"]);
+        assert_eq!(stack.len(), 3);
+        assert!(stack.contains(&"c"));
+        assert_eq!(stack.focused(), Some(&"a"));
+    }
+
+    #[test]
+    fn removing_an_unknown_window_leaves_the_stack_unchanged() {
+        let mut stack = FocusStack::new();
+        stack.focus("a");
+        stack.focus("b");
+        assert_eq!(stack.remove(&"missing"), Some(&"b"));
+        assert_eq!(stack.entries(), ["b", "a"]);
     }
 }
