@@ -1,0 +1,8 @@
+# boot-cmdline-unify fix f1 (general): implementer report
+
+Record-only fix: no code change. Appended the dated errata to .bulba/pipelines/boot-cmdline-unify-i1.md.
+
+Agent: f1
+Status: PASS
+Evidence: git show 5028aa6 --stat => 11 files +169/-35 (scripts/boot-cmdline.sh +44, build-uki.sh 14, mkiso.sh 14, mkiso-uefi.sh 5). git log/git diff 5028aa6..HEAD on the 4 boot scripts => empty. Re-extracted ed0da77 parent literals vs current boot-cmdline.sh: uki-live 16=16 uki-installed 19=19 uki-recovery 20=20 grub-live 15=15 grub-safe 10=10 grub-console 10=10 uefi-live 16=16 installed-common 17=17 B-normalized 19=19 => 9/9 identical. grub.cfg old quoted heredoc vs new expanded: cmp identical 1162 bytes.
+Report: Errata (1) uki-installed-b19→19 has no HEAD^ literal; relabel NEW site from ab-slot-management concurrently committed in 5028aa6, normalized comparison only (19 tokens = root=LABEL=BULBAOS-A + rootflags=subvol=@root-next + 17-token installed common). (2) 5028aa6 mixed three workstreams due shared dirty files: cmdline centralization, slot-B UKI build (ab-slot pipeline), bulba-hello line in mkiso (hello-wiring pipeline); each verified by its own pipeline; centralization itself 0 token diff on all 7 pre-existing sites + byte-identical grub.cfg (v1 evidence, f1 re-checked). (3) "9 sites" = 9 variables: 7 pre-existing cmdline sites + 1 new B site + 1 fragment BULBA_CMDLINE_UKI_INSTALLED_COMMON. Files: .bulba/pipelines/boot-cmdline-unify-i1.md errata appended, .bulba/pipelines/boot-cmdline-unify-f1.md new. Risk: B UKI and bulba-hello hard requirement are behavior changes owned by their pipelines, not this one.
