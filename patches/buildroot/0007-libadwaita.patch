@@ -1,0 +1,67 @@
+diff --git a/package/Config.in b/package/Config.in
+index 6058800..27c7e51 100644
+--- a/package/Config.in
++++ b/package/Config.in
+@@ -1785,6 +1785,7 @@ menu "Graphics"
+ 	source "package/libgta/Config.in"
+ 	source "package/libgtk3/Config.in"
+ 	source "package/libgtk4/Config.in"
++	source "package/libadwaita/Config.in"
+ 	source "package/libjxl/Config.in"
+ 	source "package/libmediaart/Config.in"
+ 	source "package/libmng/Config.in"
+diff --git a/package/libadwaita/Config.in b/package/libadwaita/Config.in
+new file mode 100644
+index 0000000..ae80ada
+--- /dev/null
++++ b/package/libadwaita/Config.in
+@@ -0,0 +1,8 @@
++config BR2_PACKAGE_LIBADWAITA
++	bool "libadwaita"
++	depends on BR2_PACKAGE_LIBGTK4
++	select BR2_PACKAGE_GSETTINGS_DESKTOP_SCHEMAS
++	help
++	  Building blocks for GNOME applications built on GTK4.
++	  Implements the Adwaita preferences rows, header bars, navigation
++	  split views and adaptive widgets used by Bulba Settings.
+diff --git a/package/libadwaita/libadwaita.hash b/package/libadwaita/libadwaita.hash
+new file mode 100644
+index 0000000..4532116
+--- /dev/null
++++ b/package/libadwaita/libadwaita.hash
+@@ -0,0 +1 @@
++sha256  f802b7d8d5ae33be4650ef571a580f144a806202a26f527dacd57d1560938828  libadwaita-1.4.4.tar.xz
+diff --git a/package/libadwaita/libadwaita.mk b/package/libadwaita/libadwaita.mk
+new file mode 100644
+index 0000000..ae10fb9
+--- /dev/null
++++ b/package/libadwaita/libadwaita.mk
+@@ -0,0 +1,28 @@
++################################################################################
++#
++# libadwaita
++#
++################################################################################
++
++LIBADWAITA_VERSION = 1.4.4
++LIBADWAITA_SITE = https://download.gnome.org/sources/libadwaita/1.4
++LIBADWAITA_SOURCE = libadwaita-$(LIBADWAITA_VERSION).tar.xz
++LIBADWAITA_LICENSE = LGPL-2.1+
++LIBADWAITA_LICENSE_FILES = COPYING
++LIBADWAITA_DEPENDENCIES = libgtk4
++LIBADWAITA_INSTALL_STAGING = YES
++LIBADWAITA_CONF_OPTS = \
++	-Dintrospection=disabled \
++	-Dvapi=false \
++	-Dtests=false \
++	-Dexamples=false
++
++
++define LIBADWAITA_DROP_APPSTREAM
++	sed -i "/appstream_dep = dependency('appstream',/,/^)/d" $(@D)/src/meson.build
++	sed -i "/appstream_dep,/d" $(@D)/src/meson.build
++	sed -i "/adw-about-window/d" $(@D)/src/meson.build $(@D)/src/adwaita.h
++endef
++LIBADWAITA_POST_PATCH_HOOKS += LIBADWAITA_DROP_APPSTREAM
++
++$(eval $(meson-package))

@@ -23,6 +23,7 @@ configure:
 				exit 1; \
 			}; \
 		elif ! out=$$(GIT_CEILING_DIRECTORIES="$(CURDIR)" git -C buildroot apply --reverse --check --verbose "$$p" 2>&1); then \
+			printf "%s\n" "$$out" >&2; \
 			echo "Cannot apply or verify already-applied patch: $$p" >&2; \
 			exit 1; \
 		fi; \

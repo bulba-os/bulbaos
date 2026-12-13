@@ -1,8 +1,8 @@
 diff --git a/package/Config.in b/package/Config.in
+index 6058800..de5ecfb 100644
 --- a/package/Config.in
 +++ b/package/Config.in
 @@ -2147,6 +2147,7 @@ menu "Other"
- 	source "package/basu/Config.in"
  	source "package/bdwgc/Config.in"
  	source "package/blake3/Config.in"
  	source "package/boost/Config.in"
@@ -12,9 +12,10 @@ diff --git a/package/Config.in b/package/Config.in
  	source "package/catch2/Config.in"
 diff --git a/package/booster/Config.in b/package/booster/Config.in
 new file mode 100644
+index 0000000..5201a7d
 --- /dev/null
 +++ b/package/booster/Config.in
-@@ -0,0 +1,6 @@
+@@ -0,0 +1,7 @@
 +config BR2_PACKAGE_BOOSTER
 +	bool "booster"
 +	depends on BR2_PACKAGE_HOST_GO_TARGET_ARCH_SUPPORTS
@@ -24,15 +25,17 @@ new file mode 100644
 +	  Used by BulbaOS for the installed system (LUKS, resume, TPM2).
 diff --git a/package/booster/booster.hash b/package/booster/booster.hash
 new file mode 100644
+index 0000000..fd5a7b0
 --- /dev/null
 +++ b/package/booster/booster.hash
 @@ -0,0 +1 @@
 +sha256  5d6c2b56758380441a46e38f7f760eb1ffbe3008498d68676cd67458816ef5fe  booster-0.13.tar.gz
 diff --git a/package/booster/booster.mk b/package/booster/booster.mk
 new file mode 100644
+index 0000000..9b01bef
 --- /dev/null
 +++ b/package/booster/booster.mk
-@@ -0,0 +1,31 @@
+@@ -0,0 +1,33 @@
 +################################################################################
 +#
 +# booster
@@ -50,14 +53,12 @@ new file mode 100644
 +		GOPATH=$(HOST_DIR)/share/host-go-cache \
 +		GO111MODULE=on \
 +		GOPROXY=https://proxy.golang.org,direct \
-+		GOAMD64=v1 \
-+		CGO_ENABLED=0 \
++		CGO_ENABLED=0 GOAMD64=v1 \
 +		$(HOST_DIR)/bin/go build -trimpath -ldflags="-s -w" -o booster ./generator && \
 +		GOPATH=$(HOST_DIR)/share/host-go-cache \
 +		GO111MODULE=on \
 +		GOPROXY=https://proxy.golang.org,direct \
-+		GOAMD64=v1 \
-+		CGO_ENABLED=0 \
++		CGO_ENABLED=0 GOAMD64=v1 \
 +		$(HOST_DIR)/bin/go build -trimpath -ldflags="-s -w" -o booster-init ./init
 +endef
 +
@@ -70,6 +71,7 @@ new file mode 100644
 +$(eval $(generic-package))
 diff --git a/package/booster/booster.yaml b/package/booster/booster.yaml
 new file mode 100644
+index 0000000..5b20ada
 --- /dev/null
 +++ b/package/booster/booster.yaml
 @@ -0,0 +1,3 @@
