@@ -1,6 +1,6 @@
 {
   "task": "launcher-smart",
-  "stage": 2,
+  "stage": 3,
   "agents": {
     "i1": {
       "status": "done",
@@ -13,9 +13,9 @@
       "report": ".bulba/pipelines/launcher-smart-v1r.md"
     },
     "v2": {
-      "status": "pending",
-      "verdict": "",
-      "report": ""
+      "status": "done",
+      "verdict": "PASS",
+      "report": ".bulba/pipelines/launcher-smart-v2r.md"
     },
     "f1": {
       "status": "done",
