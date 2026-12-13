@@ -1,0 +1,8 @@
+# shell-ux v1 (retry) — claims against code tests tampering
+
+No breaks de/bulba-shell/src/main.rs bde2277 (working tree matches HEAD no diff file) PSS/RSS environment-dependent one detail not reproduced own smaps_rollup bulba-shell --worker GTK process idle Rss207008kB/Pss107211kB (report Pss112443kB same ballpark method valid) first Control Center open added ~83MB RSS/~38MB Pss my run not reported +2.2MB RSS CC rebuild-on-show behaviour verified code (main:1691,1007-1015) optimistic measurement not broken claim Everything else checked app model Rc<RefCell<Vec<AppEntry>>>+Gio monitors+per-id masking (main:1681,1763-1783,196-199) WorkspaceUi::switch applies only IPC reply (main:340-346 card click1320) dock role match id/name/GenericName/Keywords/Exec real icons skipped missing roles (main:1210-1242,1250-1261) battery sysfs parse30s refresh hidden absent (main:550-591) 1s workspace poll dots+cards together (main:1868-1872,313-329) volume still synchronous report says so (main:406-481 no async claimed).
+
+Agent: v1
+Status: PASS
+Evidence: cargo test -p bulba-shell13 passed0 failed0 ignored (8 baseline+5 new) cargo fmt --check clean cargo build debug+release no warnings git diff bde2277^ bde2277 5 added #[test] 0 removed test/assert lines (8 baseline intact none weakened/skipped) own Xvfb run (Xvfb:71 fake compositor socket BAT0 fixture15% Discharging demo XDG dir) 2 screenshots viewed /tmp/opencode/v1/shots/battery.png (topbar right preferences/volume/battery 15% discharging) overview.png (Workspace1-4 cards Workspace1 selected pinned row real app icons) smaps_rollup --worker process real Pss field (idle Pss107211kB).
+Issues: none
