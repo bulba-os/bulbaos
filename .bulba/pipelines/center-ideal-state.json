@@ -1,6 +1,6 @@
 {
   "task": "center-ideal",
-  "stage": 2,
+  "stage": 3,
   "agents": {
     "i1": {
       "status": "done",
