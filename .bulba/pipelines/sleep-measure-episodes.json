@@ -1,12 +1,39 @@
 {
   "task": "sleep-measure-episodes",
   "stages": [
-    {"name": "implement", "parallel": false, "agents": [
-      {"id": "i1", "angle": "sleep episodes keyed log persistence last10 report HW fields"}
-    ]},
-    {"name": "verify", "parallel": true, "agents": [
-      {"id": "v1", "angle": "claims against code tests tampering"},
-      {"id": "v2", "angle": "behaviour under nested suspend hibernate AC charge old logs"}
-    ]}
+    {
+      "name": "implement",
+      "parallel": false,
+      "agents": [
+        {
+          "id": "i1",
+          "angle": "sleep episodes keyed log persistence last10 report HW fields"
+        }
+      ]
+    },
+    {
+      "name": "fix",
+      "parallel": false,
+      "agents": [
+        {
+          "id": "f1",
+          "angle": "emit episode only pair completed by current post"
+        }
+      ]
+    },
+    {
+      "name": "verify",
+      "parallel": true,
+      "agents": [
+        {
+          "id": "v1",
+          "angle": "claims against code tests tampering"
+        },
+        {
+          "id": "v2",
+          "angle": "behaviour under nested suspend hibernate AC charge old logs"
+        }
+      ]
+    }
   ]
 }
