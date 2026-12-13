@@ -1,0 +1,8 @@
+# adwaita-audit fix2 f2 (general) — implementer report
+
+Only .bulba/reports/adwaita-canon-audit.md touched (16 insertions6 deletions hunks lines47,92,99,131,144,148+append162-170) Banner prescriptions rows47,92,99 restored amending only FP2 markers retract Banner part Errata fix2 reference no other auditor rows rewritten Errata FP2 paragraph (line144) line-131 marker corrected in place Banner present under v1_3⊂v1_4 AdwBanner canonical available choice (custom warning Box is not pinned-API substitute) AlertDialog/Dialog downgrades+Toast preservation stand FP3 citation corrected HEAD:247→HEAD:289-293 Dated fix2 subsection appended (lines163-170) noting installer adw::Banner usage legitimate (no change needed) center Toast stands.
+
+Agent: f2
+Status: PASS
+Evidence: df guard41G avail/branch develop Own registry verification libadwaita-0.5.3/src/auto/mod.rs:34-36 #[cfg(feature="v1_3")] pub use self::banner::Banner; Cargo.toml v1_4=["v1_3","ffi/v1_4"] src/auto/banner.rs present libadwaita-sys-0.5.3 adw_banner_*×10 AlertDialog0 hits (only message_dialog.rs) Installer grep Banner de/bulba-installer/src/main.rs→461 adw::Banner::new( git show HEAD:...main.rs PreferencesWindow builder289-293 Advanced button247-248 Markdown parse OK (35388 md chars→36603 HTML) Stale grep (no Banner case-insensitive custom warning Box (installer) are correct HEAD:247))→0 hits git diff -U0 hunks only lines47/92/99/131/144/148+append No git mutations.
+Report Risks working trees installer/others drift concurrently (installer main:461 working-tree state already modified before task not touched) Verdicts/headline counts unchanged. Manager note: M3 cite (:173→:175 subtitle) from v1r not in f2 scope listed — reverifiers judge.
