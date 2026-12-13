@@ -1,0 +1,6 @@
+# shell-worker-fix i1 (general) — implementer report
+
+Agent: i1
+Status: PASS
+Evidence: Before (HEAD release binary) XDG_RUNTIME_DIR=/run/user/1000 WAYLAND_DISPLAY=wayland-1 timeout4 ./target/release/bulba-shell --worker rc=1 log Unknown option --worker After (rebuilt release) same command rc=124 (alive until timeout) log no "Unknown option" only unrelated Gdk Vulkan swapchain warning (VK_ERROR_OUT_OF_DATE_KHR) cargo test -p bulba-shell8 passed0 failed0 ignored (7 existing+1 new) cargo fmt --check rc0.
+Report File de/bulba-shell/src/main.rs only Added strip_worker_arg(Vec<OsString>)->Vec<OsString> main:1377 feed filtered argv app.run_with_args(&args) run_shell (main:1386-1396) main() supervisor loop untouched worker success exits0 failure retries1s Test strip_worker_arg_removes_only_first_worker (main:1670) leading --worker removed no worker unchanged worker non-first kept duplicate leaves later Semantics only argv[1] stripped matching main() nth(1)=="--worker" mode check prompt "worker not first position kept" row worker later argv cannot reach run_shell anyway Risk gio0.18 run_with_args requires AsRef<str> remaining args to_string_lossy non-UTF-8 mangled run_with_args_os exists only gio0.22 not dependency set.

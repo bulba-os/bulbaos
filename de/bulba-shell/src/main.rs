@@ -1374,11 +1374,26 @@ fn main() -> glib::ExitCode {
     }
 }
 
+fn strip_worker_arg(mut args: Vec<OsString>) -> Vec<OsString> {
+    // main() only treats argv[1] as the worker-mode switch, so only that
+    // occurrence is stripped; a later "--worker" is an ordinary argument.
+    if args.get(1).map(|arg| arg.as_os_str()) == Some(std::ffi::OsStr::new("--worker")) {
+        args.remove(1);
+    }
+    args
+}
+
 fn run_shell() -> glib::ExitCode {
     adw::init().expect("libadwaita init");
     let app = gtk::Application::builder()
         .application_id("org.bulbaos.Shell")
         .build();
+    // `--worker` selects this branch in main(); GApplication would reject it as
+    // an unknown option, so it must not reach the argument parser.
+    let args: Vec<String> = strip_worker_arg(std::env::args_os().collect())
+        .into_iter()
+        .map(|arg| arg.to_string_lossy().into_owned())
+        .collect();
 
     let overview_demo = std::env::var_os("BULBA_OVERVIEW").is_some();
     app.connect_activate(move |app| {
@@ -1566,7 +1581,7 @@ fn run_shell() -> glib::ExitCode {
         window.present();
     });
 
-    app.run()
+    app.run_with_args(&args)
 }
 
 #[cfg(test)]
@@ -1650,6 +1665,27 @@ mod tests {
     fn invalid_palette_values_are_rejected() {
         assert!(parse_palette("[dark]\naccent=red\n", "dark").is_none());
         assert!(parse_palette("[dark]\naccent=ffa62b\n", "dark").is_some());
+    }
+
+    #[test]
+    fn strip_worker_arg_removes_only_first_worker() {
+        let args = |items: &[&str]| items.iter().map(OsString::from).collect::<Vec<_>>();
+        assert_eq!(
+            strip_worker_arg(args(&["bulba-shell", "--worker"])),
+            args(&["bulba-shell"])
+        );
+        assert_eq!(
+            strip_worker_arg(args(&["bulba-shell", "--demo"])),
+            args(&["bulba-shell", "--demo"])
+        );
+        assert_eq!(
+            strip_worker_arg(args(&["bulba-shell", "--demo", "--worker"])),
+            args(&["bulba-shell", "--demo", "--worker"])
+        );
+        assert_eq!(
+            strip_worker_arg(args(&["bulba-shell", "--worker", "--worker"])),
+            args(&["bulba-shell", "--worker"])
+        );
     }
 
     #[test]
