@@ -1,0 +1,62 @@
+===== stage 1 'verify' - agent v1 (1 of 2) =====
+Dispatch as: bulba-reviewer (fresh context, read-only)
+Task resume-hardening - stage 1 'verify' (parallel) - agent v1 (1 of 2)
+
+ANGLE: claims against code tests tampering
+You own only this angle. Other agents cover different angles; do not duplicate them.
+
+RULES
+- Read-only: never edit, fix, or commit.
+- Run every command yourself. No claim counts without fresh output in your reply.
+- Do not weaken, skip, delete, or xfail a test or fixture.
+- A missing acceptance check is ISSUES. If evidence is unavailable, return incomplete.
+- incomplete does not count as a pass; the stage stays open.
+
+PREVIOUS STAGE REPORTS (claims to verify, not truth)
+### i1 - compositor resume panic sites ContextLost handling QEMU suspend smoke
+# resume-hardening i1 (general) — implementer report
+
+Facts partition respected (only de/bulba-comp/src/udev.rs render.rs modified no git ops). M13/M14 code subset done HW gates remain open.
+
+Agent: i1
+Status: PASS
+Evidence: cargo test de/ 53 passed 0 failed (baseline50 bulba-comp9→12 incl 5 splash-subset +3 new decision tests --features debug also12/12). Cross-build build-de-target.sh PASS ("DE binaries in de/target/usr/bin"). ISO rebuild mkiso steps (make bulb+mkiso.sh+mkiso-uefi.sh make iso configure skipped pre-existing broken) bulbaos.iso1.8G rebuilt bulbaos-uefi.iso2.36G rebuilt. uefi-install PASS live install+persistent-NVRAM installed boot (systemd-boot) printed script overall FAIL only recovery sub-check ("no rescue-mode banner" recovery now stops "BulbaOS recovery password:" parallel recovery arc dirty tree untouched partition normal session unaffected) — NOTE manager test since updated by recovery f1 gate prompts. QEMU suspend smoke (installed disk copy virtio+egl-headless this QEMU lacks virtio-vga-gl) guest mem_sleep=s2idle[deep] sudo systemctl suspend froze guest (queued shell commands ran only after QMP system_wakeup) serial prompt returned after.ppm==before.ppm (md5 40713e317fe49dfe1376aafbab7375c4 1280×800 2.33% non-black desktop) resumed desktop no hang no panic lines serial.
+Report Panic sites (udev.rs grep before42 expect/unwrap/panic hits after2 retained). Fixed resume/device: activate(false).expect→warn+activate(true) fallback+per-backend continue (never aborts other GPUs) failures journal-observable resume elapsed logged libinput resume failure warn+continue (already non-fatal) ContextLost panics frame_finish+render_surface+reset_state().expect→bounded ladder pure context_lost_action(attempts) (tested) step1 per-surface DrmCompositor::reset_state() (re-syncs kernel CRTC state recreates mode blob issues no commit)+reset_buffers() (fresh GBM swapchain) next frame commits CRTC+mode+connector+new fb atomically no blank-crtc flash (previous DrmDevice::reset_state() global blank commit) step2 device reset_state (blank) only repeat failure error handled step3 clean exit (running=false session relaunches fresh EGL/GBM). Renderer acquisition failure bounded retry then clean exit. Also fixed flush_clients unwrap main loop 3 timer insert expects dmabuf-feedback build/dev_id unwraps (return None) device_added notifier insert (new typed InsertSource error)+renderer unwrap (RendererMissing) connector renderer unwraps (skip+retry rescan) empty-modes index panic output_geometry unwraps cursor-mutex unwraps unreachable!() render error mapping render.rs expect("output without mode?")×2 (skip space elements frame) startup unwraps log+clean-return (event loop/display/GPU enum/GpuManager/libinput assign+inserts/dmabuf default feedback/shm+startup renderer) debug FPS overlay decode/import (skip overlay). Retained justification comments dmabuf_state+drm_lease_state unwraps (Smithay traits mandate &mut invariants set before loop/global advertised only when created). Out-of-resume-scope retained audited not hot paths input_handler seat-keyboard unwrap invariant splash embedded-asset decode. Risks HW S3/s2idle wake time NVIDIA EGL-context-loss recovery unverified (QEMU only M13/M14 HW gates open) in-place EGL renderer recreation unavailable Smithay GpuManager (remove_node drops GBM entry irreversibly smithay gbm.rs) persistent context loss exits cleanly session relaunch serial log no journal (console tty0) new resume log lines not directly observed smoke identical before/after frames resume evidence.
+
+Reply: findings first (path:line, what breaks, why), then exactly:
+Agent: v1
+Status: PASS | ISSUES | incomplete
+Evidence: <commands and pass/fail/skip counts>
+Issues: <numbered list, or none>
+
+===== stage 1 'verify' - agent v2 (2 of 2) =====
+Dispatch as: bulba-verifier (fresh context, read-only)
+Task resume-hardening - stage 1 'verify' (parallel) - agent v2 (2 of 2)
+
+ANGLE: behaviour under resume errors DRM reset device loss
+You own only this angle. Other agents cover different angles; do not duplicate them.
+
+RULES
+- Read-only: never edit, fix, or commit.
+- Run every command yourself. No claim counts without fresh output in your reply.
+- Do not weaken, skip, delete, or xfail a test or fixture.
+- A missing acceptance check is ISSUES. If evidence is unavailable, return incomplete.
+- incomplete does not count as a pass; the stage stays open.
+
+PREVIOUS STAGE REPORTS (claims to verify, not truth)
+### i1 - compositor resume panic sites ContextLost handling QEMU suspend smoke
+# resume-hardening i1 (general) — implementer report
+
+Facts partition respected (only de/bulba-comp/src/udev.rs render.rs modified no git ops). M13/M14 code subset done HW gates remain open.
+
+Agent: i1
+Status: PASS
+Evidence: cargo test de/ 53 passed 0 failed (baseline50 bulba-comp9→12 incl 5 splash-subset +3 new decision tests --features debug also12/12). Cross-build build-de-target.sh PASS ("DE binaries in de/target/usr/bin"). ISO rebuild mkiso steps (make bulb+mkiso.sh+mkiso-uefi.sh make iso configure skipped pre-existing broken) bulbaos.iso1.8G rebuilt bulbaos-uefi.iso2.36G rebuilt. uefi-install PASS live install+persistent-NVRAM installed boot (systemd-boot) printed script overall FAIL only recovery sub-check ("no rescue-mode banner" recovery now stops "BulbaOS recovery password:" parallel recovery arc dirty tree untouched partition normal session unaffected) — NOTE manager test since updated by recovery f1 gate prompts. QEMU suspend smoke (installed disk copy virtio+egl-headless this QEMU lacks virtio-vga-gl) guest mem_sleep=s2idle[deep] sudo systemctl suspend froze guest (queued shell commands ran only after QMP system_wakeup) serial prompt returned after.ppm==before.ppm (md5 40713e317fe49dfe1376aafbab7375c4 1280×800 2.33% non-black desktop) resumed desktop no hang no panic lines serial.
+Report Panic sites (udev.rs grep before42 expect/unwrap/panic hits after2 retained). Fixed resume/device: activate(false).expect→warn+activate(true) fallback+per-backend continue (never aborts other GPUs) failures journal-observable resume elapsed logged libinput resume failure warn+continue (already non-fatal) ContextLost panics frame_finish+render_surface+reset_state().expect→bounded ladder pure context_lost_action(attempts) (tested) step1 per-surface DrmCompositor::reset_state() (re-syncs kernel CRTC state recreates mode blob issues no commit)+reset_buffers() (fresh GBM swapchain) next frame commits CRTC+mode+connector+new fb atomically no blank-crtc flash (previous DrmDevice::reset_state() global blank commit) step2 device reset_state (blank) only repeat failure error handled step3 clean exit (running=false session relaunches fresh EGL/GBM). Renderer acquisition failure bounded retry then clean exit. Also fixed flush_clients unwrap main loop 3 timer insert expects dmabuf-feedback build/dev_id unwraps (return None) device_added notifier insert (new typed InsertSource error)+renderer unwrap (RendererMissing) connector renderer unwraps (skip+retry rescan) empty-modes index panic output_geometry unwraps cursor-mutex unwraps unreachable!() render error mapping render.rs expect("output without mode?")×2 (skip space elements frame) startup unwraps log+clean-return (event loop/display/GPU enum/GpuManager/libinput assign+inserts/dmabuf default feedback/shm+startup renderer) debug FPS overlay decode/import (skip overlay). Retained justification comments dmabuf_state+drm_lease_state unwraps (Smithay traits mandate &mut invariants set before loop/global advertised only when created). Out-of-resume-scope retained audited not hot paths input_handler seat-keyboard unwrap invariant splash embedded-asset decode. Risks HW S3/s2idle wake time NVIDIA EGL-context-loss recovery unverified (QEMU only M13/M14 HW gates open) in-place EGL renderer recreation unavailable Smithay GpuManager (remove_node drops GBM entry irreversibly smithay gbm.rs) persistent context loss exits cleanly session relaunch serial log no journal (console tty0) new resume log lines not directly observed smoke identical before/after frames resume evidence.
+
+Reply: findings first (path:line, what breaks, why), then exactly:
+Agent: v2
+Status: PASS | ISSUES | incomplete
+Evidence: <commands and pass/fail/skip counts>
+Issues: <numbered list, or none>
+
