@@ -124,10 +124,10 @@ fn load_palette_accent(light: bool) -> String {
 /// Rule: normalized luminance `(0.2126r + 0.7152g + 0.0722b) / 255 > 0.55`
 /// -> black, else white; same rule as bulba-installer `accent_fg`.
 ///
-/// bulba-shell differs: `accent_fg_color` in de/bulba-shell/src/main.rs uses
-/// a WCAG contrast choice (raw weighted-sum > 165, i.e. 0.647, when this was
-/// reported), so mid-tone accents can flip. Unify via the accent-fg-unify
-/// pipeline, not by changing one consumer alone.
+/// bulba-shell picks by WCAG contrast ratio instead (accent-fg-unify is
+/// merged, 9f44bfe), so mid-tone accents can differ between the shell and
+/// this app. Center and installer still share the normalized-luminance 0.55
+/// rule; aligning them with the shell needs a new task.
 fn accent_fg(accent: &str) -> &'static str {
     let hex = accent.strip_prefix('#').unwrap_or(accent);
     let channel = |start: usize| {
@@ -225,6 +225,20 @@ fn set_busy(spinner: &gtk::Spinner, busy: bool) {
     } else {
         spinner.stop();
     }
+}
+
+/// Bump the shared action generation and return the value the caller's
+/// background callback must capture. Pure so the guard table is unit-tested.
+fn bump_generation(generation: &Cell<u64>) -> u64 {
+    let next = generation.get() + 1;
+    generation.set(next);
+    next
+}
+
+/// True when another action started after `captured`: the callback must not
+/// touch widgets then.
+fn generation_is_stale(generation: &Cell<u64>, captured: u64) -> bool {
+    generation.get() != captured
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -484,6 +498,12 @@ fn updates_page(overlay: &adw::ToastOverlay) -> adw::PreferencesPage {
 
     page.add(&group);
 
+    // One generation for the check/install pair: every action start bumps it,
+    // and a background callback that captured an older value returns without
+    // touching widgets, so a slow check can never overwrite a later install
+    // result (or vice versa). Same guard as the store search below.
+    let generation = Rc::new(Cell::new(0u64));
+
     {
         let status = status.clone();
         let spinner = spinner.clone();
@@ -494,8 +514,12 @@ fn updates_page(overlay: &adw::ToastOverlay) -> adw::PreferencesPage {
         let log_row = log_row.clone();
         let log_expander = log_expander.clone();
         let overlay = overlay.clone();
+        let generation = generation.clone();
         check.connect_clicked(move |button| {
+            let generation_now = bump_generation(&generation);
             button.set_sensitive(false);
+            // Install may not start while the check is in flight.
+            apply.set_sensitive(false);
             set_busy(&spinner, true);
             status.set_subtitle("Checking…");
             error_row.set_visible(false);
@@ -510,9 +534,13 @@ fn updates_page(overlay: &adw::ToastOverlay) -> adw::PreferencesPage {
             let log_row = log_row.clone();
             let log_expander = log_expander.clone();
             let overlay = overlay.clone();
+            let generation = generation.clone();
             bulb_async(
                 vec!["upgrade".into(), "--dry-run".into()],
                 move |(ok, output)| {
+                    if generation_is_stale(&generation, generation_now) {
+                        return; // a later action owns the widgets
+                    }
                     set_busy(&spinner, false);
                     let lines: Vec<&str> = output.lines().filter(|l| l.contains(" -> ")).collect();
                     let tail = output_tail(&output, 12);
@@ -557,8 +585,13 @@ fn updates_page(overlay: &adw::ToastOverlay) -> adw::PreferencesPage {
         let log_row = log_row.clone();
         let log_expander = log_expander.clone();
         let overlay = overlay.clone();
+        let check = check.clone();
+        let generation = generation.clone();
         apply.connect_clicked(move |button| {
+            let generation_now = bump_generation(&generation);
             button.set_sensitive(false);
+            // Check may not start while the install is in flight.
+            check.set_sensitive(false);
             set_busy(&spinner, true);
             status.set_subtitle("Installing…");
             error_row.set_visible(false);
@@ -571,7 +604,12 @@ fn updates_page(overlay: &adw::ToastOverlay) -> adw::PreferencesPage {
             let log_expander = log_expander.clone();
             let overlay = overlay.clone();
             let button = button.clone();
+            let check = check.clone();
+            let generation = generation.clone();
             bulb_async(vec!["upgrade".into()], move |(ok, output)| {
+                if generation_is_stale(&generation, generation_now) {
+                    return; // a later action owns the widgets
+                }
                 set_busy(&spinner, false);
                 let tail = output_tail(&output, 12);
                 log_row.set_subtitle(&tail);
@@ -589,6 +627,7 @@ fn updates_page(overlay: &adw::ToastOverlay) -> adw::PreferencesPage {
                     button.set_sensitive(true);
                     toast(&overlay, "Install failed");
                 }
+                check.set_sensitive(true);
             });
         });
     }
@@ -917,5 +956,27 @@ mod tests {
         assert_eq!(output_tail("a\nb\nc\n", 2), "… 1 earlier line(s)\nb\nc");
         assert_eq!(output_tail("a\nb\n", 2), "a\nb");
         assert_eq!(output_tail("", 2), "");
+    }
+
+    #[test]
+    fn updates_generation_guard_table() {
+        let generation = Cell::new(0u64);
+        assert!(!generation_is_stale(&generation, 0));
+        // check starts: its callback is current
+        let check = bump_generation(&generation);
+        assert_eq!(check, 1);
+        assert!(!generation_is_stale(&generation, check));
+        // install starts while the check is still in flight: check is stale
+        let install = bump_generation(&generation);
+        assert_eq!(install, 2);
+        assert!(generation_is_stale(&generation, check));
+        assert!(!generation_is_stale(&generation, install));
+        // a later check makes the install callback stale too
+        let check2 = bump_generation(&generation);
+        assert!(generation_is_stale(&generation, install));
+        assert!(!generation_is_stale(&generation, check2));
+        // the newest callback always wins, however often it is replayed
+        assert!(!generation_is_stale(&generation, check2));
+        assert!(generation_is_stale(&generation, check));
     }
 }

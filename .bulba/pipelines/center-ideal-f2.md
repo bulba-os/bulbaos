@@ -1,0 +1,12 @@
+# center-ideal fix2 f2 (general) — implementer report
+
+1 Shared generation guard Updates page same pattern store search let generation Rc<Cell<u64>> shared check+install handlers Pure helpers bump_generation(&Cell<u64>)->u64 generation_is_stale(&Cell<u64>,captured)->bool Every action start bumps captures value each background callback returns before touching any widget (status apply apply_row spinner log rows toast) when stale.
+2 Mutual exclusion UI Check start disables Check button+Install pill pill sensitivity restored check result branches Install start disables Install pill+Check button Check re-enabled install completes (success/failure) Stale callback no longer re-enables other button old:545 re-enable during install gone.
+3 Added verifier issue accent_fg doc comment states accent-fg-unify merged (9f44bfe) shell picks WCAG contrast ratio center/installer still normalized luminance0.55 aligning needs new task.
+Tests cargo test -p bulba-center14 passed0 failed0 ignored (13 existing+new updates_generation_guard_table check current→install bumps→check stale→check2 bumps→install stale) cargo fmt --check clean cargo build clean no warnings.
+Xvfb race probe before vs after Before (old binary) pill accent3929→0→3929 OCR "2 update(s) available"→"Updates installed"→"2 update(s) available" Stub log slow upgrade --dry-run started upgrade (install) started1.5s later stale dry-run callback delivered after install finished overwrote After (fixed binary) during slow check pill gray (accent n=0) clicking spawns no upgrade during install Check click spawns no upgrade --dry-run Final state "Updates installed" pill n=0 +10s +28s after install Stub log exactly3 calls (fast check slow check install)0 extra blocked clicks Re-enable probe check clicked after install completes runs new dry-run shows "2 update(s) available" again.
+
+Agent: f2
+Status: PASS
+Evidence: cargo test -p bulba-center14 passed0 failed0 ignored cargo fmt --check clean cargo build clean Xvfb:87 before pill3929→0→3929 OCR cycle after blocked pill click0 upgrade calls blocked check click0 dry-run calls Updates installed pill n=0 +10s/+28s calls log exactly3.
+Report Only de/bulba-center/src/main.rs changed (+generation helpers guard both callbacks button mutual exclusion accent_fg comment1 test) Artifacts /tmp/opencode/f2-race/{probe.sh,probe-after.sh,shots/manual,shots/after2,shots/reenable,bin/calls.log} Note f1 risk line "until accent-fg-unify merges" stale pipeline complete merged No shell/installer edits no git operations.
