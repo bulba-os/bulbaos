@@ -43,6 +43,8 @@ pack core \
     usr/lib/systemd/systemd-random-seed \
     usr/lib/systemd/systemd-remount-fs \
     usr/lib/systemd/systemd-update-utmp \
+    usr/lib/systemd/systemd-timedated \
+    usr/lib/systemd/systemd-hostnamed \
     usr/lib/systemd/systemd-user-sessions \
     usr/lib/systemd/systemd-machine-id-setup \
     usr/lib/systemd/systemd-cgroups-agent \
@@ -55,6 +57,10 @@ pack core \
     usr/lib/udev \
     usr/share/dbus-1/system.d/org.freedesktop.systemd1.conf \
     usr/share/polkit-1/actions/org.freedesktop.systemd1.policy \
+    usr/share/dbus-1/system-services/org.freedesktop.timedate1.service \
+    usr/share/dbus-1/system.d/org.freedesktop.timedate1.conf \
+    usr/share/dbus-1/system-services/org.freedesktop.hostname1.service \
+    usr/share/dbus-1/system.d/org.freedesktop.hostname1.conf \
     etc/systemd \
     usr/lib/tmpfiles.d \
     usr/lib/sysusers.d
@@ -74,7 +80,9 @@ pack logind \
     usr/bin/loginctl \
     usr/lib/security/pam_systemd.so \
     usr/lib/systemd/system/systemd-logind.service \
-    usr/lib/systemd/system/systemd-user-sessions.service
+    usr/lib/systemd/system/systemd-user-sessions.service \
+    usr/share/dbus-1/system-services/org.freedesktop.login1.service \
+    usr/share/dbus-1/system.d/org.freedesktop.login1.conf
 
 pack networkd \
     usr/lib/systemd/systemd-networkd \
@@ -86,7 +94,9 @@ pack networkd \
 pack resolved \
     usr/lib/systemd/systemd-resolved \
     usr/bin/resolvectl \
-    usr/lib/systemd/system/systemd-resolved.service
+    usr/lib/systemd/system/systemd-resolved.service \
+    usr/share/dbus-1/system-services/org.freedesktop.resolve1.service \
+    usr/share/dbus-1/system.d/org.freedesktop.resolve1.conf
 
 pack timesyncd \
     usr/lib/systemd/systemd-timesyncd \
