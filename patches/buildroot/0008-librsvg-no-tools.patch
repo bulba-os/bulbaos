@@ -1,0 +1,26 @@
+diff --git a/package/librsvg/librsvg.mk b/package/librsvg/librsvg.mk
+index 81a6667..53d8a48 100644
+--- a/package/librsvg/librsvg.mk
++++ b/package/librsvg/librsvg.mk
+@@ -13,7 +13,7 @@ LIBRSVG_CONF_ENV = \
+ 	LIBS=$(TARGET_NLS_LIBS) \
+ 	RUST_TARGET=$(RUSTC_TARGET_NAME)
+ LIBRSVG_CONF_OPTS = --disable-pixbuf-loader --disable-tools
+-HOST_LIBRSVG_CONF_OPTS = --enable-introspection=no
++HOST_LIBRSVG_CONF_OPTS = --enable-introspection=no --disable-tools
+ LIBRSVG_DEPENDENCIES = cairo host-gdk-pixbuf gdk-pixbuf host-rustc libglib2 libxml2 pango \
+ 	$(TARGET_NLS_DEPENDENCIES)
+ HOST_LIBRSVG_DEPENDENCIES = host-cairo host-gdk-pixbuf host-libglib2 host-libxml2 host-pango host-rustc
+@@ -30,5 +30,12 @@ else
+ LIBRSVG_CONF_OPTS += --disable-introspection
+ endif
+ 
++
++define LIBRSVG_DISABLE_CONVERT
++	sed -i 's/^bin_PROGRAMS = rsvg-convert.*/bin_PROGRAMS =/' $(@D)/Makefile.am
++endef
++LIBRSVG_POST_PATCH_HOOKS += LIBRSVG_DISABLE_CONVERT
++HOST_LIBRSVG_POST_PATCH_HOOKS += LIBRSVG_DISABLE_CONVERT
++
+ $(eval $(autotools-package))
+ $(eval $(host-autotools-package))
