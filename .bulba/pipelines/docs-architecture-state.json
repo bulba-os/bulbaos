@@ -18,9 +18,9 @@
       "report": ""
     },
     "f1": {
-      "status": "pending",
-      "verdict": "",
-      "report": ""
+      "status": "done",
+      "verdict": "PASS",
+      "report": ".bulba/pipelines/docs-architecture-f1.md"
     }
   }
 }

@@ -69,7 +69,7 @@ built by `grub-mkrescue` with volume label `BULBAOS` (`scripts/mkiso.sh:134-141`
   (`bulba.console=1`) (`scripts/mkiso.sh:111-132`).
 - The live GRUB and kernel are signed before the ISO is accepted; `mkiso.sh`
   signs the ISO and verifies the result (`scripts/mkiso.sh:94-95`,
-  `scripts/mkiso.sh:143`, `scripts/sign-secureboot.sh:251-322`).
+  `scripts/mkiso.sh:146`, `scripts/sign-secureboot.sh:251-322`).
 
 On the live system the graphical path is `cage` plus the GTK installer, started
 by `bulba-onboarding.service` (`overlay/etc/systemd/system/bulba-onboarding.service:10-19`).
@@ -96,10 +96,10 @@ loaders: `systemd-boot` (default), `refind` and `bulba-boot`
   `scripts/build-uki.sh:107-172`).
 - `build-uki.sh` produces four UKIs: live, installed slot A, installed slot B,
   and recovery (`scripts/build-uki.sh:166-172`). It refuses to build without an
-  initramfs (`scripts/build-uki.sh:74-81`).
+  initramfs (`scripts/build-uki.sh:82`).
 - The installed command line boots `root=LABEL=BULBAOS-A` with
   `rootflags=subvol=@root`; slot B is the same system with
-  `rootflags=subvol=@root-next` (`scripts/boot-cmdline.sh:24-32`).
+  `rootflags=subvol=@root-next` (`scripts/boot-cmdline.sh:33`).
 - The installed initramfs is built by Booster inside the target chroot
   (`installer/bulba-install.sh:331-340`, `docs/BOOSTER.md:3-20`). The installer
   then extracts the `.initrd` section from the signed UKI and verifies that its
@@ -122,7 +122,7 @@ when keys are present (`scripts/mkiso.sh:89-92`).
 ### 2.4 Kernel and initramfs split
 
 Both live and installed systems run the same kernel image from the Buildroot
-output (`scripts/mkiso.sh:97`, `scripts/build-uki.sh:73`). The kernel is 7.3.6, built from
+output (`scripts/mkiso.sh:98`, `scripts/build-uki.sh:74`). The kernel is 7.3.6, built from
 `dl/linux-7.3.6.tar.xz` (`config/bulba_defconfig:19-23`, `docs/MODERN-STACK.md:10`).
 Live uses the BusyBox initramfs; installed uses Booster. Booster is not used on
 the live ISO (`docs/BOOSTER.md:45-48`).
@@ -173,7 +173,8 @@ from an upstream x86_64 baseline by `kernel/mkconfig.sh`. That script is the
 policy statement: it applies every BulbaOS-specific choice explicitly, then
 runs `make olddefconfig` and writes the result (`kernel/mkconfig.sh:2-4`,
 `kernel/mkconfig.sh:10-65`). Kernel sources are not in git (`README.md:54`);
-only the generated config and the generator are tracked.
+only the config files (`kernel/config`, `kernel/arch-config`) and the
+generator are tracked.
 
 Choices visible in the generated config:
 
@@ -370,18 +371,19 @@ What exists in the tree:
 | Boot counting and recovery fallback | shipped for systemd-boot | `installer/bulba-install.sh:397-435` |
 | `bulb os status` | shipped, read-only | `rust/src/os.rs:1-28` |
 | Signed bundle verification and dry-run plan | in tree (dry run) | `rust/src/os.rs:18-40`, `rust/src/os.rs:815-975` |
-| `bulb os update`, `confirm`, `rollback` | in tree, not enabled end to end | `rust/src/os.rs:1828`, `rust/src/os.rs:1984`, `rust/src/os.rs:2090` |
+| `bulb os update`, `confirm`, `rollback` | in tree, not enabled end to end | `rust/src/os.rs:1839`, `rust/src/os.rs:1984`, `rust/src/os.rs:2090` |
 | Offline update bundle producer | designed, none in tree | `docs/AB-UPDATES.md:43-51` |
 | Update progress in Center | designed | `docs/AB-UPDATES.md:50` |
 
 The apply path is not a shipped feature. E15
 (`bulb os update/rollback` with snapshot, verify, health check and automatic
 fallback) is still open in the task ledger (`docs/TASKS-100.md:102`), and no
-end-to-end A/B update test exists in `test/` (only boot, UEFI install, Ventoy,
-Secure Boot and e2e scripts are present). Treat the mechanism as in-tree code
-awaiting enablement, not as a working update channel. `docs/ROADMAP.md:271-276`
-still says the installer creates no `@root-next`; `installer/bulba-install.sh:290`
-does. The roadmap text lags the tree.
+end-to-end A/B update test exists in `test/` (only boot-timeline, UEFI install,
+Ventoy, Secure Boot, e2e and `mkiso-rootfs.sh` are present). Treat the
+mechanism as in-tree code awaiting enablement, not as a working update
+channel. `docs/ROADMAP.md:271-276` still says the installer creates no
+`@root-next`; `installer/bulba-install.sh:290` does. The roadmap text lags
+the tree.
 
 ## 9. Recovery
 
@@ -454,6 +456,8 @@ signature are missing (`README.md:176`).
 | Recipe sandbox strength | bwrap, not syscall-level | `docs/SECURITY.md:50-67` |
 
 Older documents contain stale counts and states. `README.md:125`,
-`docs/ROADMAP.md:306-309` and `docs/MODERN-STACK.md:15` were written at
-different times; this document follows the code where they disagree, and
-`recipes/INDEX.toml` is the recipe catalog's own index.
+`docs/ROADMAP.md:306-309`, `docs/MODERN-STACK.md:15` and the recipe catalog
+itself (`recipes/INDEX.toml`, `recipes/README.md:113`) were written at
+different times; the tree now holds 65 recipe directories, 10 of them
+untracked work from the running recipes wave, and the catalog updates when
+that work commits. This document follows the code where they disagree.
