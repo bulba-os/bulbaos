@@ -1,0 +1,76 @@
+===== stage 1 'verify' - agent v1 (1 of 2) =====
+Dispatch as: bulba-reviewer (fresh context, read-only)
+Task adwaita-shell-fix - stage 1 'verify' (parallel) - agent v1 (1 of 2)
+
+ANGLE: claims against code tests tampering
+You own only this angle. Other agents cover different angles; do not duplicate them.
+
+RULES
+- Read-only: never edit, fix, or commit.
+- Run every command yourself. No claim counts without fresh output in your reply.
+- Do not weaken, skip, delete, or xfail a test or fixture.
+- A missing acceptance check is ISSUES. If evidence is unavailable, return incomplete.
+- incomplete does not count as a pass; the stage stays open.
+
+PREVIOUS STAGE REPORTS (claims to verify, not truth)
+### i1 - shell named colors text classes symbolic icons dead css responsive
+# adwaita-shell-fix i1 (general) — implementer report
+
+Agent: DONE (implementer wording; manager records PASS stage-complete)
+Evidence .bulba/pipelines/adwaita-shell-fix-prompts.txt does not exist tree followed exact prompt text spawn message Repo develop no git ops disk guard ok (47G free after builds).
+Changed files only - de/bulba-shell/src/main.rs (+233/-354 across3 files incl Cargo) - de/bulba-shell/Cargo.toml (+1 libadwaita={version="0.5"features=["v1_4"]} mirroring settings/oobe needed Adwaita stylesheet+StyleManager item7 scope) - de/Cargo.lock (+1 dep edge cargo-generated consequence)
+Evidence (before→after whole file unless noted) hex6 #xxxxxx167→1 (1 test assertion string main:1655) SHELL_CSS region (main:23) 0 hex0 rgba(0 font-size0 letter-spacing Only injected constants remain fallback_palette bare6-hex values+accent_fg_color returns (main:1283) interpolated #{} css_with_palette (main:1310) rgba(28→1 (test assertion only) font-size42→2 (both test assertions) letter-spacing2→1 (test assertion) set_size_request7→0 include_bytes/Pixbuf PNGs7→0 Glyphs●/✕2→0 Pixel-size literals:{16} plus size args{16,24} only (22 removed) Tests cargo test -p bulba-shell 6 passed0 failed0 ignored (was4 added accent-fg+palette-CSS tests extended parser test Icon=) cargo test --workspace de/ exit0 102 passed0 failed0 ignored17 suites cargo build -p bulba-shell exit0 no warnings shown cargo fmt --check clean after fmt Screenshot not taken (shell needs Wayland compositor prompt defers QEMU gate) Xvfb run not attempted per prompt instruction.
+Report mapping tables:
+1 Named colors (SHELL_CSS:23 injected defines:1310) single stylesheet both schemes replaces DARK_CSS/LIGHT_CSS/OVERVIEW_* Palette contract kept ([dark]/[light]6-hex bg/panel/panel2/border/fg/muted/accent ~/.config/bulba/palette then /etc/bulba/palette validated) Values injected once @define-color overrides window_bg_color←bg window_fg_color/view_fg_color/card_fg_color/headerbar_fg_color/sidebar_fg_color/popover_fg_color←fg view_bg_color/sidebar_bg_color←panel2 card_bg_color/headerbar_bg_color/popover_bg_color←panel borders←border accent_color+accent_bg_color←accent accent_fg_color←luminance-derived (black lum>165 else white) theme_selected_*←@accent_* Light/dark differ through defines+StyleManager ForceLight/ForceDark via apply_color_scheme (:1296 called init:1405 adw::init() watch_config reload) Old string-replace table (replace_hex_colors)+test deleted Residual Force* scheme preserves pre-existing theme-file/hour heuristic high-contrast Default handling follow-up outside partition.
+2 Text classes all px sizes/letter-spacing removed CSS Mapping cc-tab-label/toggle-label8/9px→caption cc-sub/hint11px→caption+dim-label cc-mono11px→caption (monospace family kept) rows/ws-title/dock12px→body (inherit)/heading ws-title clock13px→heading cc-brand14px→title-3 cc-title15px→title-2 cc-user-name16px→title-3 spotlight entry16px→default SearchEntry styling dead cc-clock18px+overview-title26px rules deleted.
+3 Symbolic icons (name→size) logo-left/Overview application-x-executable-symbolic(PNG)→view-grid-symbolic24 logo-right/CC→preferences-system-symbolic24 (fixes identical-logo V-S1) dock Terminal utilities-terminal-symbolic24 Files folder-symbolic24 Settings preferences-system-symbolic24 Spotlight system-search-symbolic24 close✕→window-close-symbolic workspace●→CSS pill box (.ws-pill main:60 active=@accent_bg_color no window-workspace-symbolic exists Adwaita stock verified) overview pinned+spotlight rows→per-app Icon= from .desktop (new AppEntry.icon absolute path→from_file name→from_icon_name fallback application-x-executable-symbolic) at24/16 via app_icon (main:918) volume/wifi/bluetooth/tab/toggle icons unchanged names16px All verified present /usr/share/icons/Adwaita/symbolic/ Orphaned de/assets/icons/*.png files left disk (outside partition).
+4 Fake blur honesty all alpha-swap surfaces (topbar.88 dock.42 spotlight.98 overview.80) replaced opaque @headerbar_bg_color/@card_bg_color/@popover_bg_color/@window_bg_color blur_enabled()+alpha-rewrite block deleted header comment blur compositor job Residual Settings "Blur" toggle (other partition) now inert shell settings side should drop/rename it.
+5 Dead code/CSS deleted sidebar logo widget never appended (removed not appended) .brand .metric .pill .activities .overview-title .window-chip .pinned-title .cc-clock .cc-media .hint .clock .cc-title .cc-sub .cc-tab-label .cc-toggle-label .cc-user-name .results rules/classes .cc-action (was used-but-undefined)→suggested-action (main:728) dock duplicate padding (3px then8px14px)→single padding:6px.
+6 Responsive all7 set_size_request removed CC (build_control_center:455) panel/sidebar/stack/content/card fixed widths gone .cc-sidebar{min-width:76px} (fits "Performance" caption) .cc-content{min-width:280px} stack/panel natural size fixes286>282 overflow (V-S3) Calendar panel natural width ws-card320x330→CSS min-width:280px;min-height:160px inside existing h-scroller Spotlight margin:120px200px→centered (halign Center top margin56) CSS min-width:320px.
+7 Search (build_spotlight:972) GtkEntry→gtk::SearchEntry AdwSearchEntry does not exist libadwaita crate0.5/v1_4 (checked crate source no such type) audit row72 itself prescribes gtk::SearchEntry dep still added stylesheet/StyleManager/named colors SelectionMode::None→Single first result auto-selected Enter activates selected-or-first row rows get16px prefix icon+.result:selected accent styling entry grabs focus on show Lazy on_show+entry slot No Toast added (shell has no feedback surface to toast nothing to wire without inventing UI).
+Risks verifiers adw::init() plain gtk::Application (stylesheet load path documented non-AdwApplication route oobe proves @define-color pattern APPLICATION priority) token overrides mean palette file (not system Adwaita defaults) drives surfaces as before CC/spotlight widths content-natural untested visually until QEMU gate.
+
+Reply: findings first (path:line, what breaks, why), then exactly:
+Agent: v1
+Status: PASS | ISSUES | incomplete
+Evidence: <commands and pass/fail/skip counts>
+Issues: <numbered list, or none>
+
+===== stage 1 'verify' - agent v2 (2 of 2) =====
+Dispatch as: bulba-verifier (fresh context, read-only)
+Task adwaita-shell-fix - stage 1 'verify' (parallel) - agent v2 (2 of 2)
+
+ANGLE: behaviour under light dark palette missing wallpaper
+You own only this angle. Other agents cover different angles; do not duplicate them.
+
+RULES
+- Read-only: never edit, fix, or commit.
+- Run every command yourself. No claim counts without fresh output in your reply.
+- Do not weaken, skip, delete, or xfail a test or fixture.
+- A missing acceptance check is ISSUES. If evidence is unavailable, return incomplete.
+- incomplete does not count as a pass; the stage stays open.
+
+PREVIOUS STAGE REPORTS (claims to verify, not truth)
+### i1 - shell named colors text classes symbolic icons dead css responsive
+# adwaita-shell-fix i1 (general) — implementer report
+
+Agent: DONE (implementer wording; manager records PASS stage-complete)
+Evidence .bulba/pipelines/adwaita-shell-fix-prompts.txt does not exist tree followed exact prompt text spawn message Repo develop no git ops disk guard ok (47G free after builds).
+Changed files only - de/bulba-shell/src/main.rs (+233/-354 across3 files incl Cargo) - de/bulba-shell/Cargo.toml (+1 libadwaita={version="0.5"features=["v1_4"]} mirroring settings/oobe needed Adwaita stylesheet+StyleManager item7 scope) - de/Cargo.lock (+1 dep edge cargo-generated consequence)
+Evidence (before→after whole file unless noted) hex6 #xxxxxx167→1 (1 test assertion string main:1655) SHELL_CSS region (main:23) 0 hex0 rgba(0 font-size0 letter-spacing Only injected constants remain fallback_palette bare6-hex values+accent_fg_color returns (main:1283) interpolated #{} css_with_palette (main:1310) rgba(28→1 (test assertion only) font-size42→2 (both test assertions) letter-spacing2→1 (test assertion) set_size_request7→0 include_bytes/Pixbuf PNGs7→0 Glyphs●/✕2→0 Pixel-size literals:{16} plus size args{16,24} only (22 removed) Tests cargo test -p bulba-shell 6 passed0 failed0 ignored (was4 added accent-fg+palette-CSS tests extended parser test Icon=) cargo test --workspace de/ exit0 102 passed0 failed0 ignored17 suites cargo build -p bulba-shell exit0 no warnings shown cargo fmt --check clean after fmt Screenshot not taken (shell needs Wayland compositor prompt defers QEMU gate) Xvfb run not attempted per prompt instruction.
+Report mapping tables:
+1 Named colors (SHELL_CSS:23 injected defines:1310) single stylesheet both schemes replaces DARK_CSS/LIGHT_CSS/OVERVIEW_* Palette contract kept ([dark]/[light]6-hex bg/panel/panel2/border/fg/muted/accent ~/.config/bulba/palette then /etc/bulba/palette validated) Values injected once @define-color overrides window_bg_color←bg window_fg_color/view_fg_color/card_fg_color/headerbar_fg_color/sidebar_fg_color/popover_fg_color←fg view_bg_color/sidebar_bg_color←panel2 card_bg_color/headerbar_bg_color/popover_bg_color←panel borders←border accent_color+accent_bg_color←accent accent_fg_color←luminance-derived (black lum>165 else white) theme_selected_*←@accent_* Light/dark differ through defines+StyleManager ForceLight/ForceDark via apply_color_scheme (:1296 called init:1405 adw::init() watch_config reload) Old string-replace table (replace_hex_colors)+test deleted Residual Force* scheme preserves pre-existing theme-file/hour heuristic high-contrast Default handling follow-up outside partition.
+2 Text classes all px sizes/letter-spacing removed CSS Mapping cc-tab-label/toggle-label8/9px→caption cc-sub/hint11px→caption+dim-label cc-mono11px→caption (monospace family kept) rows/ws-title/dock12px→body (inherit)/heading ws-title clock13px→heading cc-brand14px→title-3 cc-title15px→title-2 cc-user-name16px→title-3 spotlight entry16px→default SearchEntry styling dead cc-clock18px+overview-title26px rules deleted.
+3 Symbolic icons (name→size) logo-left/Overview application-x-executable-symbolic(PNG)→view-grid-symbolic24 logo-right/CC→preferences-system-symbolic24 (fixes identical-logo V-S1) dock Terminal utilities-terminal-symbolic24 Files folder-symbolic24 Settings preferences-system-symbolic24 Spotlight system-search-symbolic24 close✕→window-close-symbolic workspace●→CSS pill box (.ws-pill main:60 active=@accent_bg_color no window-workspace-symbolic exists Adwaita stock verified) overview pinned+spotlight rows→per-app Icon= from .desktop (new AppEntry.icon absolute path→from_file name→from_icon_name fallback application-x-executable-symbolic) at24/16 via app_icon (main:918) volume/wifi/bluetooth/tab/toggle icons unchanged names16px All verified present /usr/share/icons/Adwaita/symbolic/ Orphaned de/assets/icons/*.png files left disk (outside partition).
+4 Fake blur honesty all alpha-swap surfaces (topbar.88 dock.42 spotlight.98 overview.80) replaced opaque @headerbar_bg_color/@card_bg_color/@popover_bg_color/@window_bg_color blur_enabled()+alpha-rewrite block deleted header comment blur compositor job Residual Settings "Blur" toggle (other partition) now inert shell settings side should drop/rename it.
+5 Dead code/CSS deleted sidebar logo widget never appended (removed not appended) .brand .metric .pill .activities .overview-title .window-chip .pinned-title .cc-clock .cc-media .hint .clock .cc-title .cc-sub .cc-tab-label .cc-toggle-label .cc-user-name .results rules/classes .cc-action (was used-but-undefined)→suggested-action (main:728) dock duplicate padding (3px then8px14px)→single padding:6px.
+6 Responsive all7 set_size_request removed CC (build_control_center:455) panel/sidebar/stack/content/card fixed widths gone .cc-sidebar{min-width:76px} (fits "Performance" caption) .cc-content{min-width:280px} stack/panel natural size fixes286>282 overflow (V-S3) Calendar panel natural width ws-card320x330→CSS min-width:280px;min-height:160px inside existing h-scroller Spotlight margin:120px200px→centered (halign Center top margin56) CSS min-width:320px.
+7 Search (build_spotlight:972) GtkEntry→gtk::SearchEntry AdwSearchEntry does not exist libadwaita crate0.5/v1_4 (checked crate source no such type) audit row72 itself prescribes gtk::SearchEntry dep still added stylesheet/StyleManager/named colors SelectionMode::None→Single first result auto-selected Enter activates selected-or-first row rows get16px prefix icon+.result:selected accent styling entry grabs focus on show Lazy on_show+entry slot No Toast added (shell has no feedback surface to toast nothing to wire without inventing UI).
+Risks verifiers adw::init() plain gtk::Application (stylesheet load path documented non-AdwApplication route oobe proves @define-color pattern APPLICATION priority) token overrides mean palette file (not system Adwaita defaults) drives surfaces as before CC/spotlight widths content-natural untested visually until QEMU gate.
+
+Reply: findings first (path:line, what breaks, why), then exactly:
+Agent: v2
+Status: PASS | ISSUES | incomplete
+Evidence: <commands and pass/fail/skip counts>
+Issues: <numbered list, or none>
+
