@@ -119,8 +119,15 @@ fn load_palette_accent(light: bool) -> String {
     if light { "#ff8a00" } else { "#ffa62b" }.to_string()
 }
 
-/// Readable foreground for an accent from its perceived luminance, with the
-/// same 0.55 threshold as bulba-installer `accent_fg`.
+/// Readable foreground for an accent from its perceived luminance.
+///
+/// Rule: normalized luminance `(0.2126r + 0.7152g + 0.0722b) / 255 > 0.55`
+/// -> black, else white; same rule as bulba-installer `accent_fg`.
+///
+/// bulba-shell differs: `accent_fg_color` in de/bulba-shell/src/main.rs uses
+/// a WCAG contrast choice (raw weighted-sum > 165, i.e. 0.647, when this was
+/// reported), so mid-tone accents can flip. Unify via the accent-fg-unify
+/// pipeline, not by changing one consumer alone.
 fn accent_fg(accent: &str) -> &'static str {
     let hex = accent.strip_prefix('#').unwrap_or(accent);
     let channel = |start: usize| {
@@ -205,6 +212,19 @@ where
 
 fn toast(overlay: &adw::ToastOverlay, title: &str) {
     overlay.add_toast(adw::Toast::new(title));
+}
+
+/// Show or hide a busy spinner without unmapping it. A GtkSpinner that is
+/// unmapped and mapped again does not restart its CSS animation (verified
+/// under Xvfb with GTK 4.24: the second run froze), so visibility is toggled
+/// through opacity and the spinner stays mapped.
+fn set_busy(spinner: &gtk::Spinner, busy: bool) {
+    spinner.set_opacity(if busy { 1.0 } else { 0.0 });
+    if busy {
+        spinner.start();
+    } else {
+        spinner.stop();
+    }
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -393,7 +413,7 @@ fn updates_page(overlay: &adw::ToastOverlay) -> adw::PreferencesPage {
         .subtitle("Not checked yet")
         .build();
     let spinner = gtk::Spinner::new();
-    spinner.set_visible(false);
+    spinner.set_opacity(0.0);
     spinner.set_valign(gtk::Align::Center);
     status.add_suffix(&spinner);
     group.add(&status);
@@ -476,8 +496,7 @@ fn updates_page(overlay: &adw::ToastOverlay) -> adw::PreferencesPage {
         let overlay = overlay.clone();
         check.connect_clicked(move |button| {
             button.set_sensitive(false);
-            spinner.start();
-            spinner.set_visible(true);
+            set_busy(&spinner, true);
             status.set_subtitle("Checking…");
             error_row.set_visible(false);
             up_to_date.set_visible(false);
@@ -494,8 +513,7 @@ fn updates_page(overlay: &adw::ToastOverlay) -> adw::PreferencesPage {
             bulb_async(
                 vec!["upgrade".into(), "--dry-run".into()],
                 move |(ok, output)| {
-                    spinner.stop();
-                    spinner.set_visible(false);
+                    set_busy(&spinner, false);
                     let lines: Vec<&str> = output.lines().filter(|l| l.contains(" -> ")).collect();
                     let tail = output_tail(&output, 12);
                     if !ok {
@@ -541,8 +559,7 @@ fn updates_page(overlay: &adw::ToastOverlay) -> adw::PreferencesPage {
         let overlay = overlay.clone();
         apply.connect_clicked(move |button| {
             button.set_sensitive(false);
-            spinner.start();
-            spinner.set_visible(true);
+            set_busy(&spinner, true);
             status.set_subtitle("Installing…");
             error_row.set_visible(false);
             up_to_date.set_visible(false);
@@ -555,8 +572,7 @@ fn updates_page(overlay: &adw::ToastOverlay) -> adw::PreferencesPage {
             let overlay = overlay.clone();
             let button = button.clone();
             bulb_async(vec!["upgrade".into()], move |(ok, output)| {
-                spinner.stop();
-                spinner.set_visible(false);
+                set_busy(&spinner, false);
                 let tail = output_tail(&output, 12);
                 log_row.set_subtitle(&tail);
                 log_expander.set_visible(!tail.is_empty());
@@ -592,7 +608,7 @@ fn store_page(overlay: &adw::ToastOverlay) -> gtk::Box {
     let search = gtk::SearchEntry::new();
     search.set_placeholder_text(Some("Search packages"));
     let spinner = gtk::Spinner::new();
-    spinner.set_visible(false);
+    spinner.set_opacity(0.0);
     spinner.set_valign(gtk::Align::Center);
     let search_box = gtk::Box::new(gtk::Orientation::Horizontal, 6);
     search_box.append(&search);
@@ -641,15 +657,13 @@ fn store_page(overlay: &adw::ToastOverlay) -> gtk::Box {
             }
             let query = entry.text().to_string();
             if query.trim().len() < 2 {
-                spinner.stop();
-                spinner.set_visible(false);
+                set_busy(&spinner, false);
                 empty.set_visible(false);
                 status.set_subtitle("Type a name to search the configured repositories");
                 return;
             }
             status.set_subtitle("Searching…");
-            spinner.start();
-            spinner.set_visible(true);
+            set_busy(&spinner, true);
             let group = group.clone();
             let status = status.clone();
             let empty = empty.clone();
@@ -661,8 +675,7 @@ fn store_page(overlay: &adw::ToastOverlay) -> gtk::Box {
                 if generation.get() != generation_now {
                     return; // stale keystroke result
                 }
-                spinner.stop();
-                spinner.set_visible(false);
+                set_busy(&spinner, false);
                 if !ok {
                     empty.set_visible(false);
                     status.set_subtitle("Search failed");
@@ -881,6 +894,14 @@ mod tests {
         assert_eq!(accent_fg("#101010"), "white");
         assert_eq!(accent_fg("#000000"), "white");
         assert_eq!(accent_fg("bad"), "white");
+    }
+
+    #[test]
+    fn accent_foreground_threshold_is_normalized_luminance() {
+        // 140/255 = 0.549 -> white, 141/255 = 0.553 -> black: the cutoff is
+        // 0.55 of the normalized weighted sum, not a raw >165 (0.647) sum.
+        assert_eq!(accent_fg("#8c8c8c"), "white");
+        assert_eq!(accent_fg("#8d8d8d"), "black");
     }
 
     #[test]

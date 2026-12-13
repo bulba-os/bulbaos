@@ -1,0 +1,10 @@
+# center-ideal fix f1 (general) — implementer report
+
+1 Spinner root cause (real bug) GTK4.24 GtkSpinner CSS-animated after unmap/remap CSS animation does not restart second show paints frozen glyph (121 ink px 16x16 box 0 changed px per frame pair) Reproduced app itself (check wait5s check again) install phase Fix set_busy() keeps spinner mapped toggles opacity plus start()/stop() instead set_visible() Applied check install package-search spinners.
+2 Accent-fg behavior unchanged (normalized luminance>0.55→black same installer) Documented accent_fg doc comment bulba-shell differs (WCAG contrast choice now raw>165=0.647 when reported) unification tracked accent-fg-unify Added boundary test pinning cutoff.
+3 Stale binaries de/target/release/bulba-center (11:56) predated spinner commit (source18:13) de/target/usr/bin (13:15) buildroot/output/target/usr/bin (13:39) older still Release binary rebuilt current source.
+Commands counts cargo test -p bulba-center13 passed0 failed0 ignored (12 existing+1 new accent_foreground_threshold_is_normalized_luminance) cargo fmt --check clean cargo build/check debug+release clean no warnings Xvfb frame diff (4s stub4 frames/phase0.3s apart changed=RGB delta>10 spinner region x696-711 y151-166) before fix install0/0/0 FAIL after fix light debug check84/112/62 install81/116/62 3/3 PASS each dark debug check73/119/62 install94/95/62 3/3 PASS light release check73/119/62 install85/110/62 3/3 PASS.
+Agent: f1
+Status: PASS
+Evidence: cargo test13 passed0 failed0 ignored fmt clean check no warnings Xvfb frame diffs above (all changed pixels inside spinner region) proof images/harness /tmp/opencode/f1-spinner/proof-{light,dark2,release}/ /tmp/opencode/f1-spinner/{probe.sh,measure.py,EVIDENCE.txt}
+Report Only de/bulba-center/src/main.rs changed (+22/-16 plus comment one test) Risks spinner permanently reserves16px suffix slot (opacity0 idle) deliberate trade no layout shift shell/installer accent-fg rules still differ until accent-fg-unify merges stale install-tree binaries de/target/usr buildroot/output/target not rebuilt outside partition.
