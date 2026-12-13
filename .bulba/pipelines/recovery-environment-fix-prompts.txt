@@ -1,0 +1,28 @@
+===== stage 1 'fix' - agent f1 (1 of 1) =====
+Dispatch as: bulba-implementer (fresh context)
+Task recovery-environment - stage 1 'fix' (serial) - agent f1 (1 of 1)
+
+ANGLE: official test recovery gate interaction update
+You own only this angle. Other agents cover different angles; do not duplicate them.
+
+RULES
+- Exactly one task, smallest diff. No git commit, push, reset, or checkout.
+- Test-first where practical; run the task's tests and read the real output.
+- Do not tick the plan. Report files, commands, counts, risks.
+- If blocked, stop and name the missing fact.
+
+PREVIOUS STAGE REPORTS (inputs; do not re-derive them)
+### i1 - recovery UKI rescue shell tools password gate QEMU
+# recovery-environment i1 (general) — implementer report
+
+Agent: i1
+Status: PASS
+Evidence: bash -n installer/gate+sh -n build-uki 3/3 rc0 host gate tests (target busybox mkpasswd vs libcrypt $6$rounds=100000 and plain $6$ wrong rejected correct unlocks locked-only exits1 no-credential message) build-uki --check rc0 full build rc0 (3 UKIs signed+verified pre-move) recovery copies images==target identical sbverify count1 each quarantine probe missing-initrd rc1 both sentinel recovery copies removed mkiso rc0 (ISO sha96f1b6e8...) official QEMU uefi-install systemd-boot live install PASS B03 PASS (ESP UKI sha+embedded initrd sha) installed boot PASS (PASS live install+persistent-NVRAM (systemd-boot)) recovery section FAIL at old banner assert line379 (no rescue-mode banner) serial BulbaOS recovery password: instead (exit1 superseded by design) recovery interaction same disk (run_dir bulba-uefi-test-ef745e9a) gate-prompt wrong password→authentication failure (attempt1/3) no shell correct password→shell unlocked+bulba-recovery# prompt+id uid0(root) poweroff rc0 test password occurrences serial0 (read -s) df52G→48G no git ops.
+Report Mechanism (a) rootfs-gate variant chosen. Files new overlay/etc/bulba/recovery/bulba-recovery-gate.sh(755)+10-bulba-gate.conf installer/bulba-install.sh+18 (fail-closed pre-partition prereq payload live rootfs installs drop-in $TARGET/etc/systemd/system/rescue.service.d/ gate script itself squashfs/overlay) scripts/build-uki.sh comment only (recovery variant cmdline unchanged rescue.target). Design rescue.service drop-in resets ExecStartPre/ExecStart gate script (keeping vendor tty settings) gate parses wheel members /etc/group takes unlocked $6$ shadow hashes prompts max3x verifies regenerating busybox mkpasswd -m sha512 -S <salt incl rounds=> -P0 (stdin no argv proven byte-equal libcrypt crypt() plain+rounds) only then execs interactive bash. Security root stays locked (passwd -l root unchanged) no unauthenticated shell (exec only match INT/QUIT ignored 3 fails/no wheel credential→exit1 no shell) wheel already sudo-to-root no new credential class password changes normal flow automatic. Rejected (b) copying wheel hash root needs bulba-oobe-apply changes outside partition (default OOBE path broken) permanently unlocks root direct login. Rejected initramfs custom-init booster initrd no shell/busybox (152 files Go /init only) booster extra_files host / build-uki chroot/unshare switch_root-to-bash PID1 loses systemd rescue target-rootfs gate reuses proven booster+systemd in-rootfs busybox mkpasswd. Risks/limits official test recovery banner+locked-root asserts superseded need updating (test outside partition normal/installed PASS unchanged) $6$-only (installer+OOBE-apply force SHA512 yescrypt fail closed) pre-OOBE installs no wheel password fail closed design existing installs gate only reinstall/rootfs update (recovery UKI bytes unchanged) gate script unsigned @root like /etc/shadow (offline disk-write attacker wins without LUKS not claimed otherwise) tty0 console same service only serial QEMU-proven. Other dirty files (Makefile de/bulba-comp patches parallel) untouched uncounted scoped diff installer+18 build-uki+5/-2 2 new overlay files.
+
+Reply: report first (facts, commands, counts), then exactly:
+Agent: f1
+Status: PASS | incomplete
+Evidence: <commands and pass/fail/skip counts, or sources>
+Report: <findings, files, risks>
+

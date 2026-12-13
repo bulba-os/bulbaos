@@ -1,0 +1,58 @@
+===== stage 4 'verify' - agent v1 (1 of 2) =====
+Dispatch as: bulba-reviewer (fresh context, read-only)
+Task fix-plymouth-patch - stage 4 'verify' (parallel) - agent v1 (1 of 2)
+
+ANGLE: claims against code tests tampering
+You own only this angle. Other agents cover different angles; do not duplicate them.
+
+RULES
+- Read-only: never edit, fix, or commit.
+- Run every command yourself. No claim counts without fresh output in your reply.
+- Do not weaken, skip, delete, or xfail a test or fixture.
+- A missing acceptance check is ISSUES. If evidence is unavailable, return incomplete.
+- incomplete does not count as a pass; the stage stays open.
+
+PREVIOUS STAGE REPORTS (claims to verify, not truth)
+### f3 - patch set integrity dedup 0004 libadwaita patch reverse output
+# fix-plymouth-patch fix3 f3 (general) — implementer report
+
+Agent: f3
+Status: PASS
+Evidence: Dedup pristine A=0002-only vs B=0004-only diff linux/Config.in linux.mk identical A==B combined A+0004 forward rc1/reverse rc0. Fake1 pristine (real Makefile copy dummy git parent) pre reverse-checks 0/8 rc0 (all rc1) make configure run1 rc0 run2 rc0 .config+package/Config.in sha256 identical run1==run2 8/8 post reverse-checks rc0 symbols BOOSTER/PLYMOUTH/REFIND/LIBADWAITA/MESA3D/NVIDIA_DRIVER=y. Fake2 instrumented verbatim loop 8 forward patches 0 reverse-only 32/32 Applied patch cleanly diffs_total=32 (30-2+4). Fake3 broken copy make configure rc2 nonzero printed Checking patch.../error: patch failed: package/Config.in:2147/patch does not apply before Cannot apply... (corrupt /tmp copy only real patch0 hits) no booster/.config. Real tree make configure rc0x1 .config BOOSTER/PLYMOUTH/REFIND/LIBADWAITA=y source-line counts1 each. Skipped0 required no git ops branch develop df48G avail.
+Report: Makefile:26 reverse branch now printf "%s\n" "$$out" >&2 mirroring forward (+1 line only ceiling/Skipped guard untouched). Deleted patches/buildroot/0004-linux-secureboot.patch (2 diffs) both linux hunks byte-equivalent effect 0002-nvidia linux hunks (only hunk-header trailing context differed) pristine+0002 linux files identical pristine+0004 and real tree. New patches/buildroot/0007-libadwaita.patch (4 diffs temp-git upstream package/Config.in + byte-copied tree package/libadwaita/*) libadwaita1.4.4 (LIBADWAITA_VERSION=1.4.4 hash sha256 f802b7d8...9323 depends libgtk4/meson-package) upstream2026.08.2 tar no package/libadwaita (only adwaita-icon-theme). Clean-tree equality fake==real linux/ package/libadwaita/ package/Config.in (NONE libadwaita line now from patch) booster/plymouth/refind/nvidia-driver dirs mesa3d Config.in/.mk/.hash pkg-meson.mk all identical. Mesa note (finding3 no action) upstream package/mesa3d/0004*.patch+0005*.patch only-in-pristine absent real tree nothing restored/deleted there. Pre-existing M on 0001-booster/0005 patches status prior stages untouched here.
+
+Reply: findings first (path:line, what breaks, why), then exactly:
+Agent: v1
+Status: PASS | ISSUES | incomplete
+Evidence: <commands and pass/fail/skip counts>
+Issues: <numbered list, or none>
+
+===== stage 4 'verify' - agent v2 (2 of 2) =====
+Dispatch as: bulba-verifier (fresh context, read-only)
+Task fix-plymouth-patch - stage 4 'verify' (parallel) - agent v2 (2 of 2)
+
+ANGLE: behaviour under clean tree patch application order
+You own only this angle. Other agents cover different angles; do not duplicate them.
+
+RULES
+- Read-only: never edit, fix, or commit.
+- Run every command yourself. No claim counts without fresh output in your reply.
+- Do not weaken, skip, delete, or xfail a test or fixture.
+- A missing acceptance check is ISSUES. If evidence is unavailable, return incomplete.
+- incomplete does not count as a pass; the stage stays open.
+
+PREVIOUS STAGE REPORTS (claims to verify, not truth)
+### f3 - patch set integrity dedup 0004 libadwaita patch reverse output
+# fix-plymouth-patch fix3 f3 (general) — implementer report
+
+Agent: f3
+Status: PASS
+Evidence: Dedup pristine A=0002-only vs B=0004-only diff linux/Config.in linux.mk identical A==B combined A+0004 forward rc1/reverse rc0. Fake1 pristine (real Makefile copy dummy git parent) pre reverse-checks 0/8 rc0 (all rc1) make configure run1 rc0 run2 rc0 .config+package/Config.in sha256 identical run1==run2 8/8 post reverse-checks rc0 symbols BOOSTER/PLYMOUTH/REFIND/LIBADWAITA/MESA3D/NVIDIA_DRIVER=y. Fake2 instrumented verbatim loop 8 forward patches 0 reverse-only 32/32 Applied patch cleanly diffs_total=32 (30-2+4). Fake3 broken copy make configure rc2 nonzero printed Checking patch.../error: patch failed: package/Config.in:2147/patch does not apply before Cannot apply... (corrupt /tmp copy only real patch0 hits) no booster/.config. Real tree make configure rc0x1 .config BOOSTER/PLYMOUTH/REFIND/LIBADWAITA=y source-line counts1 each. Skipped0 required no git ops branch develop df48G avail.
+Report: Makefile:26 reverse branch now printf "%s\n" "$$out" >&2 mirroring forward (+1 line only ceiling/Skipped guard untouched). Deleted patches/buildroot/0004-linux-secureboot.patch (2 diffs) both linux hunks byte-equivalent effect 0002-nvidia linux hunks (only hunk-header trailing context differed) pristine+0002 linux files identical pristine+0004 and real tree. New patches/buildroot/0007-libadwaita.patch (4 diffs temp-git upstream package/Config.in + byte-copied tree package/libadwaita/*) libadwaita1.4.4 (LIBADWAITA_VERSION=1.4.4 hash sha256 f802b7d8...9323 depends libgtk4/meson-package) upstream2026.08.2 tar no package/libadwaita (only adwaita-icon-theme). Clean-tree equality fake==real linux/ package/libadwaita/ package/Config.in (NONE libadwaita line now from patch) booster/plymouth/refind/nvidia-driver dirs mesa3d Config.in/.mk/.hash pkg-meson.mk all identical. Mesa note (finding3 no action) upstream package/mesa3d/0004*.patch+0005*.patch only-in-pristine absent real tree nothing restored/deleted there. Pre-existing M on 0001-booster/0005 patches status prior stages untouched here.
+
+Reply: findings first (path:line, what breaks, why), then exactly:
+Agent: v2
+Status: PASS | ISSUES | incomplete
+Evidence: <commands and pass/fail/skip counts>
+Issues: <numbered list, or none>
+
