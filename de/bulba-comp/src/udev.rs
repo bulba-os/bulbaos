@@ -125,6 +125,102 @@ type UdevRenderer<'a> = MultiRenderer<
     GbmGlesBackend<GlesRenderer, DrmDeviceFd>,
 >;
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum ActivateOutcome {
+    Optimistic,
+    AfterReset,
+    Failed,
+}
+
+fn activate_outcome(optimistic_ok: bool, reset_ok: bool) -> ActivateOutcome {
+    if optimistic_ok {
+        ActivateOutcome::Optimistic
+    } else if reset_ok {
+        ActivateOutcome::AfterReset
+    } else {
+        ActivateOutcome::Failed
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum ContextLostAction {
+    SurfaceResetReschedule,
+    DeviceResetReschedule,
+    ExitClean,
+}
+
+fn context_lost_action(previous_attempts: u8) -> ContextLostAction {
+    match previous_attempts {
+        0 => ContextLostAction::SurfaceResetReschedule,
+        1 => ContextLostAction::DeviceResetReschedule,
+        _ => ContextLostAction::ExitClean,
+    }
+}
+
+/// Renderer-acquire failures tolerated before clean exit (prior hard-coded
+/// `>= 2`; named + tested here). Owned by `renderer_retry_attempts` only.
+const RENDERER_RETRY_MAX_ATTEMPTS: u8 = 2;
+
+fn renderer_retry_exhausted(previous_attempts: u8) -> bool {
+    previous_attempts >= RENDERER_RETRY_MAX_ATTEMPTS
+}
+
+/// Consecutive `DeviceInactive` renders tolerated on a backend that failed
+/// both activate attempts. 3 renders ~= 50ms at 60Hz: long enough for a
+/// transient activation lag to settle, short enough that a permanently
+/// inactive device exits/excludes instead of polling a black screen.
+const DEVICE_INACTIVE_MAX_RENDERS: u8 = 3;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum DeviceInactiveAction {
+    Reschedule,
+    ExcludeBackend,
+    ExitClean,
+}
+
+fn device_inactive_action(
+    previous_consecutive: u8,
+    has_other_active_backend: bool,
+    session_paused: bool,
+) -> DeviceInactiveAction {
+    // Paused = waiting for ActivateSession, which reactivates the device:
+    // never count, never give up, regardless of the consecutive count.
+    if session_paused {
+        return DeviceInactiveAction::Reschedule;
+    }
+    if previous_consecutive.saturating_add(1) < DEVICE_INACTIVE_MAX_RENDERS {
+        DeviceInactiveAction::Reschedule
+    } else if has_other_active_backend {
+        DeviceInactiveAction::ExcludeBackend
+    } else {
+        DeviceInactiveAction::ExitClean
+    }
+}
+
+/// A backend counts as active (able to keep the compositor alive and to
+/// suppress clean-exit of a failed sibling) only if it activated
+/// successfully in the current session activation OR has committed a
+/// frame since the last pause, has at least one CRTC/output with a
+/// surface, is not excluded, and has no failed activate still pending
+/// recovery. A headless secondary GPU (activate trivially Ok, zero
+/// surfaces) therefore never counts as active.
+fn backend_is_active(
+    activated_ok: bool,
+    last_success_frame: bool,
+    has_surface: bool,
+    excluded: bool,
+    activate_failed_pending: bool,
+) -> bool {
+    (activated_ok || last_success_frame) && has_surface && !excluded && !activate_failed_pending
+}
+
+/// Successful frame (frame_finish submit or render_surface Ok) proves both
+/// recovery ladders healthy: reset both counters together.
+fn reset_attempt_counters(context_lost_attempts: &mut u8, renderer_retry_attempts: &mut u8) {
+    *context_lost_attempts = 0;
+    *renderer_retry_attempts = 0;
+}
+
 #[derive(Debug, PartialEq)]
 struct UdevOutputId {
     device_id: DrmNode,
@@ -147,6 +243,9 @@ pub struct UdevData {
     debug_flags: DebugFlags,
     keyboards: Vec<smithay::reexports::input::Device>,
     splash: Option<crate::splash::Splash>,
+    /// True between PauseSession and ActivateSession (VT switch / suspend
+    /// gap). DeviceInactive renders are uncounted only while paused.
+    session_paused: bool,
 }
 
 impl UdevData {
@@ -169,6 +268,9 @@ impl UdevData {
 
 impl DmabufHandler for AnvilState<UdevData> {
     fn dmabuf_state(&mut self) -> &mut DmabufState {
+        // Retained invariant: set before the event loop starts (run_udev
+        // dmabuf init); Smithay only calls this via the advertised global.
+        // The trait mandates &mut DmabufState, so no graceful None exists.
         &mut self.backend_data.dmabuf_state.as_mut().unwrap().0
     }
 
@@ -232,8 +334,20 @@ impl Backend for UdevData {
 }
 
 pub fn run_udev() {
-    let mut event_loop = EventLoop::try_new().unwrap();
-    let display = Display::new().unwrap();
+    let mut event_loop = match EventLoop::try_new() {
+        Ok(ret) => ret,
+        Err(err) => {
+            error!("Could not create event loop: {}", err);
+            return;
+        }
+    };
+    let display = match Display::new() {
+        Ok(ret) => ret,
+        Err(err) => {
+            error!("Could not create Wayland display: {}", err);
+            return;
+        }
+    };
     let mut display_handle = display.handle();
 
     /*
@@ -251,23 +365,35 @@ pub fn run_udev() {
      * Initialize the compositor
      */
     let primary_gpu = if let Ok(var) = std::env::var("ANVIL_DRM_DEVICE") {
-        DrmNode::from_path(var).expect("Invalid drm device path")
+        match DrmNode::from_path(var) {
+            Ok(node) => node,
+            Err(err) => {
+                error!("Invalid ANVIL_DRM_DEVICE path: {}", err);
+                return;
+            }
+        }
+    } else if let Some(node) = primary_gpu(session.seat()).ok().flatten().and_then(|x| {
+        DrmNode::from_path(x)
+            .ok()?
+            .node_with_type(NodeType::Render)?
+            .ok()
+    }) {
+        node
     } else {
-        primary_gpu(session.seat())
-            .unwrap()
-            .and_then(|x| {
-                DrmNode::from_path(x)
-                    .ok()?
-                    .node_with_type(NodeType::Render)?
-                    .ok()
-            })
-            .unwrap_or_else(|| {
-                all_gpus(session.seat())
-                    .unwrap()
-                    .into_iter()
-                    .find_map(|x| DrmNode::from_path(x).ok())
-                    .expect("No GPU!")
-            })
+        let candidates = match all_gpus(session.seat()) {
+            Ok(candidates) => candidates,
+            Err(err) => {
+                error!("Could not enumerate GPUs: {}", err);
+                return;
+            }
+        };
+        match candidates.into_iter().find_map(|x| DrmNode::from_path(x).ok()) {
+            Some(node) => node,
+            None => {
+                error!("No GPU found on seat {}", session.seat());
+                return;
+            }
+        }
     };
     info!("Using {} as primary gpu.", primary_gpu);
 
@@ -278,8 +404,14 @@ pub fn run_udev() {
             capabilities.retain(|capability| *capability != Capability::Instancing);
         }
         Ok(unsafe { GlesRenderer::with_capabilities(context, capabilities)? })
-    }))
-    .unwrap();
+    }));
+    let gpus = match gpus {
+        Ok(gpus) => gpus,
+        Err(err) => {
+            error!("Could not initialize GPU manager: {:?}", err);
+            return;
+        }
+    };
 
     let data = UdevData {
         dh: display_handle.clone(),
@@ -297,6 +429,7 @@ pub fn run_udev() {
         debug_flags: DebugFlags::empty(),
         keyboards: Vec::new(),
         splash: crate::splash::Splash::new(),
+        session_paused: false,
     };
     let mut state = AnvilState::init(display, event_loop.handle(), data, true);
 
@@ -317,45 +450,48 @@ pub fn run_udev() {
     let mut libinput_context = Libinput::new_with_udev::<LibinputSessionInterface<LibSeatSession>>(
         state.backend_data.session.clone().into(),
     );
-    libinput_context.udev_assign_seat(&state.seat_name).unwrap();
+    if let Err(err) = libinput_context.udev_assign_seat(&state.seat_name) {
+        error!("Failed to assign libinput seat {}: {:?}", state.seat_name, err);
+        return;
+    }
     let libinput_backend = LibinputInputBackend::new(libinput_context.clone());
 
     /*
      * Bind all our objects that get driven by the event loop
      */
-    event_loop
-        .handle()
-        .insert_source(libinput_backend, move |mut event, _, data| {
-            let dh = data.backend_data.dh.clone();
-            if let InputEvent::DeviceAdded { device } = &mut event {
-                if device.has_capability(DeviceCapability::Keyboard) {
-                    if let Some(led_state) = data
-                        .seat
-                        .get_keyboard()
-                        .map(|keyboard| keyboard.led_state())
-                    {
-                        device.led_update(led_state.into());
-                    }
-                    data.backend_data.keyboards.push(device.clone());
+    if let Err(err) = event_loop.handle().insert_source(libinput_backend, move |mut event, _, data| {
+        let dh = data.backend_data.dh.clone();
+        if let InputEvent::DeviceAdded { device } = &mut event {
+            if device.has_capability(DeviceCapability::Keyboard) {
+                if let Some(led_state) = data.seat.get_keyboard().map(|keyboard| keyboard.led_state()) {
+                    device.led_update(led_state.into());
                 }
-            } else if let InputEvent::DeviceRemoved { ref device } = event
-                && device.has_capability(DeviceCapability::Keyboard)
-            {
-                data.backend_data.keyboards.retain(|item| item != device);
+                data.backend_data.keyboards.push(device.clone());
             }
+        } else if let InputEvent::DeviceRemoved { ref device } = event
+            && device.has_capability(DeviceCapability::Keyboard)
+        {
+            data.backend_data.keyboards.retain(|item| item != device);
+        }
+        data.process_input_event(&dh, event)
+    }) {
+        error!("Failed to register libinput source: {:?}", err);
+        return;
+    }
 
-            data.process_input_event(&dh, event)
-        })
-        .unwrap();
-
-    event_loop
-        .handle()
-        .insert_source(notifier, move |event, &mut (), data| match event {
+    if let Err(err) = event_loop.handle().insert_source(notifier, move |event, &mut (), data| match event {
             SessionEvent::PauseSession => {
                 libinput_context.suspend();
                 info!("pausing session");
+                // Paused = waiting for ActivateSession: DeviceInactive
+                // renders are uncounted only while this flag is set (see
+                // render_surface). Activity lapses until the next
+                // successful activate + frame.
+                data.backend_data.session_paused = true;
 
                 for backend in data.backend_data.backends.values_mut() {
+                    backend.session_activated_ok = false;
+                    backend.last_success_frame = false;
                     backend.drm_output_manager.pause();
                     backend.active_leases.clear();
                     if let Some(lease_global) = backend.leasing_global.as_mut() {
@@ -364,37 +500,98 @@ pub fn run_udev() {
                 }
             }
             SessionEvent::ActivateSession => {
+                let resume_start = Instant::now();
                 info!("resuming session");
+                data.backend_data.session_paused = false;
 
                 if let Err(err) = libinput_context.resume() {
-                    error!("Failed to resume libinput context: {:?}", err);
+                    warn!("Failed to resume libinput context: {:?}", err);
                 }
-                for (node, backend) in data
-                    .backend_data
-                    .backends
-                    .iter_mut()
-                    .map(|(handle, backend)| (*handle, backend))
-                {
-                    // if we do not care about flicking (caused by modesetting) we could just
-                    // pass true for disable connectors here. this would make sure our drm
-                    // device is in a known state (all connectors and planes disabled).
-                    // but for demonstration we choose a more optimistic path by leaving the
-                    // state as is and assume it will just work. If this assumption fails
-                    // we will try to reset the state when trying to queue a frame.
-                    backend
-                        .drm_output_manager
-                        .lock()
-                        .activate(false)
-                        .expect("failed to activate drm backend");
-                    if let Some(lease_global) = backend.leasing_global.as_mut() {
-                        lease_global.resume::<AnvilState<UdevData>>();
+                for (node, backend) in data.backend_data.backends.iter_mut().map(|(handle, backend)| (*handle, backend)) {
+                    // Optimistic activate(false): leave CRTC/plane state as-is (no blank
+                    // flash) and assume it survived suspend. activate(true) resets all
+                    // connectors to a known state at flicker cost; used only as fallback.
+                    let optimistic = { backend.drm_output_manager.lock().activate(false) };
+                    let outcome = match optimistic {
+                        Ok(()) => activate_outcome(true, false),
+                        Err(err) => {
+                            warn!(?err, ?node, "optimistic activate(false) failed on resume; retrying activate(true)");
+                            let reset = { backend.drm_output_manager.lock().activate(true) };
+                            match reset {
+                                Ok(()) => activate_outcome(false, true),
+                                Err(reset_err) => {
+                                    error!(?reset_err, ?node, "activate(true) also failed on resume; backend left inactive, other backends continue");
+                                    activate_outcome(false, false)
+                                }
+                            }
+                        }
+                    };
+                    // Both outcomes re-arm bounded rendering: success renders
+                    // normally; failure gets DEVICE_INACTIVE_MAX_RENDERS
+                    // confirmation renders, then exclude-or-exit (see
+                    // render_surface). Lease resume only on success.
+                    backend.device_inactive_attempts = 0;
+                    backend.device_inactive_excluded = false;
+                    backend.activate_failed = outcome == ActivateOutcome::Failed;
+                    backend.session_activated_ok = outcome != ActivateOutcome::Failed;
+                    if outcome == ActivateOutcome::Failed {
+                        backend.last_success_frame = false;
+                        warn!(?node, "DRM backend failed to activate on resume; lease not resumed, bounded DeviceInactive renders decide exclude vs clean exit");
+                    } else {
+                        if let Some(lease_global) = backend.leasing_global.as_mut() {
+                            lease_global.resume::<AnvilState<UdevData>>();
+                        }
+                        // Force a full redraw: VT switch / suspend may
+                        // have dropped the kernel scanout while Smithay's
+                        // damage tracker still believes nothing changed,
+                        // so the next render_frame would be skipped as
+                        // empty and no frame would ever commit. Per
+                        // Smithay docs, DrmCompositor::reset_state is
+                        // the post-reactivation call that fakes damage
+                        // until a frame is queued.
+                        let mut forced = 0usize;
+                        for surface in backend.surfaces.values() {
+                            match surface.drm_output.with_compositor(|compositor| compositor.reset_state()) {
+                                Ok(()) => forced += 1,
+                                Err(err) => warn!(?err, ?node, "reset_state after activate failed; next frame may be skipped as undamaged"),
+                            }
+                            // New swapchain buffers too: re-committing the
+                            // recycled pre-pause buffer can be a no-op flip
+                            // for drivers that skip the flush when the fb
+                            // is unchanged (virtio-gpu/QEMU then keeps its
+                            // inactive placeholder texture). Fresh buffers
+                            // force a real scanout update.
+                            surface.drm_output.reset_buffers();
+                        }
+                        info!(?node, forced, "forced full redraw after activate (reset_state)");
                     }
-                    data.handle
-                        .insert_idle(move |data| data.render(node, None, data.clock.now()));
+                    data.handle.insert_idle(move |data| data.render(node, None, data.clock.now()));
+                }
+                // Zero-surface failed backends never render, so their
+                // DeviceInactive bound can never fire. If no backend can
+                // ever render (all failed activate and/or zero surfaces,
+                // none excluded-vs-active), exit cleanly right here
+                // instead of polling a black screen forever.
+                let any_active_backend = data.backend_data.backends.values().any(|backend| {
+                    backend_is_active(
+                        backend.session_activated_ok,
+                        backend.last_success_frame,
+                        !backend.surfaces.is_empty(),
+                        backend.device_inactive_excluded,
+                        backend.activate_failed,
+                    )
+                });
+                if any_active_backend {
+                    info!(elapsed = ?resume_start.elapsed(), "session activated (libinput + DRM backends)");
+                } else if !data.backend_data.backends.is_empty() {
+                    error!(elapsed = ?resume_start.elapsed(), "no active DRM backend after activate (all failed and/or zero-surface); exiting compositor cleanly so session can relaunch");
+                    data.running.store(false, Ordering::SeqCst);
                 }
             }
-        })
-        .unwrap();
+        }) {
+        error!("Failed to register session notifier source: {:?}", err);
+        return;
+    }
 
     // We try to initialize the primary node before others to make sure
     // any display only node can fall back to the primary node for rendering
@@ -482,46 +679,41 @@ pub fn run_udev() {
     };
     state.backend_data.primary_gpu = renderer_node;
 
-    state.shm_state.update_formats(
-        state
-            .backend_data
-            .gpus
-            .single_renderer(&renderer_node)
-            .unwrap()
-            .shm_formats(),
-    );
+    let shm_formats = match state.backend_data.gpus.single_renderer(&renderer_node) {
+        Ok(renderer) => renderer.shm_formats(),
+        Err(err) => {
+            error!(?err, ?renderer_node, "No renderer for shm formats; exiting so session can retry");
+            return;
+        }
+    };
+    state.shm_state.update_formats(shm_formats);
 
     #[cfg_attr(not(feature = "egl"), allow(unused_mut))]
-    let mut renderer = state
-        .backend_data
-        .gpus
-        .single_renderer(&renderer_node)
-        .unwrap();
+    let mut renderer = match state.backend_data.gpus.single_renderer(&renderer_node) {
+        Ok(renderer) => renderer,
+        Err(err) => {
+            error!(?err, ?renderer_node, "No usable renderer at startup; exiting so session can retry");
+            return;
+        }
+    };
 
     #[cfg(feature = "debug")]
     {
         #[allow(deprecated)]
-        let fps_image = image::io::Reader::with_format(
-            std::io::Cursor::new(FPS_NUMBERS_PNG),
-            image::ImageFormat::Png,
-        )
-        .decode()
-        .unwrap();
-        let fps_texture = renderer
-            .import_memory(
-                &fps_image.to_rgba8(),
-                Fourcc::Abgr8888,
-                (fps_image.width() as i32, fps_image.height() as i32).into(),
-                false,
-            )
-            .expect("Unable to upload FPS texture");
-
-        for backend in state.backend_data.backends.values_mut() {
-            for surface in backend.surfaces.values_mut() {
-                surface.fps_element = Some(FpsElement::new(fps_texture.clone()));
+        let fps_texture = image::io::Reader::with_format(std::io::Cursor::new(FPS_NUMBERS_PNG), image::ImageFormat::Png).decode().ok().and_then(|fps_image| {
+            renderer.import_memory(&fps_image.to_rgba8(), Fourcc::Abgr8888, (fps_image.width() as i32, fps_image.height() as i32).into(), false).ok()
+        });
+        match fps_texture {
+            Some(fps_texture) => {
+                for backend in state.backend_data.backends.values_mut() {
+                    for surface in backend.surfaces.values_mut() {
+                        surface.fps_element = Some(FpsElement::new(fps_texture.clone()));
+                    }
+                }
+                state.backend_data.fps_texture = Some(fps_texture);
             }
+            None => warn!("FPS overlay texture unavailable; continuing without it"),
         }
-        state.backend_data.fps_texture = Some(fps_texture);
     }
 
     #[cfg(feature = "egl")]
@@ -538,9 +730,13 @@ pub fn run_udev() {
 
     // init dmabuf support with format list from our primary gpu
     let dmabuf_formats = renderer.dmabuf_formats();
-    let default_feedback = DmabufFeedbackBuilder::new(primary_gpu.dev_id(), dmabuf_formats)
-        .build()
-        .unwrap();
+    let default_feedback = match DmabufFeedbackBuilder::new(primary_gpu.dev_id(), dmabuf_formats).build() {
+        Ok(feedback) => feedback,
+        Err(err) => {
+            error!(?err, "Failed to build default dmabuf feedback; exiting so session can retry");
+            return;
+        }
+    };
     let mut dmabuf_state = DmabufState::new();
     let global = dmabuf_state.create_global_with_default_feedback::<AnvilState<UdevData>>(
         &display_handle,
@@ -586,9 +782,7 @@ pub fn run_udev() {
         }
     }
 
-    event_loop
-        .handle()
-        .insert_source(udev_backend, move |event, _, data| match event {
+    if let Err(err) = event_loop.handle().insert_source(udev_backend, move |event, _, data| match event {
             UdevEvent::Added { device_id, path } => {
                 if let Err(err) = DrmNode::from_dev_id(device_id)
                     .map_err(DeviceAddError::DrmNode)
@@ -607,8 +801,10 @@ pub fn run_udev() {
                     data.device_removed(node)
                 }
             }
-        })
-        .unwrap();
+        }) {
+        error!("Failed to register udev source: {:?}", err);
+        return;
+    }
 
     /*
      * Start XWayland if supported
@@ -630,20 +826,20 @@ pub fn run_udev() {
         } else {
             state.space.refresh();
             state.popups.cleanup();
-            display_handle.flush_clients().unwrap();
+            if let Err(err) = display_handle.flush_clients() {
+                warn!("Failed to flush Wayland clients: {}", err);
+            }
         }
     }
 }
 
 impl DrmLeaseHandler for AnvilState<UdevData> {
     fn drm_lease_state(&mut self, node: DrmNode) -> &mut DrmLeaseState {
-        self.backend_data
-            .backends
-            .get_mut(&node)
-            .unwrap()
-            .leasing_global
-            .as_mut()
-            .unwrap()
+        // Retained invariant: the trait mandates &mut DrmLeaseState and Smithay only
+        // calls this for nodes whose lease global we advertised (created in
+        // device_added; disabled in device_removed before the backend drops).
+        // ponytail: panic only if that invariant is broken internally.
+        self.backend_data.backends.get_mut(&node).unwrap().leasing_global.as_mut().unwrap()
     }
 
     fn lease_request(
@@ -698,13 +894,17 @@ impl DrmLeaseHandler for AnvilState<UdevData> {
     }
 
     fn new_active_lease(&mut self, node: DrmNode, lease: DrmLease) {
-        let backend = self.backend_data.backends.get_mut(&node).unwrap();
-        backend.active_leases.push(lease);
+        match self.backend_data.backends.get_mut(&node) {
+            Some(backend) => backend.active_leases.push(lease),
+            None => warn!(?node, "new_active_lease for unknown backend; dropping lease"),
+        }
     }
 
     fn lease_destroyed(&mut self, node: DrmNode, lease: u32) {
-        let backend = self.backend_data.backends.get_mut(&node).unwrap();
-        backend.active_leases.retain(|l| l.id() != lease);
+        match self.backend_data.backends.get_mut(&node) {
+            Some(backend) => backend.active_leases.retain(|l| l.id() != lease),
+            None => warn!(?node, lease, "lease_destroyed for unknown backend; ignoring"),
+        }
     }
 }
 
@@ -742,6 +942,8 @@ struct SurfaceData {
     #[cfg(feature = "debug")]
     fps_element: Option<FpsElement<MultiTexture>>,
     dmabuf_feedback: Option<SurfaceDmabufFeedback>,
+    context_lost_attempts: u8,
+    renderer_retry_attempts: u8,
     last_presentation_time: Option<Time<Monotonic>>,
     vblank_throttle_timer: Option<RegistrationToken>,
 }
@@ -769,6 +971,15 @@ struct BackendData {
     drm_scanner: DrmScanner,
     render_node: Option<DrmNode>,
     registration_token: RegistrationToken,
+    device_inactive_attempts: u8,
+    device_inactive_excluded: bool,
+    activate_failed: bool,
+    /// Activated successfully in the current session activation (set by
+    /// ActivateSession, cleared by PauseSession / activate failure).
+    session_activated_ok: bool,
+    /// Committed a frame since the last pause (set on frame/render
+    /// success, cleared on PauseSession).
+    last_success_frame: bool,
 }
 
 #[derive(Debug, thiserror::Error)]
@@ -787,6 +998,10 @@ enum DeviceAddError {
     NoRenderNode,
     #[error("Primary GPU is missing")]
     PrimaryGpuMissing,
+    #[error("No usable renderer for device")]
+    RendererMissing,
+    #[error("Failed to register DRM notifier source: {0}")]
+    InsertSource(String),
 }
 
 fn get_surface_dmabuf_feedback(
@@ -827,35 +1042,45 @@ fn get_surface_dmabuf_feedback(
 
     let builder = DmabufFeedbackBuilder::new(primary_gpu.dev_id(), primary_formats);
     let render_feedback = if let Some(render_node) = render_node {
-        builder
-            .clone()
-            .add_preference_tranche(
-                render_node.dev_id(),
-                zwp_linux_dmabuf_feedback_v1::TrancheFlags::Sampling,
-                render_formats.clone(),
-                3u32..=6,
-            )
-            .build()
-            .unwrap()
+        match builder.clone().add_preference_tranche(render_node.dev_id(), zwp_linux_dmabuf_feedback_v1::TrancheFlags::Sampling, render_formats.clone(), 3u32..=6).build() {
+            Ok(feedback) => feedback,
+            Err(err) => {
+                warn!(?err, ?render_node, "dmabuf render feedback build failed; no per-surface feedback");
+                return None;
+            }
+        }
     } else {
-        builder.clone().build().unwrap()
+        match builder.clone().build() {
+            Ok(feedback) => feedback,
+            Err(err) => {
+                warn!(?err, "dmabuf render feedback build failed; no per-surface feedback");
+                return None;
+            }
+        }
+    };
+    let scanout_dev_id = match surface.device_fd().dev_id() {
+        Ok(dev_id) => dev_id,
+        Err(err) => {
+            warn!(?err, "dmabuf scanout feedback: surface device dev_id query failed; no per-surface feedback");
+            return None;
+        }
     };
 
     let scanout_feedback = builder
         .add_preference_tranche(
-            surface.device_fd().dev_id().unwrap(),
+            scanout_dev_id,
             zwp_linux_dmabuf_feedback_v1::TrancheFlags::Scanout,
             planes_formats,
             4u32..=6,
         )
-        .add_preference_tranche(
-            scanout_node.dev_id(),
-            zwp_linux_dmabuf_feedback_v1::TrancheFlags::Sampling,
-            render_formats,
-            4u32..=6,
-        )
-        .build()
-        .unwrap();
+        .add_preference_tranche(scanout_node.dev_id(), zwp_linux_dmabuf_feedback_v1::TrancheFlags::Sampling, render_formats, 4u32..=6);
+    let scanout_feedback = match scanout_feedback.build() {
+        Ok(feedback) => feedback,
+        Err(err) => {
+            warn!(?err, ?scanout_node, "dmabuf scanout feedback build failed; no per-surface feedback");
+            return None;
+        }
+    };
 
     Some(SurfaceDmabufFeedback {
         render_feedback,
@@ -895,7 +1120,7 @@ impl AnvilState<UdevData> {
                     }
                 },
             )
-            .unwrap();
+            .map_err(|err| DeviceAddError::InsertSource(format!("{err:?}")))?;
 
         let mut try_initialize_gpu = || {
             let display = unsafe { EGLDisplay::new(gbm.clone()).map_err(DeviceAddError::AddNode)? };
@@ -957,11 +1182,7 @@ impl AnvilState<UdevData> {
         } else {
             SUPPORTED_FORMATS
         };
-        let mut renderer = self
-            .backend_data
-            .gpus
-            .single_renderer(&render_node.unwrap_or(self.backend_data.primary_gpu))
-            .unwrap();
+        let mut renderer = self.backend_data.gpus.single_renderer(&render_node.unwrap_or(self.backend_data.primary_gpu)).map_err(|_| DeviceAddError::RendererMissing)?;
         let render_formats = renderer
             .as_mut()
             .egl_context()
@@ -998,6 +1219,11 @@ impl AnvilState<UdevData> {
                 })
                 .ok(),
                 active_leases: Vec::new(),
+                device_inactive_attempts: 0,
+                device_inactive_excluded: false,
+                activate_failed: false,
+                session_activated_ok: false,
+                last_success_frame: false,
             },
         );
 
@@ -1019,11 +1245,13 @@ impl AnvilState<UdevData> {
         };
 
         let render_node = device.render_node.unwrap_or(self.backend_data.primary_gpu);
-        let mut renderer = self
-            .backend_data
-            .gpus
-            .single_renderer(&render_node)
-            .unwrap();
+        let mut renderer = match self.backend_data.gpus.single_renderer(&render_node) {
+            Ok(renderer) => renderer,
+            Err(err) => {
+                warn!(?err, ?render_node, ?node, "no renderer for connector; skipping setup (retried on next device scan)");
+                return;
+            }
+        };
 
         let output_name = format!(
             "{}-{}",
@@ -1090,7 +1318,10 @@ impl AnvilState<UdevData> {
                 .position(|mode| mode.mode_type().contains(ModeTypeFlags::PREFERRED))
                 .unwrap_or(0);
 
-            let drm_mode = connector.modes()[mode_id];
+            let Some(&drm_mode) = connector.modes().get(mode_id) else {
+                warn!(?node, "connector {} has no modes yet; skipping until EDID arrives", output_name);
+                return;
+            };
             let wl_mode = WlMode::from(drm_mode);
 
             let (phys_w, phys_h) = connector.size().unwrap_or((0, 0));
@@ -1106,9 +1337,7 @@ impl AnvilState<UdevData> {
             );
             let global = output.create_global::<AnvilState<UdevData>>(&self.display_handle);
 
-            let x = self.space.outputs().fold(0, |acc, o| {
-                acc + self.space.output_geometry(o).unwrap().size.w
-            });
+            let x = self.space.outputs().fold(0, |acc, o| acc + self.space.output_geometry(o).map(|geo| geo.size.w).unwrap_or(0));
             let position = (x, 0).into();
 
             output.set_preferred(wl_mode);
@@ -1200,6 +1429,8 @@ impl AnvilState<UdevData> {
                 #[cfg(feature = "debug")]
                 fps_element,
                 dmabuf_feedback,
+                context_lost_attempts: 0,
+                renderer_retry_attempts: 0,
                 last_presentation_time: None,
                 vblank_throttle_timer: None,
             };
@@ -1240,11 +1471,13 @@ impl AnvilState<UdevData> {
         }
 
         let render_node = device.render_node.unwrap_or(self.backend_data.primary_gpu);
-        let mut renderer = self
-            .backend_data
-            .gpus
-            .single_renderer(&render_node)
-            .unwrap();
+        let mut renderer = match self.backend_data.gpus.single_renderer(&render_node) {
+            Ok(renderer) => renderer,
+            Err(err) => {
+                warn!(?err, ?render_node, ?node, "no renderer on disconnect; skipping modifier restore");
+                return;
+            }
+        };
         let _ = device.drm_output_manager.lock().try_to_restore_modifiers::<_, OutputRenderElements<
             UdevRenderer<'_>,
             WindowRenderElement<UdevRenderer<'_>>,
@@ -1428,16 +1661,16 @@ impl AnvilState<UdevData> {
                 sequence: seq,
                 time: DrmEventTime::Monotonic(throttled_time),
             };
-            let timer_token = self
-                .handle
-                .insert_source(
-                    Timer::from_duration(vblank_remaining_time),
-                    move |_, _, data| {
-                        data.frame_finish(dev_id, crtc, &mut Some(throttled_metadata));
-                        TimeoutAction::Drop
-                    },
-                )
-                .expect("failed to register vblank throttle timer");
+            let timer_token = match self.handle.insert_source(Timer::from_duration(vblank_remaining_time), move |_, _, data| {
+                data.frame_finish(dev_id, crtc, &mut Some(throttled_metadata));
+                TimeoutAction::Drop
+            }) {
+                Ok(token) => token,
+                Err(err) => {
+                    warn!(?err, ?dev_id, ?crtc, "failed to register vblank throttle timer; dropping throttled frame");
+                    return;
+                }
+            };
             surface.vblank_throttle_timer = Some(timer_token);
             return;
         }
@@ -1450,6 +1683,14 @@ impl AnvilState<UdevData> {
 
         let schedule_render = match submit_result {
             Ok(user_data) => {
+                reset_attempt_counters(&mut surface.context_lost_attempts, &mut surface.renderer_retry_attempts);
+                device_backend.device_inactive_attempts = 0;
+                // Frame committed: backend recovered. Clear the pending
+                // failed-activate flag so later DeviceInactive renders
+                // count fresh and the lease resumes at the next activate
+                // (resume stays success-gated there).
+                device_backend.last_success_frame = true;
+                device_backend.activate_failed = false;
                 if let Some(mut feedback) = user_data.flatten() {
                     feedback.presented(clock, Refresh::fixed(frame_duration), seq as u64, flags);
                 }
@@ -1477,7 +1718,38 @@ impl AnvilState<UdevData> {
                             ..
                         })) if source.kind() == io::ErrorKind::PermissionDenied
                     ),
-                    SwapBuffersError::ContextLost(err) => panic!("Rendering loop lost: {err}"),
+                    SwapBuffersError::ContextLost(err) => {
+                        let test_failed = matches!(err.downcast_ref::<DrmError>(), Some(DrmError::TestFailed(_)));
+                        match context_lost_action(surface.context_lost_attempts) {
+                            ContextLostAction::SurfaceResetReschedule => {
+                                warn!(?err, test_failed, ?dev_id, ?crtc, "context lost at frame submit; per-surface reset + fresh buffers (no connector blank)");
+                                if let Err(reset_err) = surface.drm_output.with_compositor(|compositor| compositor.reset_state()) {
+                                    warn!(?reset_err, "per-surface reset_state failed at frame submit");
+                                }
+                                surface.drm_output.reset_buffers();
+                                surface.context_lost_attempts = surface.context_lost_attempts.saturating_add(1);
+                                true
+                            }
+                            ContextLostAction::DeviceResetReschedule => {
+                                error!(?err, test_failed, ?dev_id, ?crtc, "context lost persists after surface reset; last-resort device reset (blank until next flip)");
+                                surface.context_lost_attempts = surface.context_lost_attempts.saturating_add(1);
+                                match device_backend.drm_output_manager.device_mut().reset_state() {
+                                    Ok(()) => true,
+                                    Err(reset_err) => {
+                                        error!(?reset_err, "device reset_state failed; exiting compositor cleanly so session can relaunch");
+                                        self.running.store(false, Ordering::SeqCst);
+                                        false
+                                    }
+                                }
+                            }
+                            ContextLostAction::ExitClean => {
+                                error!(?err, test_failed, ?dev_id, ?crtc, "context lost persists after device reset; exiting compositor cleanly so session can relaunch");
+                                surface.context_lost_attempts = surface.context_lost_attempts.saturating_add(1);
+                                self.running.store(false, Ordering::SeqCst);
+                                false
+                            }
+                        }
+                    }
                 }
             }
         };
@@ -1533,12 +1805,12 @@ impl AnvilState<UdevData> {
                 Timer::from_duration(repaint_delay)
             };
 
-            self.handle
-                .insert_source(timer, move |_, _, data| {
-                    data.render(dev_id, Some(crtc), next_frame_target);
-                    TimeoutAction::Drop
-                })
-                .expect("failed to schedule frame timer");
+            if let Err(err) = self.handle.insert_source(timer, move |_, _, data| {
+                data.render(dev_id, Some(crtc), next_frame_target);
+                TimeoutAction::Drop
+            }) {
+                warn!(?err, ?dev_id, ?crtc, "failed to schedule repaint timer after vblank");
+            }
         }
     }
 
@@ -1552,6 +1824,9 @@ impl AnvilState<UdevData> {
             }
         };
 
+        if device_backend.device_inactive_excluded {
+            return;
+        }
         if let Some(crtc) = crtc {
             self.render_surface(node, crtc, frame_target);
         } else {
@@ -1580,11 +1855,25 @@ impl AnvilState<UdevData> {
 
         self.pre_repaint(&output, frame_target);
 
+        // Snapshot before borrowing `device`: at the DeviceInactive bound
+        // this backend is excluded (not exited) when another backend is
+        // truly active (success-activated or frame-committed since pause,
+        // with a surface, not excluded, no failed activate pending).
+        let session_paused = self.backend_data.session_paused;
+        let has_other_active_backend = self.backend_data.backends.iter().any(|(n, b)| {
+            *n != node
+                && backend_is_active(b.session_activated_ok, b.last_success_frame, !b.surfaces.is_empty(), b.device_inactive_excluded, b.activate_failed)
+        });
+
         let device = if let Some(device) = self.backend_data.backends.get_mut(&node) {
             device
         } else {
             return;
         };
+
+        if device.device_inactive_excluded {
+            return;
+        }
 
         let surface = if let Some(surface) = device.surfaces.get_mut(&crtc) {
             surface
@@ -1602,15 +1891,42 @@ impl AnvilState<UdevData> {
 
         let primary_gpu = self.backend_data.primary_gpu;
         let render_node = surface.render_node.unwrap_or(primary_gpu);
-        let mut renderer = if primary_gpu == render_node {
+        let renderer_result = if primary_gpu == render_node {
             self.backend_data.gpus.single_renderer(&render_node)
         } else {
             let format = surface.drm_output.format();
-            self.backend_data
-                .gpus
-                .renderer(&primary_gpu, &render_node, format)
-        }
-        .unwrap();
+            self.backend_data.gpus.renderer(&primary_gpu, &render_node, format)
+        };
+        let mut renderer = match renderer_result {
+            Ok(renderer) => {
+                // Acquire success ends the consecutive-acquire-failure run;
+                // frame success below also resets both counters.
+                surface.renderer_retry_attempts = 0;
+                renderer
+            }
+            Err(err) => {
+                let attempts = surface.renderer_retry_attempts;
+                if renderer_retry_exhausted(attempts) {
+                    error!(?err, ?node, ?crtc, attempts, "no renderer after renderer retry attempts; exiting compositor cleanly so session can relaunch");
+                    surface.renderer_retry_attempts = attempts.saturating_add(1);
+                    self.running.store(false, Ordering::SeqCst);
+                } else {
+                    warn!(?err, ?node, ?crtc, attempts, "no renderer available; scheduling retry");
+                    surface.renderer_retry_attempts = attempts.saturating_add(1);
+                    let refresh = output.current_mode().map(|mode| mode.refresh).unwrap_or(60).max(1);
+                    let next_frame_target = frame_target + Duration::from_millis(1_000_000 / refresh as u64);
+                    let timeout = Duration::from(next_frame_target).saturating_sub(self.clock.now().into());
+                    let timer = Timer::from_duration(timeout);
+                    if let Err(timer_err) = self.handle.insert_source(timer, move |_, _, data| {
+                        data.render(node, Some(crtc), next_frame_target);
+                        TimeoutAction::Drop
+                    }) {
+                        warn!(?timer_err, ?node, ?crtc, "failed to schedule renderer retry timer");
+                    }
+                }
+                return;
+            }
+        };
 
         let pointer_images = &mut self.backend_data.pointer_images;
         let pointer_image = pointer_images
@@ -1675,6 +1991,11 @@ impl AnvilState<UdevData> {
         );
         let reschedule = match result {
             Ok((has_rendered, states)) => {
+                reset_attempt_counters(&mut surface.context_lost_attempts, &mut surface.renderer_retry_attempts);
+                device.device_inactive_attempts = 0;
+                // Successful render: backend recovered (see frame_finish).
+                device.last_success_frame = true;
+                device.activate_failed = false;
                 let dmabuf_feedback = surface.dmabuf_feedback.clone();
                 self.post_repaint(&output, frame_target, dmabuf_feedback, &states);
                 !has_rendered
@@ -1685,26 +2006,83 @@ impl AnvilState<UdevData> {
                     SwapBuffersError::AlreadySwapped => false,
                     SwapBuffersError::TemporaryFailure(err) => match err.downcast_ref::<DrmError>()
                     {
-                        Some(DrmError::DeviceInactive) => true,
+                        Some(DrmError::DeviceInactive) if session_paused => {
+                            // Session paused (VT switch / suspend gap): the
+                            // pending ActivateSession reactivates us, so keep
+                            // rescheduling uncounted. When not paused the
+                            // ladder below applies regardless of how this
+                            // backend got here (failed activate, succeeded
+                            // activate, or hotplug-initialised).
+                            true
+                        }
+                        Some(DrmError::DeviceInactive) => {
+                            let action = device_inactive_action(device.device_inactive_attempts, has_other_active_backend, session_paused);
+                            device.device_inactive_attempts = device.device_inactive_attempts.saturating_add(1);
+                            match action {
+                                DeviceInactiveAction::Reschedule => {
+                                    warn!(?node, ?crtc, attempts = device.device_inactive_attempts, "DRM device inactive; bounded render retry");
+                                    true
+                                }
+                                DeviceInactiveAction::ExcludeBackend => {
+                                    device.device_inactive_excluded = true;
+                                    warn!(?node, ?crtc, attempts = device.device_inactive_attempts, "DRM backend inactive at bound; excluded from render attempts, other backends continue");
+                                    false
+                                }
+                                DeviceInactiveAction::ExitClean => {
+                                    device.device_inactive_excluded = true;
+                                    error!(?node, ?crtc, attempts = device.device_inactive_attempts, "DRM backend inactive at bound and no active backend remains; exiting compositor cleanly so session can relaunch");
+                                    self.running.store(false, Ordering::SeqCst);
+                                    false
+                                }
+                            }
+                        }
                         Some(DrmError::Access(DrmAccessError { source, .. })) => {
                             source.kind() == io::ErrorKind::PermissionDenied
                         }
                         _ => false,
                     },
-                    SwapBuffersError::ContextLost(err) => match err.downcast_ref::<DrmError>() {
-                        Some(DrmError::TestFailed(_)) => {
-                            // reset the complete state, disabling all connectors and planes in case we hit a test failed
-                            // most likely we hit this after a tty switch when a foreign master changed CRTC <-> connector bindings
-                            // and we run in a mismatch
-                            device
-                                .drm_output_manager
-                                .device_mut()
-                                .reset_state()
-                                .expect("failed to reset drm device");
-                            true
+                    SwapBuffersError::ContextLost(err) => {
+                        let test_failed = matches!(err.downcast_ref::<DrmError>(), Some(DrmError::TestFailed(_)));
+                        match context_lost_action(surface.context_lost_attempts) {
+                            // Step 1 (no blank): DrmCompositor::reset_state only re-syncs
+                            // internal state with kernel CRTC state + recreates the mode
+                            // blob; reset_buffers drops GBM swapchain buffers. Next frame
+                            // commits CRTC+mode+connector+new fb atomically, so the panel
+                            // never sees an intermediate blank commit. TestFailed usually
+                            // means stale CRTC/connector bindings (resume/TTY switch):
+                            // the re-sync picks up current kernel bindings.
+                            ContextLostAction::SurfaceResetReschedule => {
+                                warn!(?err, test_failed, ?node, ?crtc, "context lost rendering; per-surface reset + fresh buffers (no connector blank)");
+                                if let Err(reset_err) = surface.drm_output.with_compositor(|compositor| compositor.reset_state()) {
+                                    warn!(?reset_err, "per-surface reset_state failed");
+                                }
+                                surface.drm_output.reset_buffers();
+                                surface.context_lost_attempts = surface.context_lost_attempts.saturating_add(1);
+                                true
+                            }
+                            // Step 2 (last resort, blanks): DrmDevice::reset_state disables
+                            // all connectors/planes in a global commit. Only reached when
+                            // the no-blank retry also lost context.
+                            ContextLostAction::DeviceResetReschedule => {
+                                error!(?err, test_failed, ?node, ?crtc, "context lost persists after surface reset; last-resort device reset (blank until next flip)");
+                                surface.context_lost_attempts = surface.context_lost_attempts.saturating_add(1);
+                                match device.drm_output_manager.device_mut().reset_state() {
+                                    Ok(()) => true,
+                                    Err(reset_err) => {
+                                        error!(?reset_err, "device reset_state failed; exiting compositor cleanly so session can relaunch");
+                                        self.running.store(false, Ordering::SeqCst);
+                                        false
+                                    }
+                                }
+                            }
+                            ContextLostAction::ExitClean => {
+                                error!(?err, test_failed, ?node, ?crtc, "context lost persists after device reset; exiting compositor cleanly so session can relaunch");
+                                surface.context_lost_attempts = surface.context_lost_attempts.saturating_add(1);
+                                self.running.store(false, Ordering::SeqCst);
+                                false
+                            }
                         }
-                        _ => panic!("Rendering loop lost: {err}"),
-                    },
+                    }
                 }
             }
         };
@@ -1727,12 +2105,12 @@ impl AnvilState<UdevData> {
                 reschedule_timeout, crtc,
             );
             let timer = Timer::from_duration(reschedule_timeout);
-            self.handle
-                .insert_source(timer, move |_, _, data| {
-                    data.render(node, Some(crtc), next_frame_target);
-                    TimeoutAction::Drop
-                })
-                .expect("failed to schedule frame timer");
+            if let Err(err) = self.handle.insert_source(timer, move |_, _, data| {
+                data.render(node, Some(crtc), next_frame_target);
+                TimeoutAction::Drop
+            }) {
+                warn!(?err, ?node, ?crtc, "failed to schedule repaint timer");
+            }
         } else {
             let elapsed = start.elapsed();
             tracing::trace!(?elapsed, "rendered surface");
@@ -1757,7 +2135,12 @@ fn render_surface<'a>(
     show_window_preview: bool,
     splash_buffer: Option<&MemoryRenderBuffer>,
 ) -> Result<(bool, RenderElementStates), SwapBuffersError> {
-    let output_geometry = space.output_geometry(output).unwrap();
+    let output_geometry = match space.output_geometry(output) {
+        Some(geometry) => geometry,
+        None => {
+            return Err(SwapBuffersError::TemporaryFailure(Box::new(io::Error::new(io::ErrorKind::InvalidInput, "output without geometry"))));
+        }
+    };
     let scale = Scale::from(output.current_scale().fractional_scale());
 
     let mut custom_elements: Vec<CustomRenderElements<_>> = Vec::new();
@@ -1780,13 +2163,7 @@ fn render_surface<'a>(
     if output_geometry.to_f64().contains(pointer_location) {
         let cursor_hotspot = if let CursorImageStatus::Surface(surface) = cursor_status {
             compositor::with_states(surface, |states| {
-                states
-                    .data_map
-                    .get::<Mutex<CursorImageAttributes>>()
-                    .unwrap()
-                    .lock()
-                    .unwrap()
-                    .hotspot
+                states.data_map.get::<Mutex<CursorImageAttributes>>().and_then(|attrs| attrs.lock().ok().map(|guard| guard.hotspot)).unwrap_or_default()
             })
         } else {
             (0, 0).into()
@@ -1877,7 +2254,7 @@ fn render_surface<'a>(
             smithay::backend::drm::compositor::RenderFrameError::RenderFrame(
                 OutputDamageTrackerError::Rendering(err),
             ) => SwapBuffersError::from(err),
-            _ => unreachable!(),
+            other => SwapBuffersError::TemporaryFailure(Box::new(io::Error::new(io::ErrorKind::Other, format!("unhandled render frame error: {other:?}")))),
         })?;
 
     update_primary_scanout_output(space, output, dnd_icon, cursor_status, &states);
@@ -1891,4 +2268,110 @@ fn render_surface<'a>(
     }
 
     Ok((rendered, states))
+}
+
+#[cfg(test)]
+mod resume_decision_tests {
+    use super::{
+        ActivateOutcome, ContextLostAction, DEVICE_INACTIVE_MAX_RENDERS, DeviceInactiveAction,
+        RENDERER_RETRY_MAX_ATTEMPTS, activate_outcome, backend_is_active, context_lost_action,
+        device_inactive_action, renderer_retry_exhausted, reset_attempt_counters,
+    };
+
+    #[test]
+    fn activate_optimistic_success_skips_reset() {
+        assert_eq!(activate_outcome(true, false), ActivateOutcome::Optimistic);
+        assert_eq!(activate_outcome(true, true), ActivateOutcome::Optimistic);
+    }
+
+    #[test]
+    fn activate_falls_back_to_reset_only_when_optimistic_fails() {
+        assert_eq!(activate_outcome(false, true), ActivateOutcome::AfterReset);
+        assert_eq!(activate_outcome(false, false), ActivateOutcome::Failed);
+    }
+
+    #[test]
+    fn context_lost_ladder_is_bounded() {
+        assert_eq!(context_lost_action(0), ContextLostAction::SurfaceResetReschedule);
+        assert_eq!(context_lost_action(1), ContextLostAction::DeviceResetReschedule);
+        assert_eq!(context_lost_action(2), ContextLostAction::ExitClean);
+        assert_eq!(context_lost_action(u8::MAX), ContextLostAction::ExitClean);
+    }
+
+    #[test]
+    fn renderer_retry_bound_is_two() {
+        assert_eq!(RENDERER_RETRY_MAX_ATTEMPTS, 2);
+        assert!(!renderer_retry_exhausted(0));
+        assert!(!renderer_retry_exhausted(1));
+        assert!(renderer_retry_exhausted(2));
+        assert!(renderer_retry_exhausted(u8::MAX));
+    }
+
+    #[test]
+    fn device_inactive_bounded_then_exclude_or_exit() {
+        assert_eq!(DEVICE_INACTIVE_MAX_RENDERS, 3);
+        // Below bound: reschedule regardless of other backends.
+        assert_eq!(device_inactive_action(0, false, false), DeviceInactiveAction::Reschedule);
+        assert_eq!(device_inactive_action(1, false, false), DeviceInactiveAction::Reschedule);
+        assert_eq!(device_inactive_action(0, true, false), DeviceInactiveAction::Reschedule);
+        assert_eq!(device_inactive_action(1, true, false), DeviceInactiveAction::Reschedule);
+        // At bound (3rd consecutive render): exclude if another backend is
+        // active, else clean exit so the session relaunches fresh.
+        assert_eq!(device_inactive_action(2, true, false), DeviceInactiveAction::ExcludeBackend);
+        assert_eq!(device_inactive_action(2, false, false), DeviceInactiveAction::ExitClean);
+        assert_eq!(device_inactive_action(u8::MAX, true, false), DeviceInactiveAction::ExcludeBackend);
+        assert_eq!(device_inactive_action(u8::MAX, false, false), DeviceInactiveAction::ExitClean);
+    }
+
+    #[test]
+    fn device_inactive_paused_always_reschedules_uncounted() {
+        // Paused (VT switch / suspend gap): pending ActivateSession
+        // reactivates, so even at/over bound it must never exclude/exit.
+        for prev in [0, 1, 2, u8::MAX] {
+            for other_active in [false, true] {
+                assert_eq!(
+                    device_inactive_action(prev, other_active, true),
+                    DeviceInactiveAction::Reschedule,
+                    "paused prev={prev} other_active={other_active}"
+                );
+            }
+        }
+    }
+
+    // backend_is_active(activated_ok, last_success_frame, has_surface,
+    // excluded, activate_failed_pending)
+    #[test]
+    fn backend_activity_table() {
+        // Active: success-activated with a surface, nothing pending.
+        assert!(backend_is_active(true, false, true, false, false));
+        // Active: failed activate but already committed a frame since
+        // pause (recovered; activate_failed cleared on that frame).
+        assert!(backend_is_active(false, true, true, false, false));
+        // Headless secondary GPU: activate trivially Ok but zero surfaces
+        // -> never active, must not suppress clean-exit of a failed
+        // primary.
+        assert!(!backend_is_active(true, false, false, false, false));
+        assert!(!backend_is_active(true, true, false, false, false));
+        // Failed activate, no frame yet: not active (still recovering).
+        assert!(!backend_is_active(false, false, true, false, true));
+        // Failed-activate pending overrides a stale success frame.
+        assert!(!backend_is_active(false, true, true, false, true));
+        assert!(!backend_is_active(true, true, true, false, true));
+        // Excluded backend never counts active for a sibling.
+        assert!(!backend_is_active(true, true, true, true, false));
+        // Cold-boot / hotplug backend before its first frame: not yet
+        // active (activate_failed default false, but activated_ok and
+        // last_success_frame both false until it renders).
+        assert!(!backend_is_active(false, false, true, false, false));
+        // Nothing at all.
+        assert!(!backend_is_active(false, false, false, true, true));
+    }
+
+    #[test]
+    fn successful_frame_resets_both_attempt_counters() {
+        let (mut context_lost, mut renderer_retry) = (2u8, 2u8);
+        reset_attempt_counters(&mut context_lost, &mut renderer_retry);
+        assert_eq!(context_lost, 0);
+        assert_eq!(renderer_retry, 0);
+    }
 }

@@ -1,3 +1,5 @@
+use tracing::warn;
+
 use smithay::{
     backend::renderer::{
         Color32F, ImportAll, ImportMem, Renderer,
@@ -171,17 +173,13 @@ where
 
         // Transparent fullscreen shell surfaces need the workspace behind them.
         if space.element_location(&window).is_none() {
-            elements.extend(
-                smithay::desktop::space::space_render_elements::<_, WindowElement, _>(
-                    renderer,
-                    [space],
-                    output,
-                    1.0,
-                )
-                .expect("output without mode?")
-                .into_iter()
-                .map(OutputRenderElements::Space),
-            );
+            elements.extend(match smithay::desktop::space::space_render_elements::<_, WindowElement, _>(renderer, [space], output, 1.0) {
+                Ok(space_elements) => space_elements,
+                Err(_) => {
+                    warn!("output without mode in space_render_elements; skipping space elements this frame");
+                    Vec::new()
+                }
+            }.into_iter().map(OutputRenderElements::Space));
         }
         let window_render_elements: Vec<WindowRenderElement<R>> =
             AsRenderElements::<R>::render_elements(&window, renderer, location, scale, 1.0);
@@ -201,13 +199,13 @@ where
             output_render_elements.extend(space_preview_elements(renderer, space, output));
         }
 
-        let space_elements = smithay::desktop::space::space_render_elements::<_, WindowElement, _>(
-            renderer,
-            [space],
-            output,
-            1.0,
-        )
-        .expect("output without mode?");
+        let space_elements = match smithay::desktop::space::space_render_elements::<_, WindowElement, _>(renderer, [space], output, 1.0) {
+            Ok(space_elements) => space_elements,
+            Err(_) => {
+                warn!("output without mode in space_render_elements; skipping space elements this frame");
+                Vec::new()
+            }
+        };
         output_render_elements.extend(space_elements.into_iter().map(OutputRenderElements::Space));
 
         (output_render_elements, CLEAR_COLOR)
