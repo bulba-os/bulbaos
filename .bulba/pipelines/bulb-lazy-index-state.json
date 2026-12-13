@@ -1,6 +1,6 @@
 {
   "task": "bulb-lazy-index",
-  "stage": 1,
+  "stage": 2,
   "agents": {
     "i1": {
       "status": "done",
@@ -14,8 +14,8 @@
     },
     "v2": {
       "status": "done",
-      "verdict": "incomplete",
-      "report": ""
+      "verdict": "PASS",
+      "report": ".bulba/pipelines/bulb-lazy-index-v2.md"
     }
   }
 }
