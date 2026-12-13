@@ -2,6 +2,7 @@
 """Install BulbaOS in QEMU and boot the installed disk with the same UEFI NVRAM."""
 
 import argparse
+import hashlib
 import os
 from pathlib import Path
 import re
@@ -111,6 +112,55 @@ def stop_vm(proc, sock, log):
         log.close()
 
 
+def b03_expected_hashes(iso, run_dir):
+    """(uki_sha256 | None, initrd_sha256) for the installed UKI in the ISO (B03).
+
+    Primary source is the /EFI/Linux/bulbaos-installed.efi file staged in
+    the ISO tree, extracted with osirrox: those bytes are what the live
+    installer copies to the ESP, so the whole-file hash returned for this
+    source can be tied to the ESP copy over the serial shell. Fallback is
+    the buildroot images copy (whole_file hash then None): mkiso re-signs
+    the images/target UKI copies after staging, so their whole-file bytes
+    differ from the ISO/ESP ones, but the embedded .initrd section that B03
+    compares is identical across sources. Extraction runs objcopy on a
+    copy in run_dir with an explicit output file - objcopy called without
+    an output argument rewrites its input PE in place.
+    """
+    objcopy = shutil.which("objcopy")
+    if objcopy is None:
+        candidate = ROOT / "buildroot/output/host/bin/x86_64-linux-objcopy"
+        if candidate.is_file():
+            objcopy = str(candidate)
+    if objcopy is None:
+        raise RuntimeError("B03: host objcopy not found (PATH or buildroot/output/host/bin/x86_64-linux-objcopy)")
+    uki = run_dir / "bulbaos-installed.efi"
+    whole_file = True
+    osirrox = shutil.which("osirrox")
+    images_uki = ROOT / "buildroot/output/images/bulbaos-installed.efi"
+    if osirrox is not None:
+        subprocess.run(
+            [osirrox, "-indev", str(iso), "-extract", "/EFI/Linux/bulbaos-installed.efi", str(uki)],
+            check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+        )
+    elif images_uki.is_file():
+        shutil.copyfile(images_uki, uki)
+        whole_file = False
+    else:
+        raise RuntimeError(
+            "B03: no installed-UKI source (osirrox missing and " + str(images_uki) + " absent); cannot verify embedded .initrd"
+        )
+    uki.chmod(0o644)  # osirrox extracts read-only
+    uki_hash = hashlib.sha256(uki.read_bytes()).hexdigest() if whole_file else None
+    initrd = run_dir / "uki-initrd.img"
+    subprocess.run(
+        [objcopy, "-O", "binary", "--only-section=.initrd", str(uki), str(initrd)],
+        check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+    )
+    if initrd.stat().st_size == 0:
+        raise RuntimeError(f"B03: objcopy extracted an empty .initrd section from {uki}")
+    return uki_hash, hashlib.sha256(initrd.read_bytes()).hexdigest()
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--iso", type=Path, default=ROOT / "build/bulbaos.iso")
@@ -141,6 +191,8 @@ def main():
 
     proc = sock = log = None
     try:
+        uki_sha256, initrd_sha256 = b03_expected_hashes(iso, run_dir)
+        print(f"B03: ISO installed UKI sha256={uki_sha256} embedded .initrd sha256={initrd_sha256}", flush=True)
         proc, sock, log = start_vm(run_dir, "live", disk, vars_file, iso)
         wait_for_shell(sock)
         run_command(sock, f"bulba-install --disk /dev/vda --yes --user bulba --hostname bulba-uefi --password '{PASSWORD}' --bootloader {args.bootloader}", args.install_timeout)
@@ -167,6 +219,20 @@ def main():
             umount /mnt/esp && umount /mnt/check/home && umount /mnt/check""" % args.bootloader,
             120,
         )
+        # B03 tie-in: the UKI the installer copied to the ESP must be the
+        # ISO UKI whose .initrd was hashed host-side above. Whole-file
+        # sha256 over the serial shell (small output, no binary transfer).
+        if uki_sha256 is not None:
+            esp_text = run_command(
+                sock,
+                "mkdir -p /mnt/espchk && mount -o ro /dev/vda1 /mnt/espchk && sha256sum /mnt/espchk/EFI/Linux/bulbaos.efi && umount /mnt/espchk",
+                120,
+            )
+            esp_match = re.search(r"([0-9a-f]{64})\s+/mnt/espchk/EFI/Linux/bulbaos\.efi", esp_text)
+            if esp_match is None or esp_match.group(1) != uki_sha256:
+                got = esp_match.group(1) if esp_match else None
+                raise RuntimeError(f"B03: ESP UKI sha256 mismatch (serial={got} iso={uki_sha256})")
+            print(f"B03: ESP UKI sha256 == ISO UKI sha256 == {uki_sha256}", flush=True)
         stop_vm(proc, sock, log)
         proc = sock = log = None
 
@@ -179,6 +245,7 @@ def main():
             SUDO efibootmgr -v > /tmp/efibootmgr.installed 2>/dev/null
             SUDO efibootmgr | grep -qE '^Boot[0-9A-Fa-f]{4}[*] BulbaOS'; echo "$M:entry=$?"
             grep -q 'root=LABEL=BULBAOS-A' /proc/cmdline; echo "$M:cmdline=$?"
+            SUDO sha256sum /boot/initramfs-linux.img 2>/dev/null | awk '{print $1}' > /tmp/initrd.hash; echo "$M:initrdhash=$(cat /tmp/initrd.hash)"
             echo "$M:failed=$(systemctl --failed --no-legend --no-pager | wc -l)"
             systemctl is-active --quiet bulba-session; echo "$M:session=$?"
             systemctl is-active --quiet seatd; echo "$M:seatd=$?"
@@ -196,10 +263,11 @@ def main():
             timeout 120 zen --version >/tmp/zen.out 2>&1; echo "$M:zen=$?"; cat /tmp/zen.out""",
             240,
         ).encode()
-        needed = (b"entry=0", b"cmdline=0", b"failed=0", b"session=0", b"seatd=0", b"nm=0", b"wl=1", b"comp=0", b"shell=0", b"zen=0")
+        needed = (b"entry=0", b"cmdline=0", b"failed=0", b"session=0", b"seatd=0", b"nm=0", b"wl=1", b"comp=0", b"shell=0", b"zen=0", f"initrdhash={initrd_sha256}".encode())
         missing = [item.decode() for item in needed if item not in report]
         if missing:
             raise RuntimeError("installed system checks failed: " + ", ".join(missing) + "\n" + report[-2500:].decode("utf-8", "replace"))
+        print(f"B03 PASS: installed /boot/initramfs-linux.img sha256 == embedded .initrd sha256 == {initrd_sha256}", flush=True)
         run_command(sock, "cat /proc/cmdline; systemctl --failed --no-legend --no-pager; free -m; zen --version", 60)
         print(f"PASS: live install and persistent-NVRAM installed boot ({args.bootloader})", flush=True)
 

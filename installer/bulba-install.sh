@@ -101,7 +101,7 @@ if lsblk -nlo MOUNTPOINT "$DISK" 2>/dev/null | grep -q '[^[:space:]]'; then
 	fail "$DISK has mounted partitions"
 fi
 
-for cmd in wipefs sfdisk partx udevadm mkfs.fat mkswap mkfs.btrfs btrfs mount umount unsquashfs cp awk nproc sync chroot env install id systemd-machine-id-setup blkid readlink grep sleep mkdir rmdir efibootmgr od; do
+for cmd in wipefs sfdisk partx udevadm mkfs.fat mkswap mkfs.btrfs btrfs mount umount unsquashfs cp awk nproc sync chroot env install id systemd-machine-id-setup blkid readlink grep sleep mkdir rmdir efibootmgr od sha256sum tail head wc mktemp; do
 	command -v "$cmd" >/dev/null 2>&1 || fail "required installer tool is missing: $cmd"
 done
 [ -s /bulba/bootmnt/bulba/rootfs.squashfs ] || fail "live rootfs image is missing"
@@ -135,6 +135,47 @@ uki_signed() {
 	 esac
 	sig_size=$(od -An -tu1 -j $((dd_off + 36)) -N 4 "$1" | awk '{print $1 + $2*256 + $3*65536 + $4*16777216}')
 	[ -n "$sig_size" ] && [ "$sig_size" != 0 ]
+}
+# B03: extract/hash the .initrd section content of a UKI (PE) file. The
+# live image has no objcopy/ukify/python3, so parse the PE section table
+# with od (same technique as uki_signed above) and stream the section
+# with tail/head; uki_extract_initrd size-checks the destination exactly
+# and uki_initrd_sha256 hashes a temp extraction. Content length is
+# VirtualSize (section header bytes 8-11), not SizeOfRawData (bytes
+# 16-19), which is padding-aligned and would include trailing zeros
+# that are not part of the embedded initrd.
+uki_extract_initrd() {
+	_file=$1
+	_dest=$2
+	_pe_off=$(od -An -tu1 -j 60 -N 4 "$_file" | awk '{print $1 + $2*256 + $3*65536 + $4*16777216}')
+	[ -n "$_pe_off" ] || return 1
+	_nsec=$(od -An -tu1 -j $((_pe_off + 6)) -N 2 "$_file" | awk '{print $1 + $2*256}')
+	_optsz=$(od -An -tu1 -j $((_pe_off + 20)) -N 2 "$_file" | awk '{print $1 + $2*256}')
+	[ -n "$_nsec" ] && [ -n "$_optsz" ] || return 1
+	_sec_off=$((_pe_off + 24 + _optsz))
+	_i=0
+	while [ "$_i" -lt "$_nsec" ]; do
+		_hdr=$((_sec_off + _i * 40))
+		_name=$(od -An -tu1 -j "$_hdr" -N 8 "$_file" | awk '{for (k = 1; k <= NF; k++) if ($k != 0) printf "%c", $k}')
+		if [ "$_name" = .initrd ]; then
+			_size=$(od -An -tu1 -j $((_hdr + 8)) -N 4 "$_file" | awk '{print $1 + $2*256 + $3*65536 + $4*16777216}')
+			_ptr=$(od -An -tu1 -j $((_hdr + 20)) -N 4 "$_file" | awk '{print $1 + $2*256 + $3*65536 + $4*16777216}')
+			[ -n "$_size" ] && [ -n "$_ptr" ] && [ "$_size" != 0 ] || return 1
+			tail -c +$((_ptr + 1)) "$_file" 2>/dev/null | head -c "$_size" > "$_dest" || true
+			[ "$(wc -c < "$_dest" | awk '{print $1}')" = "$_size" ] || return 1
+			return 0
+		fi
+		_i=$((_i + 1))
+	done
+	return 1
+}
+uki_initrd_sha256() {
+	_tmp=$(mktemp) || return 1
+	uki_extract_initrd "$1" "$_tmp" || { rm -f "$_tmp"; return 1; }
+	_hash=$(sha256sum "$_tmp" | awk '{print $1}')
+	rm -f "$_tmp"
+	[ -n "$_hash" ] || return 1
+	printf '%s\n' "$_hash"
 }
 uki_signed "$INSTALLED_UKI" || fail "installed UKI is unsigned: $INSTALLED_UKI; refusing to partition $DISK"
 if command -v sbverify >/dev/null 2>&1 && [ -s /bulba/rootfs/usr/share/bulba/secureboot/db.crt ]; then
@@ -241,6 +282,23 @@ rm -f "$INITRAMFS"
 chroot "$TARGET" /usr/bin/booster build -f --compression=zstd --kernel-version="$KERNEL_RELEASE" /boot/initramfs-linux.img || fail "Booster failed to generate $INITRAMFS"
 [ -s "$INITRAMFS" ] || fail "Booster generated an empty initramfs: $INITRAMFS"
 
+# B03 freshness gate: $INITRAMFS must be byte-identical to the .initrd
+# section embedded in the signed installed UKI. The Booster build above
+# stays as a fail-closed generator check (its `|| fail` is unchanged),
+# but its output is not byte-stable against the ISO build (a QEMU gate
+# run measured a different regenerated sha256), and the embedded copy
+# is what actually boots. So install the embedded section itself:
+# extract it over the regenerated file, then verify both hashes and
+# fail closed here - before the UKI is copied to the ESP or any loader
+# entry is written - on any extraction or hash failure.
+log "extracting embedded .initrd from the installed UKI (B03)"
+uki_extract_initrd "$INSTALLED_UKI" "$INITRAMFS" || fail "cannot extract the .initrd section from $INSTALLED_UKI (B03); refusing to install an unverifiable initramfs"
+log "verifying installed initramfs matches the embedded UKI .initrd (B03)"
+INITRD_SHA256=$(sha256sum "$INITRAMFS" | awk '{print $1}') || fail "cannot hash $INITRAMFS (B03)"
+UKI_INITRD_SHA256=$(uki_initrd_sha256 "$INSTALLED_UKI") || fail "cannot extract the .initrd section from $INSTALLED_UKI (B03); refusing to install an unverifiable initramfs"
+[ -n "$INITRD_SHA256" ] && [ "$INITRD_SHA256" = "$UKI_INITRD_SHA256" ] || fail "B03 freshness gate failed: $INITRAMFS sha256=$INITRD_SHA256 != embedded .initrd sha256=$UKI_INITRD_SHA256 in $INSTALLED_UKI; refusing to install a mismatched initramfs"
+log "B03 initramfs freshness verified: sha256=$INITRD_SHA256"
+
 log "installing $BOOTLOADER and the signed UKI"
 BOOT="$TARGET/boot/efi"
 if [ -d "$TARGET/usr/share/bulba/secureboot" ]; then
@@ -262,9 +320,10 @@ if [ "$ENROLL_SECUREBOOT" -eq 1 ]; then
 	fi
 fi
 # UKI-first: copy only the prebuilt signed installed UKI. Raw kernel and
-# initrd are deliberately not copied to the ESP; the regenerated booster
-# initramfs stays in $TARGET/boot for in-system use. Loader entries
-# below reference the UKI only, with no initrd=/options lines.
+# initrd are deliberately not copied to the ESP; the installed
+# $TARGET/boot/initramfs-linux.img (the .initrd section extracted from
+# the UKI above, B03) stays for in-system use. Loader entries below
+# reference the UKI only, with no initrd=/options lines.
 install -Dm644 "$INSTALLED_UKI" "$BOOT/EFI/Linux/bulbaos.efi"
 install -Dm644 "$RECOVERY_UKI" "$BOOT/EFI/Linux/bulbaos-recovery.efi"
 
