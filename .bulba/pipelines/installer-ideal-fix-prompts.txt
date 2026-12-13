@@ -1,0 +1,32 @@
+===== stage 1 'fix' - agent f1 (1 of 1) =====
+Dispatch as: bulba-implementer (fresh context)
+Task installer-ideal - stage 1 'fix' (serial) - agent f1 (1 of 1)
+
+ANGLE: clear focus-selected row multi disk continue disabled
+You own only this angle. Other agents cover different angles; do not duplicate them.
+
+RULES
+- Exactly one task, smallest diff. No git commit, push, reset, or checkout.
+- Test-first where practical; run the task's tests and read the real output.
+- Do not tick the plan. Report files, commands, counts, risks.
+- If blocked, stop and name the missing fact.
+
+PREVIOUS STAGE REPORTS (inputs; do not re-derive them)
+### i1 - installer I1 zero-input preselect merge welcome confirm clicks
+# installer-ideal i1 (general) — implementer report
+
+G-INST I1/I2/I5/I6 de/bulba-installer/src/main.rs only (backend untouched).
+What changed I2 merge Welcome+Disk one page now (hero+disk list) wizard Welcome→Confirm→progress→finished one step shorter BULBA_INSTALLER_PAGE 0/1 maps Welcome (old Disk) 2+ Confirm I2 confirm checkbox+Install pair replaced single Erase & Install button page names disk (Erase /dev/vda?) repeats model/size I1 preselect preselect_disk() row only exactly one physical disk survives filtering (zram/loop/sr dropped) row selected Continue enabled clicks_to_install() models flow 1 disk=2 clicks (Continue Erase & Install) 0 typed chars several disks=3 (select Continue Erase & Install) 0 disks cannot start I5 copy banner group description Whole disk only row all say entire disk including any other OS erased no shrink/dual-boot option (backend wipefs/sfdisk whole-disk only) no fake shrink control I6 window.set_default_widget(primary) Enter activates page action Esc key controller goes back (or closes Welcome ignored installing busy flag) CSS button:focus,row:focus outline rings welcome hero reuses embedded logo disk/warning rows existing symbolic icons.
+Evidence cargo test -p bulba-installer8 passed0 failed0 ignored (5 prior tests' areas+new sole_physical_disk_is_preselected single_disk_install_needs_two_clicks_and_no_typing wizard_goes_welcome_then_confirm primary_action_gates_on_disk replaces old acknowledgement test) cargo build -p bulba-installer0 warnings Xvfb+stub lsblk one disk two xdotool clicks (Continue753,586 then Erase & Install686,586) reached Installation complete 0 typed chars Keyboard-only Return→Confirm Esc→Welcome Return→Confirm Return→install Return→close window exited Screenshots all>10KiB distinct sha256 1a-welcome-one.png37727B 1-welcome.png (two disks)41522B 1b-confirm.png40182B /tmp/installer-flow/ /tmp/installer-flow2/ grep -c font-size:=0 text-entry widgets=0.
+
+Agent: i1
+Status: PASS
+Evidence: cargo test -p bulba-installer8 passed/0 failed/0 ignored cargo build0 warnings two-click flow reached finished page Xvfb keyboard-only walkthrough completed closed screenshots37727/41522/40182 bytes distinct hashes clicks1 disk=Continue+Erase & Install=2 several disks=3 0 typed chars.
+Report Files de/bulba-installer/src/main.rs only Risks (1) GtkListBox marks focused row selected so several disks row0 highlighted Continue enabled start focused-but-unselected list not possible without breaking keyboard row selection explicit choice enforced by named-disk confirm page (2) BULBA_INSTALLER_PAGE=1 now shows merged Welcome page not separate Disk page.
+
+Reply: report first (facts, commands, counts), then exactly:
+Agent: f1
+Status: PASS | incomplete
+Evidence: <commands and pass/fail/skip counts, or sources>
+Report: <findings, files, risks>
+
