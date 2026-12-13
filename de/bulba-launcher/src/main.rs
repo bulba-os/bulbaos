@@ -14,8 +14,9 @@ const FALLBACK_ICON: &str = "application-x-executable-symbolic";
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 struct DesktopEntry {
-    /// Desktop file id, used for gio::DesktopAppInfo lookups.
-    id: Option<String>,
+    /// Resolved desktop file path: the one the XDG precedence picked, used
+    /// for Gio lookups and the %k field code.
+    path: Option<PathBuf>,
     name: String,
     exec: String,
     icon: Option<String>,
@@ -69,7 +70,7 @@ fn parse_desktop(text: &str) -> Option<DesktopEntry> {
     }
 
     Some(DesktopEntry {
-        id: None,
+        path: None,
         name: name?,
         exec: exec?,
         icon,
@@ -120,15 +121,16 @@ fn load_entries_from(dirs: &[PathBuf]) -> Vec<DesktopEntry> {
             else {
                 continue;
             };
-            if seen.contains(&id) {
+            // Mark the id seen before parsing: a NoDisplay or non-Application
+            // file in a higher-priority directory masks the same id lower down.
+            if !seen.insert(id) {
                 continue;
             }
             let Ok(text) = fs::read_to_string(&path) else {
                 continue;
             };
             if let Some(mut entry) = parse_desktop(&text) {
-                entry.id = Some(id.clone());
-                seen.insert(id);
+                entry.path = Some(path);
                 entries.push(entry);
             }
         }
@@ -184,43 +186,184 @@ fn filter_entries(entries: &[DesktopEntry], query: &str) -> Vec<DesktopEntry> {
     scored.into_iter().map(|(_, entry)| entry.clone()).collect()
 }
 
-/// Split an Exec line the simple way and drop the field codes the launcher
-/// cannot fill in (%u/%f/%U/%F).
-fn exec_argv(exec: &str) -> Vec<String> {
-    exec.split_whitespace()
-        .filter(|argument| !matches!(*argument, "%u" | "%f" | "%U" | "%F"))
-        .map(str::to_string)
-        .collect()
-}
-
-/// The fallback command to run, with Terminal=true wrapped in foot.
-fn launch_command(entry: &DesktopEntry) -> Option<(String, Vec<String>)> {
-    let argv = exec_argv(&entry.exec);
-    let (program, arguments) = argv.split_first()?;
-    if entry.terminal {
-        let mut command = vec!["-e".to_string(), program.clone()];
-        command.extend(arguments.iter().cloned());
-        Some(("foot".to_string(), command))
-    } else {
-        Some((program.clone(), arguments.to_vec()))
-    }
-}
-
-fn launch(entry: &DesktopEntry) {
-    if let Some(id) = entry.id.as_deref() {
-        if let Some(info) = gtk::gio::DesktopAppInfo::new(id) {
-            if info
-                .launch(&[], None::<&gtk::gio::AppLaunchContext>)
-                .is_ok()
-            {
-                return;
+/// Split an Exec value into arguments following the Desktop Entry spec:
+/// double quotes group one argument, and inside them a backslash escapes
+/// `"`, `` ` ``, `$` and `\`. Outside quotes a backslash escapes the next
+/// character, matching the shell-style parsing Gio uses for Exec.
+fn split_exec(exec: &str) -> Vec<String> {
+    let mut arguments = Vec::new();
+    let mut argument = String::new();
+    let mut started = false;
+    let mut quoted = false;
+    let mut chars = exec.chars();
+    while let Some(character) = chars.next() {
+        if quoted {
+            match character {
+                '"' => quoted = false,
+                '\\' => match chars.next() {
+                    Some(escaped @ ('"' | '`' | '$' | '\\')) => argument.push(escaped),
+                    Some(other) => {
+                        argument.push('\\');
+                        argument.push(other);
+                    }
+                    None => argument.push('\\'),
+                },
+                _ => argument.push(character),
+            }
+        } else {
+            match character {
+                ' ' | '\t' => {
+                    if started {
+                        arguments.push(std::mem::take(&mut argument));
+                        started = false;
+                    }
+                }
+                '"' => {
+                    quoted = true;
+                    started = true;
+                }
+                '\\' => {
+                    if let Some(escaped) = chars.next() {
+                        argument.push(escaped);
+                        started = true;
+                    }
+                }
+                _ => {
+                    argument.push(character);
+                    started = true;
+                }
             }
         }
     }
-    let Some((program, arguments)) = launch_command(entry) else {
-        return;
-    };
-    let _ = Command::new(program).args(arguments).spawn();
+    if started {
+        arguments.push(argument);
+    }
+    arguments
+}
+
+/// Expand one Exec argument's field codes per the Desktop Entry spec. `%%`
+/// is a literal %, %f/%F/%u/%U carry the (absent) file list so they vanish,
+/// %c is the application name, %k the desktop file path, and %i the icon as
+/// `--icon <icon>` (only as a standalone argument: the spec defines %i as
+/// expanding to two arguments). Unknown and deprecated codes are removed.
+/// Quoting is undone before this runs, as the spec requires, so a code
+/// embedded in an argument expands in place; an argument that expands to
+/// nothing is dropped, which is what GLib does too.
+fn expand_field_codes(argument: &str, entry: &DesktopEntry) -> Vec<String> {
+    if argument == "%i" {
+        return entry
+            .icon
+            .as_ref()
+            .map(|icon| vec!["--icon".to_string(), icon.clone()])
+            .unwrap_or_default();
+    }
+    let mut expanded = String::new();
+    let mut chars = argument.chars();
+    while let Some(character) = chars.next() {
+        if character != '%' {
+            expanded.push(character);
+            continue;
+        }
+        match chars.next() {
+            Some('%') => expanded.push('%'),
+            Some('c') => expanded.push_str(&entry.name),
+            Some('k') => {
+                if let Some(path) = entry.path.as_deref().and_then(|path| path.to_str()) {
+                    expanded.push_str(path);
+                }
+            }
+            // %f/%F/%u/%U have no file list, %i is handled above, and
+            // deprecated or unknown codes are removed.
+            Some(_) => {}
+            None => expanded.push('%'),
+        }
+    }
+    if expanded.is_empty() {
+        Vec::new()
+    } else {
+        vec![expanded]
+    }
+}
+
+/// The Exec arguments with quoting undone and field codes expanded.
+fn exec_argv(exec: &str, entry: &DesktopEntry) -> Vec<String> {
+    split_exec(exec)
+        .iter()
+        .flat_map(|argument| expand_field_codes(argument, entry))
+        .collect()
+}
+
+/// Resolve the terminal for Terminal=true entries: $TERMINAL (the user's
+/// explicit choice, used even when it is not on $PATH so its failure is
+/// reported), then foot, then x-terminal-emulator. None means no terminal.
+fn terminal_program() -> Option<String> {
+    pick_terminal(env::var("TERMINAL").ok(), command_in_path)
+}
+
+fn pick_terminal(configured: Option<String>, in_path: impl Fn(&str) -> bool) -> Option<String> {
+    if let Some(terminal) = configured.filter(|value| !value.trim().is_empty()) {
+        return Some(terminal);
+    }
+    ["foot", "x-terminal-emulator"]
+        .into_iter()
+        .find(|candidate| in_path(candidate))
+        .map(str::to_string)
+}
+
+fn command_in_path(program: &str) -> bool {
+    env::var_os("PATH").is_some_and(|paths| {
+        env::split_paths(&paths).any(|directory| directory.join(program).is_file())
+    })
+}
+
+/// The fallback command to run: Exec expanded, Terminal=true wrapped in the
+/// first available terminal.
+fn launch_command(entry: &DesktopEntry) -> Result<(String, Vec<String>), String> {
+    launch_command_with(entry, terminal_program())
+}
+
+fn launch_command_with(
+    entry: &DesktopEntry,
+    terminal: Option<String>,
+) -> Result<(String, Vec<String>), String> {
+    let argv = exec_argv(&entry.exec, entry);
+    let (program, arguments) = argv
+        .split_first()
+        .ok_or_else(|| "the Exec line has no command".to_string())?;
+    if entry.terminal {
+        let terminal = terminal.ok_or_else(|| {
+            "no terminal found (set $TERMINAL or install foot or x-terminal-emulator)".to_string()
+        })?;
+        let mut command = vec!["-e".to_string(), program.clone()];
+        command.extend(arguments.iter().cloned());
+        Ok((terminal, command))
+    } else {
+        Ok((program.clone(), arguments.to_vec()))
+    }
+}
+
+/// Launch an entry: Gio first (on the exact desktop file the list resolved),
+/// then the parsed Exec as a fallback. Returns a human-readable error so the
+/// launcher can show it instead of closing silently.
+fn launch(entry: &DesktopEntry) -> Result<(), String> {
+    let mut gio_error = None;
+    if let Some(path) = entry.path.as_deref() {
+        if let Some(info) = gtk::gio::DesktopAppInfo::from_filename(path) {
+            match info.launch(&[], None::<&gtk::gio::AppLaunchContext>) {
+                Ok(()) => return Ok(()),
+                Err(error) => gio_error = Some(error.to_string()),
+            }
+        }
+    }
+    let (program, arguments) = launch_command(entry)?;
+    Command::new(&program)
+        .args(&arguments)
+        .spawn()
+        .map(|_child| ())
+        .map_err(|error| match &gio_error {
+            Some(gio) => format!("{program}: {error} (Gio: {gio})"),
+            None => format!("{program}: {error}"),
+        })
 }
 
 fn has_icon(name: &str) -> bool {
@@ -243,6 +386,7 @@ fn result_row(
     entry: &DesktopEntry,
     window: &gtk::ApplicationWindow,
     closing: &Rc<Cell<bool>>,
+    status: &gtk::Label,
 ) -> gtk::ListBoxRow {
     let row = gtk::ListBoxRow::new();
     let line = gtk::Box::new(gtk::Orientation::Horizontal, 12);
@@ -261,9 +405,14 @@ fn result_row(
     let entry = entry.clone();
     let window = window.clone();
     let closing = closing.clone();
-    row.connect_activate(move |_| {
-        launch(&entry);
-        close_once(&window, &closing);
+    let status = status.clone();
+    row.connect_activate(move |_| match launch(&entry) {
+        Ok(()) => close_once(&window, &closing),
+        Err(error) => {
+            eprintln!("bulba-launcher: failed to launch {}: {error}", entry.name);
+            status.set_text(&format!("Failed to launch {}: {error}", entry.name));
+            status.set_visible(true);
+        }
     });
     row
 }
@@ -377,6 +526,15 @@ fn build_ui(app: &gtk::Application) {
     list.add_css_class("navigation-sidebar");
     scrolled.set_child(Some(&list));
     root.append(&scrolled);
+
+    // Footer for launch errors: the window stays open so the user sees the
+    // message and can dismiss it with Escape.
+    let status = gtk::Label::new(None);
+    status.set_halign(gtk::Align::Start);
+    status.set_wrap(true);
+    status.set_visible(false);
+    status.add_css_class("error");
+    root.append(&status);
     window.set_child(Some(&root));
 
     let populate = {
@@ -384,13 +542,14 @@ fn build_ui(app: &gtk::Application) {
         let entries = entries.clone();
         let window = window.clone();
         let closing = closing.clone();
+        let status = status.clone();
         Rc::new(move |query: &str| {
             while let Some(child) = list.first_child() {
                 list.remove(&child);
             }
             let matches = filter_entries(&entries, query);
             for entry in &matches {
-                list.append(&result_row(entry, &window, &closing));
+                list.append(&result_row(entry, &window, &closing, &status));
             }
             if matches.is_empty() {
                 list.append(&placeholder_row("No results"));
@@ -482,12 +641,20 @@ mod tests {
 
     fn app(name: &str) -> DesktopEntry {
         DesktopEntry {
-            id: None,
+            path: None,
             name: name.to_string(),
             exec: name.to_lowercase(),
             icon: None,
             terminal: false,
         }
+    }
+
+    fn fixture(name: &str) -> PathBuf {
+        let dir =
+            env::temp_dir().join(format!("bulba-launcher-test-{}-{name}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        dir
     }
 
     #[test]
@@ -549,25 +716,138 @@ mod tests {
     }
 
     #[test]
-    fn exec_split_drops_placeholders_and_terminal_wraps_in_foot() {
-        assert_eq!(exec_argv("foot %U --hold"), ["foot", "--hold"]);
-        assert_eq!(exec_argv("app %u %f %U %F"), ["app"]);
-        assert!(exec_argv("   ").is_empty());
+    fn exec_parsing_follows_the_desktop_entry_spec() {
+        let mut entry = app("Stub App");
+        entry.icon = Some("stub-icon".to_string());
+        entry.path = Some(PathBuf::from("/apps/stub.desktop"));
 
+        // The v2 live probe: quotes group, %% unescapes, %u vanishes, %i
+        // becomes --icon, %c is the name, and the embedded %f in --file=%f
+        // expands in place. The spec forbids field codes inside arguments, so
+        // the chosen GLib-compatible behaviour is: expand, keep the argument
+        // if anything remains, drop it if it becomes empty.
+        assert_eq!(
+            exec_argv(
+                r#"stub-app.sh one "two words" %% %u %i %c --file=%f"#,
+                &entry
+            ),
+            [
+                "stub-app.sh",
+                "one",
+                "two words",
+                "%",
+                "--icon",
+                "stub-icon",
+                "Stub App",
+                "--file="
+            ]
+        );
+
+        let cases = [
+            ("app", vec!["app"]),
+            (r#"app "two words""#, vec!["app", "two words"]),
+            (r#"app "say \"hi\"""#, vec!["app", r#"say "hi""#]),
+            (r#"app "a \\ b""#, vec!["app", r#"a \ b"#]),
+            (r#"app "a \$ b `c`""#, vec!["app", "a $ b `c`"]),
+            ("app %% %f %F %u %U", vec!["app", "%"]),
+            ("app %c", vec!["app", "Stub App"]),
+            ("app %k", vec!["app", "/apps/stub.desktop"]),
+            ("app %i", vec!["app", "--icon", "stub-icon"]),
+            ("app --file=%f", vec!["app", "--file="]),
+            ("app %d %D %n %N %v %m", vec!["app"]),
+            (r#"app """#, vec!["app"]),
+            ("   ", Vec::new()),
+        ];
+        for (exec, expected) in cases {
+            assert_eq!(exec_argv(exec, &entry), expected, "{exec:?}");
+        }
+
+        // %i and %k expand to nothing when there is no icon or path.
+        let bare = app("Bare");
+        assert_eq!(exec_argv("%i", &bare), Vec::<String>::new());
+        assert_eq!(exec_argv("%k", &bare), Vec::<String>::new());
+    }
+
+    #[test]
+    fn terminal_entries_wrap_in_the_resolved_terminal() {
         let mut entry = app("Files");
         entry.exec = "files %U".to_string();
         assert_eq!(
-            launch_command(&entry),
-            Some(("files".to_string(), Vec::new()))
+            launch_command_with(&entry, None),
+            Ok(("files".to_string(), Vec::new()))
         );
 
         entry.terminal = true;
         assert_eq!(
-            launch_command(&entry),
-            Some((
+            launch_command_with(&entry, Some("foot".to_string())),
+            Ok((
                 "foot".to_string(),
                 vec!["-e".to_string(), "files".to_string()]
             ))
         );
+        let error = launch_command_with(&entry, None).unwrap_err();
+        assert!(error.contains("no terminal"), "{error}");
+    }
+
+    #[test]
+    fn terminal_resolution_prefers_terminal_then_foot_then_alternatives() {
+        assert_eq!(
+            pick_terminal(Some("kitty".to_string()), |_| false),
+            Some("kitty".to_string())
+        );
+        assert_eq!(
+            pick_terminal(None, |name| name == "foot"),
+            Some("foot".to_string())
+        );
+        assert_eq!(
+            pick_terminal(None, |name| name == "x-terminal-emulator"),
+            Some("x-terminal-emulator".to_string())
+        );
+        assert_eq!(pick_terminal(Some("  ".to_string()), |_| false), None);
+        assert_eq!(pick_terminal(None, |_| false), None);
+    }
+
+    #[test]
+    fn launch_reports_failures_instead_of_swallowing_them() {
+        let mut entry = app("Broken");
+        entry.exec = String::new();
+        assert!(launch(&entry).unwrap_err().contains("no command"));
+
+        entry.exec = "/nonexistent/bulba-launcher-test-binary".to_string();
+        let error = launch(&entry).unwrap_err();
+        assert!(error.contains("bulba-launcher-test-binary"), "{error}");
+    }
+
+    #[test]
+    fn a_higher_priority_file_masks_the_same_id_lower_down() {
+        let high = fixture("high");
+        let low = fixture("low");
+        let hidden =
+            "[Desktop Entry]\nType=Application\nName=Shadow High\nExec=high\nNoDisplay=true\n";
+        let visible = "[Desktop Entry]\nType=Application\nName=Shadow Low\nExec=low\n";
+
+        // A hidden higher-priority file hides the lower entry entirely.
+        fs::write(high.join("shadow.desktop"), hidden).unwrap();
+        fs::write(low.join("shadow.desktop"), visible).unwrap();
+        assert!(load_entries_from(&[high.clone(), low.clone()]).is_empty());
+
+        // A non-Application higher-priority file masks it too.
+        fs::write(
+            high.join("shadow.desktop"),
+            "[Desktop Entry]\nType=Link\nName=Shadow High\nExec=high\n",
+        )
+        .unwrap();
+        assert!(load_entries_from(&[high.clone(), low.clone()]).is_empty());
+
+        // A visible higher-priority file wins and keeps its own path, so the
+        // row shown and the file launched are the same one.
+        fs::write(high.join("shadow.desktop"), visible).unwrap();
+        let entries = load_entries_from(&[high.clone(), low.clone()]);
+        assert_eq!(entries.len(), 1);
+        assert_eq!(entries[0].name, "Shadow Low");
+        assert_eq!(entries[0].path, Some(high.join("shadow.desktop")));
+
+        fs::remove_dir_all(&high).unwrap();
+        fs::remove_dir_all(&low).unwrap();
     }
 }
