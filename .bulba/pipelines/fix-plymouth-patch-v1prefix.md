@@ -1,0 +1,11 @@
+# fix-plymouth-patch v1 (pre-fix) — claims against code tests tampering
+
+- Makefile:19-20 mechanism defect confirmed (pre-existing outside patch): git -C buildroot rev-parse --show-toplevel=/home/sehaxe/bulbaos rc0 loop git -C buildroot apply --check sees parent repo rc0 applying nothing ("Skipped patch"×4 verified without ceiling live tree §12 forward-apply simulation /tmp parent repo §13 rc0 package/plymouth absent Config.in plymouth count0). Breaks pristine buildroot make configure patch loop no-op every patch patch file itself correct loop not matches i1 disclosure exactly.
+- Scoped patch correct no defect 0005. Old-defect vs HEAD old headers a/buildroot/package/... 3 created files (mixed a/package/Config.in) duplicate source line context+added (old63-64) -Dboot-tty=/dev/tty7 (old47). New uniform a/package/... exactly one added source line (patch9) -Dboot-tty=/dev/tty1 (patch68 matching live plymouth.mk:26).
+- Scope note scoped diff HEAD exact (26/19 0005 §13) overall tree also unrelated concurrent modifications (udev.rs render.rs bulba-install.sh build-uki.sh untracked overlay/etc/bulba/recovery/ §4/§14) i1 "only M 0005" no longer holds tree-wide outside partition don't affect patch no tests/fixtures touched scoped diff.
+Manager note: verdict applies pre-fix patch; Makefile loop fix stage resets verify.
+
+Agent: v1
+Status: PASS (pre-fix)
+Evidence: git diff --numstat HEAD 0005 26/19 name-only patch only tarball sha bc9497c8e3a734c277e541e2f7fcf9a6275dc92f75bd2f753b05981c54be8705 no repo-root buildroot.hash support/legal-info/buildroot.hash hashes COPYING only no tarball comparator tar -tJf|grep -i plymouth rc1 pristine /tmp git apply --check rc0 apply rc0 "Applied cleanly"×4 diff -r live package/plymouth rc0 sha identical Config.in count1 line1813 reverse --check rc0 reverse apply rc0 plymouth gone cmp Config.in upstream rc0 sha e84a93ef… current-tree GIT_CEILING reverse --check rc0 Hunk#1@1811 offset-1 Makefile exact --check no-ceiling rc0 Skipped×4 fwd+rev parent toplevel rc0 vs rc128 ceiling /tmp parent-repo forward sim rc0 no-op. Pass/fail/skip 9/0/0 scope (make configure/plymouth not rerun read-only real-tree writes).
+Issues: none (patch itself; loop defect fix stage governs)
