@@ -1,0 +1,14 @@
+# recovery-environment v1 — claims against code tests tampering
+
+- Gate logic bulba-recovery-gate.sh:28-48 parses wheel members /etc/group:31-32 emits only unlocked $6$ shadow hashes (:41-43 !$6$/* excluded). Verify:16-26 salt extracted incl rounds= (:21-22) printf %s "$2"|mkpasswd -m sha512 -S "$salt" -P0 (:24) password stdin-only fd0 never argv. Max3 (:57) read -s (:60) trap '' INT QUIT (:14) exec /bin/bash --norc -i only after match (:74-78 unset pw:73) no-credential→exit1 no shell (:50-54) exhausted→exit1 (:82-83).
+- Drop-in 10-bulba-gate.conf:5-7 resets only ExecStartPre=/ExecStart= vendor rescue.service tty settings (StandardInput=tty-force etc buildroot/output/target/usr/lib/systemd/system/rescue.service) untouched. Installer installs bulba-install:509-511 (mkdir -p install -Dm644 chmod755 gate).
+- Installer prereq fail-closed:205-208 (-x gate -s drop-in) before wipefs:244. Root locked untouched passwd -l root bulba-install:484 not diff. Both shipped user paths wheel supplementary (:471 useradd -G wheel OOBE usermod -aG wheel bulba-oobe-apply/main:233-235) /etc/group parse covers primary-group-only wheel missed no shipped path creates one.
+- build-uki diff comment-only (5+/2- recovery cmdline unchanged).
+- Test audit test diff47+/24- hunks only ≥:326 (B07 comment+recovery block:376-419) needed tuple:301 bulba-boot SKIP:309-324 live/installed/B03 untouched no added SKIP/xfail/early-return old sulogin asserts replaced stronger prompt180s:381 wrong→authentication failure(attempt1/3)+2nd prompt:385-388 absence shell unlocked/bulba-recovery#/uid=0(root):389-390 correct→unlocked+prompt:392-395 id uid0:396-398 poweroff+wait(60)+rc==0:402-411 both passwords counted0 serial:413-417 root-locked evidence now code-side (:484 above) sulogin replaced not serial-asserted.
+- Host gate test (target busybox mkpasswd libcrypt $6$rounds=5000$… plain /tmp/opencode/gate-fixture) wrong rejected rounds-hash correct unlocks 2nd wheel user space-containing password unlocks 3 wrong→exit1 attempts1/3,2/3,3/3 no shell !$6$ locked rejected locked-only→exit1 no prompt non-wheel root hash rejected EOF→exit1 exhausted SIGINT ignored then correct unlocks all PASS passwords not echoed.
+- Artifacts (QEMU not rerun instructions present disk46G) recovery.serial.log prompt2 failure1 attempt1/31 unlocked1 uid=0(root)=1 harness PASSWORD0 wrong-token0 in order iso.sha256 76ad3b22…==sha256sum bulbaos.iso unsquashfs -cat gate+drop-in diff-identical source ISO08:13 postdates gate08:08 syntax bash -n gate/installer/build-uki OK py_compile OK.
+
+Agent: v1
+Status: PASS
+Evidence: git diff --numstat scoped (installer18/0 build-uki5/2 test47/24 new overlay755/644) code reads file:line host gate fixture13/13 PASS+EOF/SIGINT probes PASS (0 fail) serial counts prompt2/failure1/unlocked1/uid01/passwords0 ISO sha tie+squashfs diff-identical QEMU rerun skipped (artifacts present) 0 tests skipped/weakened diff.
+Issues: none
