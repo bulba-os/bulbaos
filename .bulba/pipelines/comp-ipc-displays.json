@@ -32,6 +32,16 @@
       ]
     },
     {
+      "name": "fix3",
+      "parallel": false,
+      "agents": [
+        {
+          "id": "f3",
+          "angle": "restate claim third-leg wording scale path note"
+        }
+      ]
+    },
+    {
       "name": "verify",
       "parallel": true,
       "agents": [
