@@ -445,8 +445,25 @@ fn main() -> glib::ExitCode {
             let page_row = page.clone();
             let complete_row = complete.clone();
             let primary_activate = primary.clone();
+            // Grabbing focus makes a single-selection ListBox select the
+            // focused row. Several disks are an explicit choice, so the one
+            // selection that focus causes is discarded; later selections
+            // from clicks or keys are the user's.
+            let suppress_focus_selection = Cell::new(preselect_disk(&found).is_none());
             list.connect_row_activated(move |_, _| primary_activate.emit_clicked());
-            list.connect_row_selected(move |_, row| {
+            list.connect_row_selected(move |list, row| {
+                if row.is_some() && suppress_focus_selection.replace(false) {
+                    list.unselect_all();
+                    *selected_row.borrow_mut() = None;
+                    update_footer(
+                        page_row.get(),
+                        false,
+                        complete_row.get(),
+                        &back_row,
+                        &primary_row,
+                    );
+                    return;
+                }
                 let Some(row) = row else {
                     *selected_row.borrow_mut() = None;
                     update_footer(
@@ -840,14 +857,19 @@ mod tests {
     }
 
     #[test]
-    fn single_disk_install_needs_two_clicks_and_no_typing() {
+    fn install_clicks_are_two_with_one_disk_and_three_with_several() {
+        // One disk is preselected: Continue, then Erase & Install.
         assert_eq!(clicks_to_install(1), vec![Click::Continue, Click::Install]);
-        assert!(clicks_to_install(1).len() <= 2);
-        // Several disks keep the explicit choice, so they cost one more.
+        // Several disks start with no selection, so choosing a row is a click.
         assert_eq!(
             clicks_to_install(2),
             vec![Click::SelectDisk, Click::Continue, Click::Install]
         );
+        assert_eq!(
+            clicks_to_install(3),
+            vec![Click::SelectDisk, Click::Continue, Click::Install]
+        );
+        // No disk: Continue is insensitive, so the flow cannot start.
         assert!(clicks_to_install(0).is_empty());
     }
 

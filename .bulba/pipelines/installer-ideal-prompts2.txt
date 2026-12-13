@@ -1,0 +1,70 @@
+===== stage 2 'verify' - agent v1 (1 of 2) =====
+Dispatch as: bulba-reviewer (fresh context, read-only)
+Task installer-ideal - stage 2 'verify' (parallel) - agent v1 (1 of 2)
+
+ANGLE: claims against code tests tampering
+You own only this angle. Other agents cover different angles; do not duplicate them.
+
+RULES
+- Read-only: never edit, fix, or commit.
+- Run every command yourself. No claim counts without fresh output in your reply.
+- Do not weaken, skip, delete, or xfail a test or fixture.
+- A missing acceptance check is ISSUES. If evidence is unavailable, return incomplete.
+- incomplete does not count as a pass; the stage stays open.
+
+PREVIOUS STAGE REPORTS (claims to verify, not truth)
+### f1 - clear focus-selected row multi disk continue disabled
+# installer-ideal fix f1 (general) — implementer report
+
+Fixed and verified.
+- Two-disk launch before fix Continue enabled immediately (2904 accent px) one Continue click reached Confirm naming /dev/vda zero row clicks.
+- Two-disk launch after fix Continue insensitive (0 accent px) Continue click stays Welcome (0 accent px) One row click enables (2896 accent px) Confirm names clicked disk row0→Erase /dev/vda? row1→Erase /dev/sda? =3 pointer clicks select row Continue Erase & Install.
+- One disk unchanged preselected launch (2904 accent px) Continue→Erase /dev/vda? 2 clicks.
+- Keyboard measured Down selects row1 Space selects focused row0 either one key explicit choice.
+- cargo test -p bulba-installer8 passed0 failed0 ignored cargo fmt -p bulba-installer -- --check only pre-existing diffs main:212,252,264,295 none changed regions.
+Agent: f1
+Status: PASS
+Evidence: cargo test8 passed/0 failed/0 ignored Xvfb:73 1280x800 two-disk stub lsblk probe (/tmp/f1-probe/post4) launch Continue0 accent px dead Continue click stays Welcome0 px row0 click2896 px then Confirm Erase /dev/vda? row1 Confirm Erase /dev/sda?=3 clicks (row+Continue+Erase & Install) one-disk launch2904 px preselected Confirm /dev/vda=2 clicks keyboard Down→/dev/sda Space→/dev/vda 1 key.
+Report de/bulba-installer/src/main.rs only row-selected handler discards single selection list focus causes when no sole disk preselected list keeps focus keyboard use Continue insensitive until real pick click model/test assert measured2-vs-3 flow Risk suppression consumes exactly one selection event (measured always focus event) Back from BULBA_INSTALLER_PAGE=2 no selection can still focus-select row0 outside startup angle.
+
+Reply: findings first (path:line, what breaks, why), then exactly:
+Agent: v1
+Status: PASS | ISSUES | incomplete
+Evidence: <commands and pass/fail/skip counts>
+Issues: <numbered list, or none>
+
+===== stage 2 'verify' - agent v2 (2 of 2) =====
+Dispatch as: bulba-verifier (fresh context, read-only)
+Task installer-ideal - stage 2 'verify' (parallel) - agent v2 (2 of 2)
+
+ANGLE: behaviour under adversarial inputs failure paths
+You own only this angle. Other agents cover different angles; do not duplicate them.
+
+RULES
+- Read-only: never edit, fix, or commit.
+- Run every command yourself. No claim counts without fresh output in your reply.
+- Do not weaken, skip, delete, or xfail a test or fixture.
+- A missing acceptance check is ISSUES. If evidence is unavailable, return incomplete.
+- incomplete does not count as a pass; the stage stays open.
+
+PREVIOUS STAGE REPORTS (claims to verify, not truth)
+### f1 - clear focus-selected row multi disk continue disabled
+# installer-ideal fix f1 (general) — implementer report
+
+Fixed and verified.
+- Two-disk launch before fix Continue enabled immediately (2904 accent px) one Continue click reached Confirm naming /dev/vda zero row clicks.
+- Two-disk launch after fix Continue insensitive (0 accent px) Continue click stays Welcome (0 accent px) One row click enables (2896 accent px) Confirm names clicked disk row0→Erase /dev/vda? row1→Erase /dev/sda? =3 pointer clicks select row Continue Erase & Install.
+- One disk unchanged preselected launch (2904 accent px) Continue→Erase /dev/vda? 2 clicks.
+- Keyboard measured Down selects row1 Space selects focused row0 either one key explicit choice.
+- cargo test -p bulba-installer8 passed0 failed0 ignored cargo fmt -p bulba-installer -- --check only pre-existing diffs main:212,252,264,295 none changed regions.
+Agent: f1
+Status: PASS
+Evidence: cargo test8 passed/0 failed/0 ignored Xvfb:73 1280x800 two-disk stub lsblk probe (/tmp/f1-probe/post4) launch Continue0 accent px dead Continue click stays Welcome0 px row0 click2896 px then Confirm Erase /dev/vda? row1 Confirm Erase /dev/sda?=3 clicks (row+Continue+Erase & Install) one-disk launch2904 px preselected Confirm /dev/vda=2 clicks keyboard Down→/dev/sda Space→/dev/vda 1 key.
+Report de/bulba-installer/src/main.rs only row-selected handler discards single selection list focus causes when no sole disk preselected list keeps focus keyboard use Continue insensitive until real pick click model/test assert measured2-vs-3 flow Risk suppression consumes exactly one selection event (measured always focus event) Back from BULBA_INSTALLER_PAGE=2 no selection can still focus-select row0 outside startup angle.
+
+Reply: findings first (path:line, what breaks, why), then exactly:
+Agent: v2
+Status: PASS | ISSUES | incomplete
+Evidence: <commands and pass/fail/skip counts>
+Issues: <numbered list, or none>
+
