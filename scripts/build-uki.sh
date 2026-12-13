@@ -3,6 +3,7 @@
 # The UKI uses filesystem labels so it stays valid on every disk layout.
 set -eu
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
+. "$ROOT/scripts/boot-cmdline.sh"
 UKIFY=${UKIFY:-$(command -v ukify || true)}
 STUB=${STUB:-/usr/lib/systemd/boot/efi/linuxx64.efi.stub}
 SPLASH=${SPLASH:-$ROOT/assets/boot-splash.bmp}
@@ -104,8 +105,14 @@ uname_release=$(cat "$RELEASE_FILE")
 # !plymouth.enable=0, so every cmdline below carries plymouth.enable=0
 # (the package stays in the image for manual use only). Boot loaders
 # must not override these: stub kernels ignore loader options.
-cmdline_live='root=LABEL=BULBAOS-ROOT rw quiet loglevel=3 plymouth.enable=0 console=tty0 console=ttyS0,115200 fbcon=logo-pos:center rootflags=compress=zstd:15,ssd,discard=async zswap.enabled=0 nvidia-drm.modeset=1 split_lock_detect=off nowatchdog amd_pstate=active mem_sleep_default=deep resume=LABEL=BULBAOS-SWAP'
-cmdline_installed='root=LABEL=BULBAOS-A rootflags=subvol=@root rw quiet loglevel=0 plymouth.enable=0 systemd.show_status=0 vt.global_cursor_default=0 fbcon=logo-pos:center fbcon=nodefer nvidia-drm.modeset=1 console=tty0 console=ttyS0,115200 zswap.enabled=0 split_lock_detect=off nowatchdog amd_pstate=active mem_sleep_default=deep resume=LABEL=BULBAOS-SWAP'
+# Token values live in scripts/boot-cmdline.sh; these names are the sites.
+cmdline_live=$BULBA_CMDLINE_UKI_LIVE
+cmdline_installed=$BULBA_CMDLINE_UKI_INSTALLED
+# Slot B candidate (A/B updates, docs/AB-UPDATES.md): the same installed
+# system, but booted from the subvolume 'bulb os update' stages into. The
+# installer ships it as /EFI/Linux/bulbaos-b.efi and the update writes its
+# counted systemd-boot entry; it is dead until @root-next exists.
+cmdline_installed_b=$BULBA_CMDLINE_UKI_INSTALLED_B
 # Recovery UKI (r18/B06): same installed root + rescue target, same
 # quiet params (no splash, M06). It must embed the initramfs like the other UKIs: a loader
 # initrd= sidecar would replace this cmdline, so no sidecar is ever staged
@@ -114,7 +121,7 @@ cmdline_installed='root=LABEL=BULBAOS-A rootflags=subvol=@root rw quiet loglevel
 # (overlay/etc/bulba/recovery/) replacing sulogin with a gate that
 # verifies a wheel user's password before exec'ing a root shell
 # (root stays locked). This produces the signed, embedded-initrd image.
-cmdline_recovery='root=LABEL=BULBAOS-A rootflags=subvol=@root systemd.unit=rescue.target rw quiet loglevel=0 plymouth.enable=0 systemd.show_status=0 vt.global_cursor_default=0 fbcon=logo-pos:center fbcon=nodefer nvidia-drm.modeset=1 console=tty0 console=ttyS0,115200 zswap.enabled=0 split_lock_detect=off nowatchdog amd_pstate=active mem_sleep_default=deep resume=LABEL=BULBAOS-SWAP'
+cmdline_recovery=$BULBA_CMDLINE_UKI_RECOVERY
 
 build_one() {
 	name=$1
@@ -159,6 +166,7 @@ build_one() {
 
 build_one bulba.efi "$cmdline_live"
 build_one bulbaos-installed.efi "$cmdline_installed"
+build_one bulbaos-installed-b.efi "$cmdline_installed_b"
 # build_one already embeds $INITRD (the current $TARGET/boot/initramfs-linux.img
 # at build time, guarded above before the first build_one) and signs+verifies
 # both output copies, so recovery needs no separate builder.

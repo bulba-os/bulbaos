@@ -2,6 +2,7 @@
 # Build the BulbaOS live ISO: squashfs root + initramfs + hybrid GRUB.
 set -eu
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
+. "$ROOT/scripts/boot-cmdline.sh"
 BR="${BR_OUT:-$ROOT/buildroot/output}"
 TARGET="$BR/target"
 IMAGES="$BR/images"
@@ -37,9 +38,10 @@ if [ -f "$TARGET/etc/sudoers.d/50-bulba-oobe" ]; then
 	chmod 440 "$TARGET/etc/sudoers.d/50-bulba-oobe"
 fi
 for bin in bulba-comp bulba-shell bulba-settings bulba-palette bulba-installer \
-	bulba-oobe bulba-oobe-apply bulba-center bulba-splash; do
+	bulba-oobe bulba-oobe-apply bulba-center bulba-splash bulba-hello; do
 	[ -x "$ROOT/de/target/usr/bin/$bin" ] && install -Dm755 "$ROOT/de/target/usr/bin/$bin" "$TARGET/usr/bin/$bin"
 done
+[ -x "$TARGET/usr/bin/bulba-hello" ] || { echo "Missing DE binary: $TARGET/usr/bin/bulba-hello (run make de)" >&2; exit 1; }
 if [ ! -x "$TARGET/usr/bin/bulba-installer" ] && [ -x "$ROOT/build/bulba-installer" ]; then
 	install -Dm755 "$ROOT/build/bulba-installer" "$TARGET/usr/bin/bulba-installer"
 fi
@@ -107,7 +109,9 @@ mksquashfs "$TARGET" "$ISODIR/bulba/rootfs.squashfs" \
 	-comp zstd -Xcompression-level 22 -b 1M -all-root -processors "$(nproc)" \
 	-noappend -no-progress -quiet
 
-cat > "$ISODIR/boot/grub/grub.cfg" <<'EOF'
+# Unquoted heredoc: the entries expand the cmdlines from boot-cmdline.sh.
+# A literal $ or backtick for GRUB must be escaped as \$ or \` here.
+cat > "$ISODIR/boot/grub/grub.cfg" <<EOF
 set default=0
 set timeout=0
 serial --unit=0 --speed=115200
@@ -117,15 +121,15 @@ menuentry "BulbaOS 0.2.0 (live)" {
 	# No splash param + plymouth.enable=0 (M06): Plymouth presents black
 	# here (r11) and only plymouth.enable=0 skips plymouth-start;
 	# bulba-comp's splash mode owns the CRTC instead.
-	linux /boot/vmlinuz-linux console=tty0 console=ttyS0,115200 fbcon=logo-pos:center fbcon=nodefer quiet loglevel=0 plymouth.enable=0 systemd.show_status=0 vt.global_cursor_default=0 fbcon=logo-pos:center fbcon=nodefer zswap.enabled=0 split_lock_detect=off nowatchdog amd_pstate=active
+	linux /boot/vmlinuz-linux $BULBA_CMDLINE_GRUB_LIVE
 	initrd /boot/initramfs-live.img
 }
 menuentry "BulbaOS 0.2.0 (safe graphics)" {
-	linux /boot/vmlinuz-linux console=tty0 console=ttyS0,115200 nomodeset quiet loglevel=3 plymouth.enable=0 zswap.enabled=0 split_lock_detect=off nowatchdog amd_pstate=active
+	linux /boot/vmlinuz-linux $BULBA_CMDLINE_GRUB_SAFE
 	initrd /boot/initramfs-live.img
 }
 menuentry "BulbaOS 0.2.0 (console)" {
-	linux /boot/vmlinuz-linux console=tty0 console=ttyS0,115200 bulba.console=1 quiet loglevel=3 plymouth.enable=0 zswap.enabled=0 split_lock_detect=off nowatchdog amd_pstate=active
+	linux /boot/vmlinuz-linux $BULBA_CMDLINE_GRUB_CONSOLE
 	initrd /boot/initramfs-live.img
 }
 EOF
