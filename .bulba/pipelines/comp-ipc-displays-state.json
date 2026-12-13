@@ -1,6 +1,6 @@
 {
   "task": "comp-ipc-displays",
-  "stage": 4,
+  "stage": 5,
   "agents": {
     "i1": {
       "status": "done",
@@ -8,14 +8,14 @@
       "report": ".bulba/pipelines/comp-ipc-displays-i1.md"
     },
     "v1": {
-      "status": "pending",
-      "verdict": "",
-      "report": ""
+      "status": "done",
+      "verdict": "PASS",
+      "report": ".bulba/pipelines/comp-ipc-displays-v1f2.md"
     },
     "v2": {
-      "status": "pending",
-      "verdict": "",
-      "report": ""
+      "status": "done",
+      "verdict": "PASS",
+      "report": ".bulba/pipelines/comp-ipc-displays-v2f2.md"
     },
     "f1": {
       "status": "done",
