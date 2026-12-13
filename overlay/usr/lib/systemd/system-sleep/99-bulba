@@ -8,7 +8,9 @@ pre|post) mode=${1:-} ;;
 *) phase=${1:-}; mode=${2:-} ;;
 esac
 # Normalise to uWh: charge uAh * voltage uV / 1e6 = uWh (i.e. /1e12 Wh).
+sampled=0
 sample() {
+	sampled=0
 	for b in /sys/class/power_supply/BAT*; do
 		[ -e "$b" ] || continue
 		if [ -e "$b/energy_now" ]; then
@@ -20,6 +22,40 @@ sample() {
 			continue
 		fi
 		printf '%s %s %s %s gauge=%s\n' "$(date +%s)" "$1" "$s_val" "$mode" "$s_gauge" >> /run/bulba-sleep.log
+		sampled=1
+	done
+}
+# Persist one EPISODE record per completed pre/post pair, keyed by mode, to
+# /var/log (survives reboot; /run is tmpfs). Pairing is LIFO per mode, so a
+# nested suspend-then-hibernate sequence separates correctly. Emit only the
+# pair completed by the just-sampled post line (the last log record, same
+# mode via the per-mode stack); an unpaired post completes nothing.
+emit_episode() {
+	ep=$(awk '
+		{ lg=""; for (i=1; i<=NF; i++) if ($i ~ /^gauge=/) lg=$i; m="unknown"; if (NF>=4 && $4 !~ /^gauge=/) m=$4 }
+		$2 == "pre"  { c[m]++; k=m SUBSEP c[m]; ET[k]=$1; EE[k]=$3; EG[k]=lg }
+		$2 == "post" && c[m] > 0 { k=m SUBSEP c[m]; cand=sprintf("%s %s %s %s %s %s %s", m, ET[k], EE[k], $1, $3, EG[k], lg); cand_line=NR; c[m]-- }
+		END { if (cand_line == NR) print cand }
+	' /run/bulba-sleep.log 2>/dev/null)
+	[ -n "$ep" ] || return 0
+	printf '%s\n' "$ep" | while read -r m pt pe qt qe pg qg; do
+		full=0
+		for b in /sys/class/power_supply/BAT*; do
+			[ -e "$b" ] || continue
+			if [ -e "$b/energy_full" ]; then full=$(cat "$b/energy_full"); break; fi
+			if [ -e "$b/charge_full" ] && [ -e "$b/voltage_now" ]; then
+				cf=$(cat "$b/charge_full"); cv=$(cat "$b/voltage_now"); full=$((cf * cv / 1000000)); break
+			fi
+		done
+		gval=${qg#gauge=}; [ -n "$gval" ] || gval=${pg#gauge=}; [ -n "$gval" ] || gval=energy
+		wp=$(awk -v pe="$pe" -v qe="$qe" -v pt="$pt" -v qt="$qt" -v full="$full" 'BEGIN { wh=(pe-qe)/1000000; pct=(full>0) ? wh/(full/1000000)*100 : 0; printf "%.3f %.2f", wh, (qt-pt>0) ? pct/((qt-pt)/3600) : 0 }')
+		hws=''; v=$(awk '{print $1; exit}' /sys/power/suspend_stats/last_hw_sleep 2>/dev/null); [ -n "$v" ] && hws=" last_hw_sleep=$v"
+		irq=''; v=$(awk '{print $1; exit}' /sys/power/pm_wakeup_irq 2>/dev/null); [ -n "$v" ] && irq=" pm_wakeup_irq=$v"
+		ac_online=0
+		for a in /sys/class/power_supply/AC /sys/class/power_supply/ADP1 /sys/class/power_supply/ACAD; do
+			[ -e "$a/online" ] && ac_online=$(cat "$a/online")
+		done
+		printf '%s\n' "$wp" | { read -r wh pcth; printf 'EPISODE ts=%s mode=%s dur=%s wh=%s pcth=%s gauge=%s%s%s ac_online=%s\n' "$qt" "$m" "$((qt - pt))" "$wh" "$pcth" "$gval" "$hws" "$irq" "$ac_online" >> /var/log/bulba-sleep.log 2>/dev/null || true; }
 	done
 }
 case "$phase" in
@@ -32,6 +68,7 @@ pre)
 post)
 	/usr/bin/bulba-power auto 2>/dev/null || true
 	sample post
+	[ "$sampled" = 1 ] && emit_episode
 	/usr/bin/bulba-sleep report >> /run/bulba-sleep-last 2>/dev/null || true
 	;;
 esac

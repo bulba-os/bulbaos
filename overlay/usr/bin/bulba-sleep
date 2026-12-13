@@ -73,17 +73,62 @@ report)
 			r_cf=$(cat "$battery/charge_full"); r_cv=$(cat "$battery/voltage_now"); full=$((r_cf * r_cv / 1000000))
 		fi
 	fi
-	awk -v full="$full" '
-		{ lg=""; for (i=1; i<=NF; i++) if ($i ~ /^gauge=/) lg=$i }
-		$2 == "pre"  { pt=$1; pe=$3; pg=lg }
-		$2 == "post" { qt=$1; qe=$3; qg=lg }
+	# Episodes: EPISODE records from the persisted log win over pre/post
+	# pairs (same mode+post ts deduped); pairs pair LIFO per mode so nested
+	# suspend-then-hibernate cycles separate. Last 10, oldest first.
+	set --
+	for f in /var/log/bulba-sleep.log /run/bulba-sleep.log; do [ -f "$f" ] && set -- "$@" "$f"; done
+	if [ $# -eq 0 ]; then echo "no sleep record"; else
+	out=$(awk -v full="$full" '
+		function add(m, ts, dur, wh, pcth, g, ac, hw, irq, isep,    key, idx) {
+			key = m SUBSEP ts
+			if (key in seen) {
+				idx = seen[key]
+				if (isep && !Eep[idx]) { Emode[idx]=m; Eqt[idx]=ts; Edur[idx]=dur; Ewh[idx]=wh; Epct[idx]=pcth; Eg[idx]=g; Eac[idx]=ac; Ehw[idx]=hw; Eirq[idx]=irq; Eep[idx]=1 }
+				return
+			}
+			idx = ++n; seen[key] = idx
+			Emode[idx]=m; Eqt[idx]=ts; Edur[idx]=dur; Ewh[idx]=wh; Epct[idx]=pcth; Eg[idx]=g; Eac[idx]=ac; Ehw[idx]=hw; Eirq[idx]=irq; Eep[idx]=isep
+		}
+		$1 == "EPISODE" {
+			m=""; ts=0; dur=0; wh=0; pcth=0; g="gauge=energy"; ac=""; hw=""; irq=""
+			for (i=2; i<=NF; i++) { split($i, kv, "=")
+				if (kv[1]=="mode") m=kv[2]; else if (kv[1]=="ts") ts=kv[2]+0
+				else if (kv[1]=="dur") dur=kv[2]+0; else if (kv[1]=="wh") wh=kv[2]+0
+				else if (kv[1]=="pcth") pcth=kv[2]+0; else if (kv[1]=="gauge") g="gauge=" kv[2]
+				else if (kv[1]=="ac_online") ac=kv[2]; else if (kv[1]=="last_hw_sleep") hw=kv[2]
+				else if (kv[1]=="pm_wakeup_irq") irq=kv[2]
+			}
+			if (m != "") add(m, ts, dur, wh, pcth, g, ac, hw, irq, 1)
+			next
+		}
+		{
+			lg=""; for (i=1; i<=NF; i++) if ($i ~ /^gauge=/) lg=$i
+			m="unknown"; if (NF>=4 && $4 !~ /^gauge=/) m=$4
+			if ($2=="pre") { c[m]++; k=m SUBSEP c[m]; ST[k]=$1; SE[k]=$3; SG[k]=lg }
+			else if ($2=="post" && c[m] > 0) {
+				k=m SUBSEP c[m]; c[m]--
+				dur=$1-ST[k]; wh=(SE[k]-$3)/1000000
+				pct=(full > 0) ? wh/(full/1000000)*100 : 0
+				pcth=(dur > 0) ? pct/(dur/3600) : 0
+				g=(lg != "") ? lg : ((SG[k] != "") ? SG[k] : "gauge=energy")
+				add(m, $1, dur, wh, pcth, g, "", "", "", 0)
+			}
+		}
 		END {
-			if (!pt || !qt) { print "no sleep record"; exit }
-			h=(qt-pt)/3600; wh=(pe-qe)/1000000
-			pct=(full > 0) ? wh/(full/1000000)*100 : 0
-			gauge=(qg != "") ? qg : ((pg != "") ? pg : "gauge=energy")
-			printf "sleep %.0f s, drain %.3f Wh (%.2f %%/h) %s%s\n", qt-pt, wh, (h > 0 ? pct/h : 0), gauge, ((qt-pt) < 3600 ? " indicative only" : "")
-		}' /run/bulba-sleep.log 2>/dev/null
+			for (idx=1; idx<=n; idx++) {
+				if (Emode[idx]=="hibernate") { lim=0.1; flag="FLAG exceeds 0.1%/h hibernate target" } else { lim=0.5; flag="FLAG exceeds 0.5%/h S3 target" }
+				line=sprintf("episode mode=%s dur=%ds drain=%.3f Wh (%.2f %%/h) %s", Emode[idx], Edur[idx], Ewh[idx], Epct[idx], Eg[idx])
+				if (Eac[idx] != "") line=line " ac_online=" Eac[idx]
+				if (Ehw[idx] != "") line=line " last_hw_sleep=" Ehw[idx]
+				if (Eirq[idx] != "") line=line " pm_wakeup_irq=" Eirq[idx]
+				if (sprintf("%.2f", Epct[idx])+0 > lim) line=line " " flag
+				if (Edur[idx] < 3600) line=line " indicative only"
+				printf "%d\t%s\n", Eqt[idx], line
+			}
+		}' "$@" 2>/dev/null | sort -n | tail -n 10 | cut -f2-)
+	if [ -n "$out" ]; then printf '%s\n' "$out"; else echo "no sleep record"; fi
+	fi
 	;;
 test) exec /usr/bin/bulba-sleep-test "${2:-60}" ;;
 status) echo "mem=$(cat /sys/power/mem_sleep 2>/dev/null)"; echo "HibernateDelaySec=$(effective_delay)"; echo "quirk=$quirk_label"; cat /etc/systemd/sleep.conf.d/zz-bulba-local.conf 2>/dev/null; /usr/bin/bulba-sleep report 2>/dev/null || true ;;
