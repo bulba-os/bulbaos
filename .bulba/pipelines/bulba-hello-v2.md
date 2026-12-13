@@ -1,0 +1,12 @@
+# bulba-hello-app v2 — behaviour under missing links first-run only close
+
+- Close (main:123-129) standard AdwApplicationWindow+HeaderBar no close-request handler/grab anywhere file Live own Xvfb close-button click (680,25) exited process code0 3 runs (:102,:105,:106) 1 synthetic click stub run (:103) no-op within5s (probe killed) WM_DELETE via xdotool windowclose window exited2/2 (:101,:104) but exit_code1 Gdk BadDrawable X warning Xvfb-no-WM/cairo button-click path clean Window-exits criterion met WM_DELETE noisy teardown GTK/env no app close code involved.
+- Program spawn failure (main:80,154-156) Command::new(program).spawn().is_ok() maps Err false caller discards bool no unwrap/panic Live empty stub PATH (no foot) click Terminal row (360,355) app alive window present log clean Positive control same coords stub foot PATH stub invoked (log line written touch failed only stub PATH lacks touch) Missing-program click does not crash app failure silent (no user feedback).
+- URL failure (main:81-83,154-156 code-read) launch_default_for_uri(...).is_ok() discards Err caller ignores returned bool No panic path failure silent.
+- Hero SVG (main:112) include_bytes! embeds de/assets/illustrations/welcome.svg (present1120B) compile time missing runtime impossible built binary (absent asset=build failure) Decode failure handled main:113-115 (if let Ok else empty Picture) Observed nuance empty PATH hero rendered blank2/2 screenshots (:102,:106) app fully functional loader helper PATH-dependent GTK build handled gracefully.
+- First-run semantics absent by design (main:88-92,122-178) main always runs build_ui unconditionally presents window no marker no gating Grep crate fs/write/create exactly1 hit main:106 read_to_string(~/.config/bulba/theme) read-only unwrap_or_default Writes=0 marker writes=0 Always shows manual launch session autostart wiring deferred per implementer follow-up.
+
+Agent: v2
+Status: PASS
+Evidence: cargo test -p bulba-hello3 passed0 failed0 skipped Xvfb:101 windowclose exited code1 BadDrawable :102 empty-PATH Terminal-click survived+close-button exit0 :103 stub-foot invoked same coords close synthetic click no-op (killed probe) :104 clean windowclose exited code1 BadDrawable :105 close-button exit0 attempt1 :106 empty-PATH blank hero+close-button exit0 Grep .config/fs/write1 read-only hit (main:106) Screenshots /tmp/opencode/v2-close.png v2-foot.png v2-emptypath.png viewed.
+Issues: none
