@@ -4,7 +4,7 @@ use std::process::Command;
 use std::rc::Rc;
 use std::sync::mpsc;
 use std::thread;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use adw::prelude::*;
 use gtk::glib;
@@ -138,6 +138,32 @@ fn is_vm() -> bool {
 /// Several disks stay an explicit choice; none disables Continue.
 fn preselect_disk(found: &[Disk]) -> Option<usize> {
     (found.len() == 1).then_some(0)
+}
+
+/// How long the destructive Confirm action stays disarmed after the page
+/// switches to it: a double click or a held Return would otherwise land its
+/// next activation on the same footer button, now labelled Erase & Install.
+const CONFIRM_ARM_DELAY: Duration = Duration::from_millis(400);
+
+/// Whether a primary-button activation that arrived `elapsed` after the last
+/// page switch is a new press (true) or the tail of the one that switched
+/// the page (false). No recorded switch means nothing to disarm.
+fn confirm_armed(elapsed: Option<Duration>) -> bool {
+    match elapsed {
+        Some(elapsed) => elapsed >= CONFIRM_ARM_DELAY,
+        None => true,
+    }
+}
+
+/// The row an arrow key enters the list on when nothing is selected yet: the
+/// first row for Down, the last for Up. GtkListBox's own first Down lands on
+/// the second row, so the entry row is decided here instead.
+fn entry_row(key: gtk::gdk::Key, count: usize) -> Option<usize> {
+    match key {
+        gtk::gdk::Key::Down => (count > 0).then_some(0),
+        gtk::gdk::Key::Up => count.checked_sub(1),
+        _ => None,
+    }
 }
 
 #[cfg(test)]
@@ -495,6 +521,27 @@ fn main() -> glib::ExitCode {
                     &primary_row,
                 );
             });
+            // With nothing selected, the first arrow enters the list at the
+            // edge it points from; GtkListBox alone would start at row 1.
+            let entry_keys = gtk::EventControllerKey::new();
+            entry_keys.set_propagation_phase(gtk::PropagationPhase::Capture);
+            let entry_list = list.clone();
+            let entry_count = found.len();
+            entry_keys.connect_key_pressed(move |_, key, _, _| {
+                if entry_list.selected_row().is_some() {
+                    return glib::Propagation::Proceed;
+                }
+                let Some(index) = entry_row(key, entry_count) else {
+                    return glib::Propagation::Proceed;
+                };
+                let row = entry_list.row_at_index(index as i32);
+                entry_list.select_row(row.as_ref());
+                if let Some(row) = row {
+                    row.grab_focus();
+                }
+                glib::Propagation::Stop
+            });
+            list.add_controller(entry_keys);
             if let Some(index) = preselect_disk(&found) {
                 list.select_row(list.row_at_index(index as i32).as_ref());
             }
@@ -647,6 +694,11 @@ fn main() -> glib::ExitCode {
                         let list = list.clone();
                         let suppress = back_suppress.clone();
                         glib::idle_add_local_once(move || {
+                            // A click that landed between Back and this idle
+                            // is the user's choice; never discard it.
+                            if list.selected_row().is_some() {
+                                return;
+                            }
                             suppress.set(true);
                             // Focus a row, not the list: a list with focus but no
                             // focused row ignores arrow keys. Focusing the row
@@ -694,6 +746,30 @@ fn main() -> glib::ExitCode {
         });
         window.add_controller(escape);
 
+        // Holding Return auto-repeats it; a repeat must not consent on the
+        // page the first press switched to.
+        let return_down = Rc::new(Cell::new(false));
+        let repeat_keys = gtk::EventControllerKey::new();
+        repeat_keys.set_propagation_phase(gtk::PropagationPhase::Capture);
+        let repeat_pressed = return_down.clone();
+        repeat_keys.connect_key_pressed(move |_, key, _, _| {
+            if key != gtk::gdk::Key::Return && key != gtk::gdk::Key::KP_Enter {
+                return glib::Propagation::Proceed;
+            }
+            if repeat_pressed.replace(true) {
+                glib::Propagation::Stop
+            } else {
+                glib::Propagation::Proceed
+            }
+        });
+        repeat_keys.connect_key_released(move |_, key, _, _| {
+            if key == gtk::gdk::Key::Return || key == gtk::gdk::Key::KP_Enter {
+                return_down.set(false);
+            }
+        });
+        window.add_controller(repeat_keys);
+
+        let primary_armed_at = Rc::new(Cell::new(None::<Instant>));
         let primary_page = page.clone();
         let primary_stack = stack.clone();
         let primary_title = window_title.clone();
@@ -724,6 +800,9 @@ fn main() -> glib::ExitCode {
                     primary_page.set(next);
                     primary_stack.set_visible_child_name(next.name());
                     primary_title.set_subtitle(next.title());
+                    // The click that switched pages must not also consent on
+                    // the page it switched to.
+                    primary_armed_at.set(Some(Instant::now()));
                     update_footer(
                         next,
                         true,
@@ -739,6 +818,9 @@ fn main() -> glib::ExitCode {
                     });
                 }
                 Page::Confirm => {
+                    if !confirm_armed(primary_armed_at.get().map(|at| at.elapsed())) {
+                        return;
+                    }
                     let Some(disk) = primary_selected.borrow().clone() else {
                         return;
                     };
@@ -979,5 +1061,29 @@ mod tests {
             .map(|arg| arg.to_string_lossy().into_owned())
             .collect();
         assert_eq!(bulba_boot_args[bulba_boot_args.len() - 1], "bulba-boot");
+    }
+
+    #[test]
+    fn confirm_ignores_the_activation_that_switched_the_page() {
+        assert!(confirm_armed(None));
+        assert!(!confirm_armed(Some(Duration::from_millis(0))));
+        assert!(!confirm_armed(Some(Duration::from_millis(40))));
+        assert!(!confirm_armed(Some(Duration::from_millis(250))));
+        assert!(!confirm_armed(Some(
+            CONFIRM_ARM_DELAY - Duration::from_millis(1)
+        )));
+        assert!(confirm_armed(Some(CONFIRM_ARM_DELAY)));
+        assert!(confirm_armed(Some(Duration::from_millis(600))));
+    }
+
+    #[test]
+    fn arrows_enter_the_list_at_the_edge_they_point_from() {
+        assert_eq!(entry_row(gtk::gdk::Key::Down, 2), Some(0));
+        assert_eq!(entry_row(gtk::gdk::Key::Up, 2), Some(1));
+        assert_eq!(entry_row(gtk::gdk::Key::Down, 1), Some(0));
+        assert_eq!(entry_row(gtk::gdk::Key::Up, 1), Some(0));
+        assert_eq!(entry_row(gtk::gdk::Key::Down, 0), None);
+        assert_eq!(entry_row(gtk::gdk::Key::Up, 0), None);
+        assert_eq!(entry_row(gtk::gdk::Key::Tab, 2), None);
     }
 }
