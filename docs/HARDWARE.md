@@ -4,10 +4,18 @@ Scope: exhaustive per device class, evidence from THIS repo only:
 `kernel/config` (12415 lines, sha256 d7b16e55), `kernel/linux-7.3.6/.config`,
 `config/bulba_defconfig` (192 lines), `config/bulba_v3_defconfig`,
 `config/bulba_minimal_defconfig`, `buildroot/output/target/` (3.0G tree,
-4384 `*.ko.zst` under usr/lib/modules/7.3.6-bulba, 832M firmware),
+5681 `*.ko.zst` under usr/lib/modules/7.3.6-bulba — recounted
+2026-12-13T09:16Z by `find buildroot/output/target/usr/lib/modules -name '*.ko.zst' -type f` (=5681; usr/lib path only, no double-count of the lib/modules symlink), 832M firmware),
 `overlay/`, `scripts/`, `nvidia/`.
 Verdicts: supported / partial / absent. Counts use `find -type f`
 unless noted "walk" (files+symlinks+dirs walked recursively).
+defconfig refs pin HEAD (`git show HEAD:config/bulba_defconfig`):
+AMD_UCODE:127, SYSTEMD_NETWORKD:103, LINUX_FIRMWARE_XE:129,
+MT7925:141, NETWORK_MANAGER:155. Working-tree `config/bulba_defconfig`
+at recount (2026-12-13) is uncommitted with inserts incl.
+`BR2_PACKAGE_NFTABLES=y` (v1 note: +1 shift from that point; also
+RFKILL etc.), shifting refs (WT AMD_UCODE:130, NETWORKD:105, XE:134,
+MT7925:146, NETWORK_MANAGER:163); substance unchanged.
 
 ## Matrix
 
@@ -19,7 +27,7 @@ unless noted "walk" (files+symlinks+dirs walked recursively).
 | 1 CPU | x86-64-v3 image variant | partial | config/bulba_v3_defconfig:82 `-march=x86-64-v3 -mtune=generic` exists as separate defconfig; main defconfig does not select it |
 | 1 CPU | intel_pstate / amd-pstate | supported | kernel/config:753 CONFIG_X86_INTEL_PSTATE=y, :755 CONFIG_X86_AMD_PSTATE=y, :757 AMD_PSTATE_UT=m; cmdline amd_pstate=active scripts/build-uki.sh:107-108, scripts/mkiso-uefi.sh:31; overlay/usr/bin/bulba-power:29-35 writes EPP + intel_pstate/no_turbo |
 | 1 CPU | cpufreq governors | supported | kernel/config:735 CPU_FREQ=y, :742 DEFAULT_GOV_SCHEDUTIL=y, :743-748 PERFORMANCE/POWERSAVE/USERSPACE/ONDEMAND/CONSERVATIVE/SCHEDUTIL=y; acpi-cpufreq.ko.zst target cpufreq dir |
-| 1 CPU | Microcode AMD | supported | kernel/config:499 CONFIG_MICROCODE=y; config/bulba_defconfig:128 LINUX_FIRMWARE_AMD_UCODE=y; target/lib/firmware/amd-ucode/ = 6 bins (microcode_amd{,_fam15h,_fam16h,_fam17h,_fam19h,_fam1ah}.bin) + README |
+| 1 CPU | Microcode AMD | supported | kernel/config:499 CONFIG_MICROCODE=y; config/bulba_defconfig:127 LINUX_FIRMWARE_AMD_UCODE=y (HEAD pin; see header note); target/lib/firmware/amd-ucode/ = 6 bins (microcode_amd{,_fam15h,_fam16h,_fam17h,_fam19h,_fam1ah}.bin) + README |
 | 1 CPU | Microcode Intel | absent | No intel-ucode dir in target/lib/firmware (find=0); no LINUX_FIRMWARE_INTEL_UCODE in bulba_defconfig; buildroot/output/images/intel/ (153 files) is Bluetooth ibt-* staging, not ucode |
 | 2 GPU | Intel i915 (GL) | supported | kernel/config:7109 DRM_I915=m; target i915.ko.zst; target/usr/lib/dri/iris_dri.so + i915_dri.so; fw i915=126 files; kernel/config:7550 SND_HDA_I915=y |
 | 2 GPU | Intel Xe (Arc/Lunar/Arrow iGPU+dGPU) | absent | kernel/config:7190 "# CONFIG_DRM_XE is not set" (same in linux-7.3.6/.config:7190); no xe.ko.zst (drm dir has no xe/), no xe_dri.so in target/usr/lib/dri; BUT config/bulba_defconfig:129 LINUX_FIRMWARE_XE=y and target/lib/firmware/xe=10 files (bmg/lnl/nvl/ptl guc+huc+gsc) ship without driver/userland |
@@ -59,12 +67,23 @@ unless noted "walk" (files+symlinks+dirs walked recursively).
 | 9 Sensors/misc | RTC | supported | kernel/config:9177 RTC_CLASS=y, :9275 RTC_DRV_CMOS=y (+ ~80 RTC_DRV_*=m :9197-9300s) |
 | 9 Sensors/misc | Watchdog | supported (driver) / disabled (cmdline) | kernel/config:5714 WATCHDOG=y, :5715 CORE=y, :712 ACPI_WATCHDOG=y; but all UKI/mkiso cmdlines carry `nowatchdog` (build-uki.sh:107-108, mkiso-uefi.sh:31) |
 | 9 Sensors/misc | Fingerprint | absent (verified) | find target fprintd=0, service fprintd=[], no BR2_PACKAGE_FPRINT* in any defconfig, no fprint in kernel/config grep |
-| 9 Sensors/misc | Camera UVC | partial | kernel/config:6278 USB_VIDEO_CLASS=m, uvcvideo.ko.zst present, :6161 MEDIA_CAMERA_SUPPORT=y; PipeWire V4L2 enabled (defconfig:113). libcamera ABSENT: target libcamera*=0, cam=0, gst-launch*=0. USB webcams work raw; MIPI/IPU6 cameras (intel/ipu fw dir exists) have no libcamera pipeline |
+| 9 Sensors/misc | Camera UVC | partial | kernel/config:6278 USB_VIDEO_CLASS=m, uvcvideo.ko.zst present, :6161 MEDIA_CAMERA_SUPPORT=y; PipeWire V4L2 enabled (defconfig:113). libcamera ABSENT: target libcamera*=0, cam=0, gst-launch*=0. USB webcams work raw; MIPI/IPU6 cameras (intel/ipu fw dir exists) have no libcamera pipeline. DVB/V4L2 tuner stack is present but is tuner capture, not camera: see class 11 DVB row (67 dvb/tuner modules + dvb firmware). IPU3 note: STAGING_MEDIA=y (kernel/config:9550, v2 refs), VIDEO_IPU3_IMGU=m (:9556), ipu3-imgu module present, still partial with no libcamera pipeline; VIDEO_INTEL_IPU6/IPU7 not set (:6437,9557) |
 | 9 Sensors/misc | Serial / parallel legacy | supported | kernel/config:4667 SERIAL_8250=y, :4671 SERIAL_8250_CONSOLE=y (+USB_SERIAL=y :8654), :2683 PARPORT=m, :2684 PARPORT_PC=m; lp.ko.zst + ppdev.ko.zst present; console=ttyS0 in all cmdlines |
 | 10 Power/chassis | ACPI battery/button/lid/video | supported | kernel/config:653 ACPI=y, :668 ACPI_BATTERY=y, :669 ACPI_BUTTON=y, :670 ACPI_VIDEO=m (video.ko.zst present); overlay bulba-battery.service, bulba-power (ASPM/WiFi power), etc/bulba/battery.conf LIMIT=80 |
 | 10 Power/chassis | Thunderbolt / USB4 | supported | kernel/config:10886 USB4=m, :4302 USB4_NET=m, :9718 INTEL_WMI_THUNDERBOLT=m (THUNDERBOLT core symbol renamed USB4 in 7.3); thunderbolt.ko.zst present at drivers/thunderbolt/ |
 | 10 Power/chassis | Suspend S3 / s2idle | partial (forced deep) | kernel/config:625 SUSPEND=y, :628 HIBERNATION=y, :395 ARCH_SUSPEND_POSSIBLE=y, :663 ACPI_SLEEP=y; BUT scripts/build-uki.sh:107-108 (live+installed+recovery) forces `mem_sleep_default=deep`; scripts/mkiso-uefi.sh:31 has no mem_sleep (auto). overlay/etc/bulba/sleep.conf MEM_SLEEP=auto, sleep.conf.d SuspendState=mem. Deep-forced on S3-capable, risky on s2idle-only firmware |
 | 10 Power/chassis | Chassis detection | supported | overlay/usr/bin/bulba-hwdetect chassis from DMI chassis_type (8/9/10/14/31=laptop) |
+| 11 (v2 appendix) Misc/bus | FireWire / IEEE1394 | supported | kernel/config:3192 CONFIG_FIREWIRE=m, :3193-3195 FIREWIRE_OHCI/SBP2/NET=m, :7577 SND_FIREWIRE=y; modules firewire-ohci/sbp2/net/core + snd-firewire-{lib,digi00x,tascam,motu} (8 total; firewire-ohci.ko.zst verified in target 2026-12-13); no firmware needed (OHCI) |
+| 11 (v2 appendix) Misc/bus | CAN bus | partial (kernel supported / partial-userspace) | kernel/config:2084 CAN=m, :2085-2089 CAN_RAW/BCM/GW/J1939/ISOTP=m, :3746 CAN_DEV=m, :3747 CAN_VCAN=m, :3801-3808 GS_USB/PEAK_USB/ESD_USB/KVASER_USB=m; modules can/can-raw/can-bcm/can-gw/can-dev/can-j1939/can-isotp/vcan/gs_usb/peak_usb.ko.zst (can-raw/gs_usb/peak_usb verified 2026-12-13); no firmware generally; no cansend in target (find=0, 2026-12-13) -> partial userspace |
+| 11 (v2 appendix) Misc/bus | DVB / V4L2 tuners | supported-kernel+fw/partial-userspace | kernel/config:6172 DVB_CORE=m, :6312-6356 DVB_USB_V2=m + dozens USB/PCI frontends, :6397,6408 VIDEO_CX23885/SAA7134=m; 67 dvb/tuner modules incl dvb-usb-rtl28xxu.ko.zst (dvb-usb-v2/) + cx23885/dvb-core (rtl28xxu/cx23885 verified 2026-12-13); firmware dvb-fe-xc4000/xc5000*, dvb-usb-dib0700/it9135*, sms1xxx-*dvbt*, v4l-cx23885-avcore-01.fw.zst (dvb-fe-xc4000/dib0700 found in target/lib/firmware 2026-12-13); no dvb tools/tvheadend in target (find=0) -> partial userspace |
+| 11 (v2 appendix) Misc/bus | Thermal throttling | Intel supported / AMD partial | kernel/config:5694 X86_PKG_TEMP_THERMAL=m, :5691 INTEL_POWERCLAMP=m, :5701 INT340X_THERMAL=m, :10866 INTEL_RAPL=m, :709 ACPI_DPTF=y, :682 ACPI_THERMAL=y; 17 modules x86_pkg_temp_thermal/int340*/processor_thermal_* (x86_pkg_temp_thermal.ko.zst verified 2026-12-13); no firmware; AMD only AMD_PMC=m (:9642), AMD_HSMP_* not set (:9635-9636), no amd_energy symbol -> AMD partial |
+| 11 (v2 appendix) Misc/bus | Platform / x86 vendors | supported | kernel/config:9747 IDEAPAD_LAPTOP=m, :9752 THINKPAD_ACPI=m, :9667-9682 DELL_LAPTOP/SMBIOS/WMI=m, :9654 ASUS_WMI=m, :9630 ACER_WMI=m, :9690 HP_WMI=m, :9768 MSI_WMI=m, :9776-9784 Toshiba/Panasonic/Sony=m; 24 modules ideapad-laptop/thinkpad_acpi/dell-wmi*/asus-wmi/acer-wmi.ko.zst (thinkpad_acpi verified 2026-12-13); no firmware; hotkeys/rfkill/charge-limit/privacy drivers |
+| 11 (v2 appendix) Misc/bus | LED / backlight | supported (common) / partial-exotic | kernel/config:7275 BACKLIGHT_CLASS_DEVICE=y, :7282 BACKLIGHT_PWM=m (+~30 chip drivers :7277-7311), :8975 LEDS_CLASS=y, :8976+ LEDS_* series; ~85 led/backlight modules incl gpio_backlight/leds-gpio/dell-wmi-led (gpio_backlight.ko.zst verified 2026-12-13); no firmware; DRM_PANEL_BACKLIGHT_QUIRKS=m (:7062), PANEL_ORIENTATION_QUIRKS=y (:7193) |
+| 11 (v2 appendix) Misc/bus | MEI (Intel ME) | supported | kernel/config:2817 INTEL_MEI=m, :2818-2824 INTEL_MEI_ME/TXE/GSC/HDCP/PXP=m; mei.ko.zst + mei-me.ko.zst verified in target 2026-12-13; ME firmware on-device, none needed |
+| 11 (v2 appendix) Misc/bus | SPI / GPIO / PWM | supported | kernel/config:4911 SPI_MASTER=y, :4932-4934 SPI_INTEL_PCI/PLATFORM=m, SPI_DW_PCI=m, :5067 GPIOLIB=y, :5072 GPIO_CDEV=y, :5089 GPIO_ICH=m, :5083 GPIO_AMDPT=m (76 enabled GPIO symbols), :10804 PWM=y, :10816-10817 PWM_LPSS_PCI/PLATFORM=m; modules spi-intel-pci/platform, gpio-ich/amdpt, pwm-lpss-* verified in target 2026-12-13 (spi-intel-pci/gpio-ich/pwm-lpss-pci found); no firmware (SMBus alone was covered at class 9, I2C_I801=m) |
+| 11 (v2 appendix) Misc/bus | IIO accelerometers / rotation | partial | kernel/config:10029 IIO=m, :10087 HID_SENSOR_ACCEL_3D=m, :10652 HID_SENSOR_DEVICE_ROTATION=m, :10073 BMC150_ACCEL=m, :10076 BMI088_ACCEL=m; modules bmc150-accel-core + hid-sensor-rotation.ko.zst present (both verified 2026-12-13), dozens accel drivers; no iio-sensor-proxy in target (find=0) -> rotation-lock partial userspace |
+| 11 (v2 appendix) Misc/bus | USB-C Type-C / PD / altmode | supported-core+DP / partial-TBT | kernel/config:8867 TYPEC=m, :8868-8876 TCPM/TCPCI/UCSI=m, :8894 TYPEC_MUX_INTEL_PMC=m, :8906 TYPEC_DP_ALTMODE=m; modules typec/typec_ucsi+ucsi_acpi/typec_displayport.ko.zst (typec_ucsi/typec_displayport verified 2026-12-13); TYPEC_TBT_ALTMODE not set (:8908), several muxes not set (:8895-8900); no firmware (Thunderbolt class-10 row != PD/DP-altmode row) |
+| 11 (v2 appendix) Misc/bus | DisplayLink dock (UDL) | partial-UDL | kernel/config:7182 DRM_UDL=m; udl.ko.zst verified in target 2026-12-13 (drivers/gpu/drm/udl/); no evdi module/userspace in target (find=0) -> DL-41xx/DL-5xxx docks unsupported, earlier DL-3xxx kernel-udl path supported |
 
 ## Firmware counts (target/lib/firmware, find -type f)
 
@@ -119,10 +138,22 @@ cirrus=784, ti=302 walk. amd-ucode=6 bins. intel-ucode=0. sof*=MediaTek only.
 - **XE firmware without driver** (fw/xe=10, hw-prune even keeps xe/ for
   Intel GPUs): wasted  (small) but signals intent mismatch.
 - **MT7925 firmware without driver**: same pattern.
-- **nouveau=m AND proprietary nvidia both loadable**: overlay/etc/
-  modprobe.d/nvidia.conf:1-2 sets modeset/fbdev but does NOT blacklist
-  nouveau. NVK and proprietary cannot co-bind one GPU; whichever loads
-  first wins silently. Needs blacklist or explicit choice.
+- **nouveau=m AND proprietary nvidia both loadable — qualified (v1)**:
+  HEAD-tracked overlay lacked a blacklist (`git grep HEAD overlay/`
+  empty for nouveau blacklist; only overlay/etc/modprobe.d/nvidia.conf:1-2
+  modeset/fbdev tracked at HEAD, git ls-files confirms). But the TARGET
+  image already had a buildroot-generated bulba-nvidia.conf blacklist
+  (v1 evidence: target/etc/modprobe.d/bulba-nvidia.conf:1 `blacklist
+  nouveau`, mtime 2026-11-30 predating the audit), so "first binder
+  wins silently" did not hold for the shipped target image. Overlay now
+  ships bulba-nvidia.conf superset (nvidia-conflict pipeline): verified
+  2026-12-13, overlay/etc/modprobe.d/bulba-nvidia.conf:8 `blacklist
+  nouveau` (+ options nouveau modeset=0 :9, blacklist nvidiafb :10,
+  options nvidia-drm modeset=1 :11), identical 589-byte copy in
+  buildroot/output/target/etc/modprobe.d/bulba-nvidia.conf. Residual:
+  bulba-nvidia.conf is untracked at HEAD (WT only) — commit it so a
+  clean rebuild keeps the blacklist; NVK/proprietary still cannot
+  co-bind one GPU, the file forces the proprietary default.
 - **mem_sleep_default=deep forced** on all UKI entries
   (build-uki.sh:107-108,117) vs auto in mkiso-uefi.sh:31: inconsistent;
   s2idle-only machines risk failed suspend.
@@ -131,7 +162,8 @@ cirrus=784, ti=302 walk. amd-ucode=6 bins. intel-ucode=0. sof*=MediaTek only.
   leaving dangling top-level iwlwifi-*.ucode symlinks; rtlwifi/ dir is
   never pruned. Prune logic: overlay/usr/bin/bulba-hw-prune tail.
 - **NetworkManager + systemd-networkd both enabled**
-  (defconfig:104-105 + :155): two network managers present; overlay
+  (HEAD defconfig:103 SYSTEMD_NETWORKD + :155 NETWORK_MANAGER; see
+  header HEAD-pin note): two network managers present; overlay
   wait-online drop-ins for both. Coordination/conflict risk.
 - **nowatchdog on every cmdline** nullifies WATCHDOG=y/ACPI_WATCHDOG=y
   until removed; intentional for live, questionable for installed UKI.
