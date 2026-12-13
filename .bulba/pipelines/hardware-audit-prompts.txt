@@ -1,6 +1,6 @@
-===== stage 3 'verify' - agent v1 (1 of 2) =====
+===== stage 4 'verify' - agent v1 (1 of 2) =====
 Dispatch as: bulba-reviewer (fresh context, read-only)
-Task hardware-coverage-audit - stage 3 'verify' (parallel) - agent v1 (1 of 2)
+Task hardware-coverage-audit - stage 4 'verify' (parallel) - agent v1 (1 of 2)
 
 ANGLE: claims against code tests tampering
 You own only this angle. Other agents cover different angles; do not duplicate them.
@@ -13,13 +13,16 @@ RULES
 - incomplete does not count as a pass; the stage stays open.
 
 PREVIOUS STAGE REPORTS (claims to verify, not truth)
-### f2 - repin defconfig refs libcamera literal nouveau historical
-# hardware-audit fix2 f2 (general) — implementer report
+### f3 - flip verdicts microcode SOF XE MT7925 FORCE_PROBE post-4122 pins
+# hardware-audit fix3 f3 (general) — implementer report
 
-Agent: f2
+Flips/pins fixed docs/HARDWARE.md only (72 insertions56 deletions1 file) Own recounts start df48G avail develop kernel/config12416 lines sha256330d0704… defconfig201 lines.
+Ref table old→new Intel microcode row31 absent→supported-config defconfig:132 BR2_PACKAGE_INTEL_MICROCODE=y target intel-ucode=156 files (own find -type f) Intel SOF row60 absent→supported-config defconfig:133 BR2_PACKAGE_SOF_FIRMWARE=y sof-firmware2026.09.2/sof-bin-2026.09.2 intel/sof28 sof-ipc430 sof-ipc4-lib11 sof-ipc4-tplg247 sof-tplg295 (611 path files) Intel Xe row33 absent→config supported/image modules pending rebuild kernel/config:7191 CONFIG_DRM_XE=m xe.ko=0 xe_dri.so=0 current target MT7925 row44 absent→config supported/image modules pending rebuild kernel/config:4122 COMMON=m :4123 E=m :4124 U=m mt7925*.ko=0 fw3 files FORCE_PROBE force-probe="*"@7110→CONFIG_DRM_I915_FORCE_PROBE=""@7111 ATS-M manual xe.force_probe=<id>+i915.force_probe='!<id>' (or i915 only tainted) Post-4122 pins scripted+1 on124 colon refs (35 lines) range ends included already-correct IPU refs kept (:9551 STAGING_MEDIA :9557 VIDEO_IPU3_IMGU :6438/:9558 IPU6/7) Verified DVB_CORE6173 X86_PKG_TEMP_THERMAL5695 BACKLIGHT_CLASS_DEVICE7276 SPI_MASTER4912 IIO10030 TYPEC8868 DRM_UDL7183 IDEAPAD_LAPTOP9748 plus~29 appendix/pre-existing symbols Counts:90-95 walk6860→7706 (files+symlinks) top750→751 (101 dirs) du832M→906M intel384→995 type-f intel-ucode0→156 sof dir counts above Header snapshot note added verbatim "config verdicts = HEAD kernel/config+defconfig; target-module presence = buildroot/output at recount timestamp2026-12-13T09:47Z" kernel/linux-7.3.6/.config noted pre-rebuild snapshot (still XE-not-set:7190).
+
+Agent: f3
 Status: PASS
-Evidence: docs/HARDWARE.md only 29 insertions/28 deletions Ground truth at execution differed dispatch text HEAD now9e5faba (57ff809 landed after prompt written) defconfig201 lines kernel/config12416 lines WT identical HEAD both (git diff HEAD empty) Pinned own greps not stale expected values Verification python script all symbol-line asserts PASS stale tokens (127/103/129/141/155 192 lines libcamera*=0 2026-11-30) absent markdown parse PASS git diff --check OK df49G avail.
-Report Ref table old→new Header lines192→201 AMD_UCODE127→131 SYSTEMD_NETWORKD105 body/103 risk→105 everywhere LINUX_FIRMWARE_XE129→135 MT7925 fw141→147 NETWORK_MANAGER155→164 NFTABLES unnumbered footnote→49 INTEL_MICROCODE not pinned→132 SOF_FIRMWARE not pinned→133 XFSPROGS not pinned→149 SYSTEMD_RFKILL not pinned→110 RADEONSI/VULKAN AMD77/81→79/83 VULKAN NOUVEAU83→85 NVIDIA block90-95→92-96 VIRGL/SWRAST159/80→168/82 iwlwifi selects131-134→137-140 ath selects135-136→141-142 RTW fw137-138→143-144 BLUEZ5_UTILS117→120 ALSA/PIPEWIRE block108-114→111-116 PIPEWIRE_V4L2 113→116 Firmware range18 selects125-142→20 lines128-147 Kernel header12415 sha d7b16e55→12416 sha330d0704 STAGING_MEDIA9550→9551 VIDEO_IPU3_IMGU9556→9557 IPU6/IPU7 not set6437/9557→6438/9558 libcamera literal libcamera*=0→libcamera.so*=0 plus WirePlumber scripts dir note Nouveau leg target:1+mtime2026-11-30→marked historical/superseded current overlay-identical target:8 docs/HARDWARE.md only WT-divergence footnote removed (inserts now committed HEAD including SYSTEMD_RFKILL110 shifted post-105 refs by one versus dispatch text) Kernel IPU note now states WT==HEAD hw-gaps MT7925+1 line included since edit committed not WT-only Risks outside angle not rewritten hw-gaps commit57ff809 also flipped DRM_XE MT7925E/U FORCE_PROBE verdicts shifted other post-4122 kernel refs by one current target now contains intel/sof+intel-ucode dirs against rows31/60 those need separate follow-up pass bulba-nvidia.conf remains untracked at HEAD doc residual about committing it still stands.
+Evidence: python assert script /tmp/opencode/f3_hardware_check.py rc0 105 PASS/0 FAIL (37-symbol ref table incl all shifted+IPU defconfig132/133/135/147 verdict/stale strings generic colon-ref sweep python-markdown tables parse) recounts intel-ucode156 intel sof dirs28/30/11/247/295=611 xe.ko0 xe_dri.so0 mt7925 ko0 walk7706 ko.zst5681 git diff --check OK git diff --stat -- docs/HARDWARE.md1 file72+/56− No git commit/push/reset/checkout.
+Report docs/HARDWARE.md only changed by this agent (other dirty files git status pre-existing) Risks XE/MT7925 remain config-only until rebuild lands xe.ko/mt7925.ko target (no runtime/boot claim) linux-7.3.6/.config stale pre-flip values retained snapshot evidence not config verdicts.
 
 Reply: findings first (path:line, what breaks, why), then exactly:
 Agent: v1
@@ -27,9 +30,9 @@ Status: PASS | ISSUES | incomplete
 Evidence: <commands and pass/fail/skip counts>
 Issues: <numbered list, or none>
 
-===== stage 3 'verify' - agent v2 (2 of 2) =====
+===== stage 4 'verify' - agent v2 (2 of 2) =====
 Dispatch as: bulba-verifier (fresh context, read-only)
-Task hardware-coverage-audit - stage 3 'verify' (parallel) - agent v2 (2 of 2)
+Task hardware-coverage-audit - stage 4 'verify' (parallel) - agent v2 (2 of 2)
 
 ANGLE: behaviour under false coverage module built not loaded
 You own only this angle. Other agents cover different angles; do not duplicate them.
@@ -42,13 +45,16 @@ RULES
 - incomplete does not count as a pass; the stage stays open.
 
 PREVIOUS STAGE REPORTS (claims to verify, not truth)
-### f2 - repin defconfig refs libcamera literal nouveau historical
-# hardware-audit fix2 f2 (general) — implementer report
+### f3 - flip verdicts microcode SOF XE MT7925 FORCE_PROBE post-4122 pins
+# hardware-audit fix3 f3 (general) — implementer report
 
-Agent: f2
+Flips/pins fixed docs/HARDWARE.md only (72 insertions56 deletions1 file) Own recounts start df48G avail develop kernel/config12416 lines sha256330d0704… defconfig201 lines.
+Ref table old→new Intel microcode row31 absent→supported-config defconfig:132 BR2_PACKAGE_INTEL_MICROCODE=y target intel-ucode=156 files (own find -type f) Intel SOF row60 absent→supported-config defconfig:133 BR2_PACKAGE_SOF_FIRMWARE=y sof-firmware2026.09.2/sof-bin-2026.09.2 intel/sof28 sof-ipc430 sof-ipc4-lib11 sof-ipc4-tplg247 sof-tplg295 (611 path files) Intel Xe row33 absent→config supported/image modules pending rebuild kernel/config:7191 CONFIG_DRM_XE=m xe.ko=0 xe_dri.so=0 current target MT7925 row44 absent→config supported/image modules pending rebuild kernel/config:4122 COMMON=m :4123 E=m :4124 U=m mt7925*.ko=0 fw3 files FORCE_PROBE force-probe="*"@7110→CONFIG_DRM_I915_FORCE_PROBE=""@7111 ATS-M manual xe.force_probe=<id>+i915.force_probe='!<id>' (or i915 only tainted) Post-4122 pins scripted+1 on124 colon refs (35 lines) range ends included already-correct IPU refs kept (:9551 STAGING_MEDIA :9557 VIDEO_IPU3_IMGU :6438/:9558 IPU6/7) Verified DVB_CORE6173 X86_PKG_TEMP_THERMAL5695 BACKLIGHT_CLASS_DEVICE7276 SPI_MASTER4912 IIO10030 TYPEC8868 DRM_UDL7183 IDEAPAD_LAPTOP9748 plus~29 appendix/pre-existing symbols Counts:90-95 walk6860→7706 (files+symlinks) top750→751 (101 dirs) du832M→906M intel384→995 type-f intel-ucode0→156 sof dir counts above Header snapshot note added verbatim "config verdicts = HEAD kernel/config+defconfig; target-module presence = buildroot/output at recount timestamp2026-12-13T09:47Z" kernel/linux-7.3.6/.config noted pre-rebuild snapshot (still XE-not-set:7190).
+
+Agent: f3
 Status: PASS
-Evidence: docs/HARDWARE.md only 29 insertions/28 deletions Ground truth at execution differed dispatch text HEAD now9e5faba (57ff809 landed after prompt written) defconfig201 lines kernel/config12416 lines WT identical HEAD both (git diff HEAD empty) Pinned own greps not stale expected values Verification python script all symbol-line asserts PASS stale tokens (127/103/129/141/155 192 lines libcamera*=0 2026-11-30) absent markdown parse PASS git diff --check OK df49G avail.
-Report Ref table old→new Header lines192→201 AMD_UCODE127→131 SYSTEMD_NETWORKD105 body/103 risk→105 everywhere LINUX_FIRMWARE_XE129→135 MT7925 fw141→147 NETWORK_MANAGER155→164 NFTABLES unnumbered footnote→49 INTEL_MICROCODE not pinned→132 SOF_FIRMWARE not pinned→133 XFSPROGS not pinned→149 SYSTEMD_RFKILL not pinned→110 RADEONSI/VULKAN AMD77/81→79/83 VULKAN NOUVEAU83→85 NVIDIA block90-95→92-96 VIRGL/SWRAST159/80→168/82 iwlwifi selects131-134→137-140 ath selects135-136→141-142 RTW fw137-138→143-144 BLUEZ5_UTILS117→120 ALSA/PIPEWIRE block108-114→111-116 PIPEWIRE_V4L2 113→116 Firmware range18 selects125-142→20 lines128-147 Kernel header12415 sha d7b16e55→12416 sha330d0704 STAGING_MEDIA9550→9551 VIDEO_IPU3_IMGU9556→9557 IPU6/IPU7 not set6437/9557→6438/9558 libcamera literal libcamera*=0→libcamera.so*=0 plus WirePlumber scripts dir note Nouveau leg target:1+mtime2026-11-30→marked historical/superseded current overlay-identical target:8 docs/HARDWARE.md only WT-divergence footnote removed (inserts now committed HEAD including SYSTEMD_RFKILL110 shifted post-105 refs by one versus dispatch text) Kernel IPU note now states WT==HEAD hw-gaps MT7925+1 line included since edit committed not WT-only Risks outside angle not rewritten hw-gaps commit57ff809 also flipped DRM_XE MT7925E/U FORCE_PROBE verdicts shifted other post-4122 kernel refs by one current target now contains intel/sof+intel-ucode dirs against rows31/60 those need separate follow-up pass bulba-nvidia.conf remains untracked at HEAD doc residual about committing it still stands.
+Evidence: python assert script /tmp/opencode/f3_hardware_check.py rc0 105 PASS/0 FAIL (37-symbol ref table incl all shifted+IPU defconfig132/133/135/147 verdict/stale strings generic colon-ref sweep python-markdown tables parse) recounts intel-ucode156 intel sof dirs28/30/11/247/295=611 xe.ko0 xe_dri.so0 mt7925 ko0 walk7706 ko.zst5681 git diff --check OK git diff --stat -- docs/HARDWARE.md1 file72+/56− No git commit/push/reset/checkout.
+Report docs/HARDWARE.md only changed by this agent (other dirty files git status pre-existing) Risks XE/MT7925 remain config-only until rebuild lands xe.ko/mt7925.ko target (no runtime/boot claim) linux-7.3.6/.config stale pre-flip values retained snapshot evidence not config verdicts.
 
 Reply: findings first (path:line, what breaks, why), then exactly:
 Agent: v2
