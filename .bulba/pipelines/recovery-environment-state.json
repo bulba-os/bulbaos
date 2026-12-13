@@ -1,6 +1,6 @@
 {
   "task": "recovery-environment",
-  "stage": 2,
+  "stage": 3,
   "agents": {
     "i1": {
       "status": "done",
@@ -13,9 +13,9 @@
       "report": ".bulba/pipelines/recovery-environment-v1.md"
     },
     "v2": {
-      "status": "pending",
-      "verdict": "",
-      "report": ""
+      "status": "done",
+      "verdict": "PASS",
+      "report": ".bulba/pipelines/recovery-environment-v2.md"
     },
     "f1": {
       "status": "done",
