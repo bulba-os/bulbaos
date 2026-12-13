@@ -165,6 +165,7 @@ impl<BackendData: Backend> CompositorHandler for AnvilState<BackendData> {
             }
             if let Some(window) = self.window_for_surface(&root) {
                 window.0.on_commit();
+                recenter_oobe_window(&mut self.space, &window);
 
                 if &root == surface {
                     let buffer_offset = with_states(surface, |states| {
@@ -275,6 +276,9 @@ impl<BackendData: Backend> AnvilState<BackendData> {
 pub struct SurfaceData {
     pub geometry: Option<Rectangle<i32, Logical>>,
     pub resize_state: ResizeState,
+    /// The OOBE window was centred while its geometry was still 0x0, so the
+    /// first commit with a real size has to re-centre it.
+    pub oobe_recenter: bool,
 }
 
 fn ensure_initial_configure(
@@ -408,6 +412,86 @@ pub(crate) fn place_window(
     ))
 }
 
+/// Output area available to windows: the output geometry below any shell
+/// layer surfaces.
+fn output_placement_geometry(
+    space: &Space<WindowElement>,
+    output: &Output,
+) -> Option<Rectangle<i32, Logical>> {
+    let geo = space.output_geometry(output)?;
+    let map = layer_map_for_output(output);
+    let zone = map.non_exclusive_zone();
+    Some(Rectangle::new(geo.loc + zone.loc, zone.size))
+}
+
+fn set_oobe_recenter(window: &WindowElement) {
+    let Some(surface) = window.wl_surface() else {
+        return;
+    };
+    with_states(surface.as_ref(), |states| {
+        states
+            .data_map
+            .insert_if_missing(|| RefCell::new(SurfaceData::default()));
+        if let Some(data) = states.data_map.get::<RefCell<SurfaceData>>() {
+            data.borrow_mut().oobe_recenter = true;
+        }
+    });
+}
+
+/// The OOBE window is mapped before its first configure, when its geometry is
+/// still 0x0, which puts its top-left corner at the output centre. Once the
+/// client commits a real size, put it back at the centre of the output.
+///
+/// Called from the commit handler after the window bbox was refreshed: the
+/// post-commit hook in `xdg.rs` runs before the buffer handler, so the window
+/// geometry there is still the previous (zero) size.
+fn recenter_oobe_window(space: &mut Space<WindowElement>, window: &WindowElement) {
+    let Some(surface) = window.wl_surface() else {
+        return;
+    };
+    let pending = with_states(surface.as_ref(), |states| {
+        states
+            .data_map
+            .get::<RefCell<SurfaceData>>()
+            .is_some_and(|data| data.borrow().oobe_recenter)
+    });
+    if !pending || !crate::splash::oobe_mode_active() {
+        return;
+    }
+
+    let size = window.geometry().size;
+    if size.w <= 0 || size.h <= 0 {
+        return;
+    }
+
+    let output = space
+        .outputs_for_element(window)
+        .first()
+        .cloned()
+        .or_else(|| space.outputs().next().cloned());
+    let Some(output) = output else {
+        return;
+    };
+    let Some(output_geometry) = output_placement_geometry(space, &output) else {
+        return;
+    };
+
+    let location = output_geometry.loc + place_window(output_geometry.size, size, 0);
+    space.map_element(window.clone(), location, false);
+    with_states(surface.as_ref(), |states| {
+        if let Some(data) = states.data_map.get::<RefCell<SurfaceData>>() {
+            data.borrow_mut().oobe_recenter = false;
+        }
+    });
+    tracing::debug!(
+        "oobe recentred to {},{} size {}x{}",
+        location.x,
+        location.y,
+        size.w,
+        size.h
+    );
+}
+
 fn clamp_axis(value: i32, window: i32, output: i32, start_margin: i32) -> i32 {
     // Keep the window on the output; a window bigger than the output is pinned.
     let end = output - window;
@@ -448,12 +532,8 @@ pub(crate) fn place_new_window(
         .or_else(|| space.outputs().next())
         .cloned();
     let output_geometry = output
-        .and_then(|o| {
-            let geo = space.output_geometry(&o)?;
-            let map = layer_map_for_output(&o);
-            let zone = map.non_exclusive_zone();
-            Some(Rectangle::new(geo.loc + zone.loc, zone.size))
-        })
+        .as_ref()
+        .and_then(|o| output_placement_geometry(space, o))
         .unwrap_or_else(|| Rectangle::from_size((800, 800).into()));
 
     // set the initial toplevel bounds
@@ -468,9 +548,13 @@ pub(crate) fn place_new_window(
     // cascaded like a desktop window.
     if crate::splash::oobe_mode_active() {
         let size = window.geometry().size;
-        let x = output_geometry.loc.x + ((output_geometry.size.w - size.w) / 2).max(0);
-        let y = output_geometry.loc.y + ((output_geometry.size.h - size.h) / 2).max(0);
-        space.map_element(window.clone(), (x, y), activate);
+        let location = output_geometry.loc + place_window(output_geometry.size, size, 0);
+        space.map_element(window.clone(), location, activate);
+        if size.w == 0 || size.h == 0 {
+            // The client has not configured yet: remember to re-centre once
+            // the first commit reveals the real size.
+            set_oobe_recenter(window);
+        }
         return;
     }
 
@@ -578,6 +662,30 @@ mod tests {
     fn place_window_bigger_than_output_is_pinned_to_zero() {
         assert_eq!(place_window(size(300, 200), size(400, 300), 0), point(0, 0));
         assert_eq!(place_window(size(300, 200), size(400, 300), 3), point(0, 0));
+    }
+
+    #[test]
+    fn place_window_recentres_after_zero_size_configure() {
+        let output = size(1280, 800);
+        // Mapped before the first configure: 0x0 puts the top-left corner at
+        // the output centre.
+        assert_eq!(place_window(output, size(0, 0), 0), point(640, 400));
+        // The first real configure re-centres the OOBE window.
+        assert_eq!(place_window(output, size(638, 398), 0), point(321, 201));
+    }
+
+    #[test]
+    fn place_window_clamps_oversized_window_with_zero_margins() {
+        // Exactly the output size: no margins left, pinned to the origin.
+        assert_eq!(
+            place_window(size(1280, 800), size(1280, 800), 0),
+            point(0, 0)
+        );
+        // Larger than the output: pinned instead of going negative.
+        assert_eq!(
+            place_window(size(1280, 800), size(1400, 900), 0),
+            point(0, 0)
+        );
     }
 
     #[test]

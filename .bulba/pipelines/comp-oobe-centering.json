@@ -1,0 +1,12 @@
+{
+  "task": "comp-oobe-centering",
+  "stages": [
+    {"name": "implement", "parallel": false, "agents": [
+      {"id": "i1", "angle": "recentre oobe first commit real size clamp"}
+    ]},
+    {"name": "verify", "parallel": true, "agents": [
+      {"id": "v1", "angle": "claims against code tests tampering"},
+      {"id": "v2", "angle": "behaviour under oversized exact output multi output no oobe"}
+    ]}
+  ]
+}
