@@ -13,8 +13,8 @@
       "report": ".bulba/pipelines/macbook-research-r25.md"
     },
     "v1": {
-      "status": "pending",
-      "verdict": "",
+      "status": "done",
+      "verdict": "incomplete",
       "report": ""
     },
     "v2": {
