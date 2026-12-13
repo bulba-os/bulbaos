@@ -28,6 +28,21 @@ splash_progress() {
 rm -f /run/bulba/splash-done 2>/dev/null || true
 splash_progress 10
 
+# OOBE exclusivity: while setup is pending (no oobe-done marker, the same
+# condition the launch below uses) bulba-comp must know before it starts
+# so it paints the wallpaper behind OOBE instead of the bare clear
+# colour. The shell is not launched in this state at all.
+mkdir -p /run/bulba 2>/dev/null || true
+rm -f /run/bulba/oobe-mode "$XDG_RUNTIME_DIR/bulba-oobe-mode" 2>/dev/null || true
+if [ ! -f /etc/bulba/oobe-done ]; then
+	# touch, not `: >`: a failed redirection on the special builtin
+	# `:` exits this shell even with || true, and the installed
+	# session runs as bulba, who cannot create /run/bulba at all.
+	# The runtime-dir copy is the one comp can rely on there.
+	touch /run/bulba/oobe-mode 2>/dev/null || true
+	touch "$XDG_RUNTIME_DIR/bulba-oobe-mode" 2>/dev/null || true
+fi
+
 bulba-comp --tty-udev >"$XDG_RUNTIME_DIR/bulba-comp.log" 2>&1 &
 COMP=$!
 trap 'kill "$COMP" 2>/dev/null || true' EXIT INT TERM
@@ -70,8 +85,30 @@ splash_progress 30
 splash_progress 60
 
 if [ ! -f /etc/bulba/oobe-done ]; then
-	dbus-run-session -- bulba-oobe >"$XDG_RUNTIME_DIR/bulba-oobe.log" 2>&1
-	[ -f /etc/bulba/oobe-done ] || exit 1
+	# OOBE is the only window: run it in the foreground and never fall
+	# through to the shell while setup is pending. A crash/exit without
+	# the done marker relaunches OOBE (bounded, comp-start style); past
+	# the bound the session fails and systemd restarts it, still
+	# without a shell.
+	OOBE_TRIES=0
+	while [ ! -f /etc/bulba/oobe-done ]; do
+		OOBE_RC=0
+		dbus-run-session -- bulba-oobe >>"$XDG_RUNTIME_DIR/bulba-oobe.log" 2>&1 || OOBE_RC=$?
+		if [ -f /etc/bulba/oobe-done ]; then
+			break
+		fi
+		OOBE_TRIES=$((OOBE_TRIES + 1))
+		if [ "$OOBE_TRIES" -ge 10 ]; then
+			echo "bulba-session: bulba-oobe did not complete setup after $OOBE_TRIES attempts (last exit $OOBE_RC)" >&2
+			exit 1
+		fi
+		sleep 1
+	done
+	# Setup is done, but this session still runs as the locked
+	# placeholder user: oobe-apply only writes the User= drop-in for
+	# the next start. Restart the session so the shell, keyboard
+	# layout and HOME all belong to the account just created.
+	rm -f /run/bulba/oobe-mode "$XDG_RUNTIME_DIR/bulba-oobe-mode" 2>/dev/null || true
 	splash_progress 90
 	splash_progress 100
 	touch /run/bulba/splash-done 2>/dev/null || true

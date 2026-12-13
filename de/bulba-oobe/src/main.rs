@@ -75,6 +75,21 @@ fn main() -> glib::ExitCode {
             .default_width(920)
             .default_height(640)
             .build();
+        // Sole window while setup is pending: no close button, and a
+        // close request (titlebar, Super+Q via the compositor's xdg
+        // close) is stopped until finish_page sets setup_complete.
+        window.set_deletable(false);
+        let setup_complete = Rc::new(Cell::new(false));
+        {
+            let complete = setup_complete.clone();
+            window.connect_close_request(move |_| {
+                if complete.get() {
+                    glib::Propagation::Proceed
+                } else {
+                    glib::Propagation::Stop
+                }
+            });
+        }
 
         let provider = gtk::CssProvider::new();
         provider.load_from_data(CSS);
@@ -93,11 +108,12 @@ fn main() -> glib::ExitCode {
             let nav = nav.clone();
             let state = state.clone();
             let rebuild_slot = Rc::downgrade(&rebuild_slot);
+            let setup_complete = setup_complete.clone();
             Rc::new(move || {
                 let language = state.borrow().language;
                 window.set_title(Some(language.text(Key::WindowTitle)));
 
-                let (finish, finish_ready) = finish_page(&window, &app, language);
+                let (finish, finish_ready) = finish_page(&window, &app, &setup_complete, language);
                 let account = account_page(
                     &window,
                     &state,
@@ -121,7 +137,11 @@ fn main() -> glib::ExitCode {
                 let welcome =
                     welcome_page(&state, &nav, keyboard.clone(), language, on_language_change);
 
-                nav.replace(&[welcome, keyboard, network, account, finish]);
+                // replace() leaves the LAST page visible (Finish);
+                // pop back so startup lands on Welcome.
+                let pages = [welcome.clone(), keyboard, network, account, finish];
+                nav.replace(&pages);
+                nav.pop_to_page(&welcome);
             })
         };
         *rebuild_slot.borrow_mut() = Some(rebuild.clone());
@@ -180,32 +200,54 @@ fn show_error(window: &adw::ApplicationWindow, language: Language, title: &str, 
     dialog.present();
 }
 
+fn hero_picture(bytes: &'static [u8]) -> gtk::Picture {
+    let picture = gtk::Picture::new();
+    if let Ok(texture) = gtk::gdk::Texture::from_bytes(&glib::Bytes::from_static(bytes)) {
+        picture.set_paintable(Some(&texture));
+    }
+    picture.set_content_fit(gtk::ContentFit::Contain);
+    picture.set_size_request(-1, 120);
+    picture.set_halign(gtk::Align::End);
+    picture.set_valign(gtk::Align::Center);
+    picture
+}
+
 fn wizard_shell(
     title: &str,
     subtitle: &str,
+    hero: Option<&'static [u8]>,
     body: impl IsA<gtk::Widget>,
     feedback: Option<gtk::Box>,
     primary: Option<gtk::Button>,
     secondary: Option<gtk::Button>,
 ) -> gtk::Box {
-    let root = gtk::Box::new(gtk::Orientation::Vertical, 24);
+    let root = gtk::Box::new(gtk::Orientation::Vertical, 16);
     root.set_hexpand(true);
     root.set_vexpand(true);
-    root.set_margin_top(32);
-    root.set_margin_bottom(32);
+    root.set_margin_top(24);
+    root.set_margin_bottom(24);
     root.set_margin_start(32);
     root.set_margin_end(32);
 
     let heading = gtk::Label::new(Some(title));
     heading.add_css_class("title-1");
     heading.set_xalign(0.0);
-    root.append(&heading);
 
     let description = gtk::Label::new(Some(subtitle));
     description.add_css_class("dim-label");
     description.set_wrap(true);
     description.set_xalign(0.0);
-    root.append(&description);
+
+    let texts = gtk::Box::new(gtk::Orientation::Vertical, 6);
+    texts.set_hexpand(true);
+    texts.append(&heading);
+    texts.append(&description);
+    let header = gtk::Box::new(gtk::Orientation::Horizontal, 16);
+    header.append(&texts);
+    if let Some(bytes) = hero {
+        header.append(&hero_picture(bytes));
+    }
+    root.append(&header);
 
     body.set_hexpand(true);
     body.set_vexpand(true);
@@ -281,6 +323,7 @@ fn welcome_page(
     let root = wizard_shell(
         selected_language.text(Key::WindowTitle),
         selected_language.text(Key::WelcomeDescription),
+        Some(include_bytes!("../../assets/illustrations/welcome.svg")),
         page,
         Some(feedback),
         Some(next.clone()),
@@ -360,6 +403,7 @@ fn keyboard_page(
     let root = wizard_shell(
         language.text(Key::Keyboard),
         language.text(Key::KeyboardDescription),
+        Some(include_bytes!("../../assets/illustrations/keyboard.svg")),
         page,
         None,
         Some(next.clone()),
@@ -435,6 +479,7 @@ fn network_page(
     let root = wizard_shell(
         language.text(Key::Network),
         language.text(Key::NetworkDescription),
+        Some(include_bytes!("../../assets/illustrations/network.svg")),
         body,
         None,
         Some(next.clone()),
@@ -827,6 +872,7 @@ fn account_page(
     let root = wizard_shell(
         language.text(Key::Account),
         language.text(Key::AccountDescription),
+        Some(include_bytes!("../../assets/illustrations/account.svg")),
         page,
         Some(feedback),
         Some(next.clone()),
@@ -904,6 +950,7 @@ fn account_page(
 fn finish_page(
     window: &adw::ApplicationWindow,
     app: &adw::Application,
+    setup_complete: &Rc<Cell<bool>>,
     language: Language,
 ) -> (adw::NavigationPage, gtk::Button) {
     let body = gtk::Box::new(gtk::Orientation::Vertical, 12);
@@ -922,6 +969,7 @@ fn finish_page(
     let root = wizard_shell(
         language.text(Key::Finish),
         language.text(Key::FinishDescription),
+        Some(include_bytes!("../../assets/illustrations/finish.svg")),
         body,
         None,
         Some(finish.clone()),
@@ -930,6 +978,7 @@ fn finish_page(
 
     let app_weak = app.downgrade();
     let window = window.clone();
+    let setup_complete = setup_complete.clone();
     let pending_finish = finish.clone();
     finish.connect_clicked(move |_| {
         if !Path::new(DONE_PATH).exists() {
@@ -944,6 +993,8 @@ fn finish_page(
         }
         pending_finish.set_sensitive(false);
         status.set_text(language.text(Key::OnboardingComplete));
+        setup_complete.set(true);
+        window.set_deletable(true);
         if let Some(app) = app_weak.upgrade() {
             app.quit();
         }
