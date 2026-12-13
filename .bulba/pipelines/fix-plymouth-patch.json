@@ -32,6 +32,16 @@
       ]
     },
     {
+      "name": "fix3",
+      "parallel": false,
+      "agents": [
+        {
+          "id": "f3",
+          "angle": "patch set integrity dedup 0004 libadwaita patch reverse output"
+        }
+      ]
+    },
+    {
       "name": "verify",
       "parallel": true,
       "agents": [
