@@ -26,6 +26,11 @@
       "status": "done",
       "verdict": "PASS",
       "report": ".bulba/pipelines/hardware-audit-f2.md"
+    },
+    "f3": {
+      "status": "pending",
+      "verdict": "",
+      "report": ""
     }
   }
 }
