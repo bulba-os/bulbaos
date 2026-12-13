@@ -21,6 +21,7 @@ delay=
 #   MEM_SLEEP=auto|deep|shallow|s2idle
 #   HIBERNATE_DELAY=<one systemd span token starting with a digit, e.g. 3h>
 #   USB_WAKE=keep|mask
+#   EC_NO_WAKEUP=0|1  (matched quirk only; semantics table at wake_lockdown)
 #   EVIDENCE=<free text: both-arms test evidence>  (warn if matched w/o)
 # Legacy lowercase mem=/delay= aliases accepted. Unknown keys, malformed
 # lines and invalid values are ignored and counted (quirk_ignored), never
@@ -40,6 +41,7 @@ quirk_file=
 quirk_label=none
 quirk_ignored=0
 qk_no_evidence=0
+EC_NO_WAKEUP= # matched-quirk only: init after sleep.conf on purpose, quirk may set 0|1
 qk_match=
 qk_cr=$(printf '\r')
 qk_tab=$(printf '\t')
@@ -162,6 +164,11 @@ if [ -n "$qk_match" ]; then
 			keep | mask) USB_WAKE=$qk_val ;;
 			*) quirk_ignored=$((quirk_ignored + 1)) ;;
 			esac ;;
+		EC_NO_WAKEUP)
+			case "$qk_val" in
+			0 | 1) EC_NO_WAKEUP=$qk_val ;;
+			*) quirk_ignored=$((quirk_ignored + 1)) ;;
+			esac ;;
 		*) quirk_ignored=$((quirk_ignored + 1)) ;;
 		esac
 	done < "$quirk_file"
@@ -208,6 +215,23 @@ effective_delay() {
 #   entry reads *enabled; the result is disabled. A literal "disabled" write
 #   matches no device. Already-*disabled entries are never written (that
 #   would enable them). Runs on AC and battery.
+# - EC_NO_WAKEUP (F20 consumer slice; matched quirk only, tri-state;
+#   AC and battery behave the same in both legs below):
+#   unset (absent/invalid-ignored): F19 generic above - EC* masked like
+#     any non-keep ACPI entry; /sys/module/acpi/parameters/ec_no_wakeup
+#     left exactly as boot/DMI/cmdline set it.
+#   1: EC* masked (same /proc outcome as unset) AND write 1 to that
+#     module param if present (driver ec.c: ec_no_wakeup masks the EC
+#     GPE at suspend_noirq and blocks acpi_ec_mark_gpe_for_wake for
+#     suspend-to-idle; module_param bool 0644, verified CONFIG_ACPI_EC=y).
+#   0: EC* exempt from generic masking (kept enabled; models measured
+#     to need EC wake) AND write 0 to the module param if present.
+#   /proc leg obeys the toggle ABI for every state incl. 1: an already
+#   *disabled EC entry is never written (that would enable it); the
+#   module-param leg still applies. Per-model cmdline acpi.ec_no_wakeup=1
+#   generation (installer/UKI) is NOT implemented here: the cmdline is
+#   fixed+signed at build, so per-model cmdline needs UKI regen (F20-full
+#   deferred HW gate; no drain claim is made from this runtime slice).
 # - sysfs power/wakeup: battery (ac=0) only. Net devices and USB HID devices
 #   get "disabled"; on AC they are left as-is. USB HID wake stays enabled
 #   when BULBA_USB_WAKE=keep or USB_WAKE=keep|1|on (sleep.conf/quirk).
@@ -257,6 +281,22 @@ wake_lockdown() {
 	done
 	echo "sleep: wake-inventory acpi_total=$wl_a_total acpi_enabled=$wl_a_enabled sysfs_total=$wl_s_total sysfs_enabled=$wl_s_enabled net_total=$wl_n_total net_enabled=$wl_n_enabled ac=$ac"
 
+	wl_ecp=na
+	if [ -n "$EC_NO_WAKEUP" ]; then
+		if [ -f /sys/module/acpi/parameters/ec_no_wakeup ]; then
+			if printf '%s\n' "$EC_NO_WAKEUP" > /sys/module/acpi/parameters/ec_no_wakeup 2>/dev/null; then
+				wl_ecp=ok
+			else
+				wl_ecp=fail; wl_skip=$((wl_skip + 1))
+			fi
+		else
+			wl_ecp=absent; wl_skip=$((wl_skip + 1))
+		fi
+	fi
+	if [ -n "$quirk_file" ]; then
+		echo "sleep: wake-ec ec_no_wakeup=${EC_NO_WAKEUP:-unset} param=$wl_ecp"
+	fi
+
 	if [ -f /proc/acpi/wakeup ]; then
 		while read -r wl_dev _ wl_status _ || [ -n "${wl_dev:-}" ]; do
 			case "$wl_status" in
@@ -265,6 +305,7 @@ wake_lockdown() {
 			esac
 			case "$wl_dev" in
 			LID*|PWRB*|RTC*) continue ;;
+			EC*) [ "$EC_NO_WAKEUP" = 0 ] && continue ;;
 			esac
 			wl_todo="$wl_todo $wl_dev"
 		done < /proc/acpi/wakeup
@@ -408,6 +449,7 @@ status)
 	echo "HibernateDelaySec=$(effective_delay)"
 	echo "quirk=$quirk_label"
 	[ -n "$quirk_file" ] && echo "quirk_ignored=$quirk_ignored"
+	[ -n "$quirk_file" ] && echo "ec_no_wakeup=${EC_NO_WAKEUP:-unset}"
 	cat /etc/systemd/sleep.conf.d/zz-bulba-local.conf 2>/dev/null
 	/usr/bin/bulba-sleep report 2>/dev/null || true ;;
 
