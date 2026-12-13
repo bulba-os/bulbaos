@@ -3,8 +3,8 @@
   "stage": 0,
   "agents": {
     "i1": {
-      "status": "pending",
-      "verdict": "",
+      "status": "done",
+      "verdict": "incomplete",
       "report": ""
     },
     "v1": {
