@@ -1,0 +1,62 @@
+===== stage 2 'verify' - agent v1 (1 of 2) =====
+Dispatch as: bulba-reviewer (fresh context, read-only)
+Task mesa-drift-restore - stage 2 'verify' (parallel) - agent v1 (1 of 2)
+
+ANGLE: claims against code tests tampering
+You own only this angle. Other agents cover different angles; do not duplicate them.
+
+RULES
+- Read-only: never edit, fix, or commit.
+- Run every command yourself. No claim counts without fresh output in your reply.
+- Do not weaken, skip, delete, or xfail a test or fixture.
+- A missing acceptance check is ISSUES. If evidence is unavailable, return incomplete.
+- incomplete does not count as a pass; the stage stays open.
+
+PREVIOUS STAGE REPORTS (claims to verify, not truth)
+### f1 - tracked 0001 deletion hunks mesa patch audit allowlist cleanup
+# mesa-drift fix f1 (general) — implementer report
+
+Extended patches/buildroot/0001-mesa-nvk.patch generated deletion hunks (temp-git pristine+current-0001 committed then git rm two files git diff --cached) 0004 at patches/buildroot/0001-mesa-nvk.patch:193 (index96d1902 55 lines deleted) 0005 at :254 (index af06628 41 lines) git diff --numstat 108 insertions 0 deletions all pre-existing hunks byte-stable Pristine sha256 verified 0004 efbd5bb4… 0005 86738fd1… Cleaned scripts/patch-audit.sh:36 KNOWN_ONLY_IN_PRISTINE=() (stale mesa entries+comment removed +1/-7 logic unchanged) Branch develop no git ops 2 tracked files changed.
+
+Agent: f1
+Status: PASS
+Evidence: Pristine test (tarball extracted /tmp verbatim Makefile-loop paths-adjusted glob order) 9/9 patches applied failed0 diff -r <pristine>/package/mesa3d buildroot/package/mesa3d rc0 both contain only0001–0003+Config.in/mesa3d.hash/mesa3d.mk (0004/0005 absent both) Fresh mesa proof copied buildroot/.config pristine copy symlinked dl ran exactly make -C /tmp/opencode/mesa-f1-test.soSV5C/repo/buildroot-2026.08.2 mesa3d-patch V=1 → make_rc0 log Applying 0001-vc4… Applying 0002-src-util-rand_xor… Applying 0003-Fix-uClibc-build.patch only (no0004/0005/FAILED/.rej) .stamp_patched created Real tree GIT_CEILING_DIRECTORIES=/home/sehaxe/bulbaos git -C buildroot apply --reverse --check --verbose patches/buildroot/0001-mesa-nvk.patch rc0 make configure rc0 make patch-audit rc0 summary identical15286 only-in-tree3 only-in-pristine0 different0 known3 RESULT PASS KNOWN lists only3 configs (mesa entries gone).
+Report Deletion hunks make pristine+tracked patches reproduce tree clean mesa3d build apply only0001–0003 against pinned25.3.5 risk only hunks pin pristine0004/0005 content (tarball revision change fails --check closed desired) Temp proof trees /tmp/opencode (~456M removable).
+
+Reply: findings first (path:line, what breaks, why), then exactly:
+Agent: v1
+Status: PASS | ISSUES | incomplete
+Evidence: <commands and pass/fail/skip counts>
+Issues: <numbered list, or none>
+
+===== stage 2 'verify' - agent v2 (2 of 2) =====
+Dispatch as: bulba-verifier (fresh context, read-only)
+Task mesa-drift-restore - stage 2 'verify' (parallel) - agent v2 (2 of 2)
+
+ANGLE: behaviour under patch audit mesa build configure
+You own only this angle. Other agents cover different angles; do not duplicate them.
+
+RULES
+- Read-only: never edit, fix, or commit.
+- Run every command yourself. No claim counts without fresh output in your reply.
+- Do not weaken, skip, delete, or xfail a test or fixture.
+- A missing acceptance check is ISSUES. If evidence is unavailable, return incomplete.
+- incomplete does not count as a pass; the stage stays open.
+
+PREVIOUS STAGE REPORTS (claims to verify, not truth)
+### f1 - tracked 0001 deletion hunks mesa patch audit allowlist cleanup
+# mesa-drift fix f1 (general) — implementer report
+
+Extended patches/buildroot/0001-mesa-nvk.patch generated deletion hunks (temp-git pristine+current-0001 committed then git rm two files git diff --cached) 0004 at patches/buildroot/0001-mesa-nvk.patch:193 (index96d1902 55 lines deleted) 0005 at :254 (index af06628 41 lines) git diff --numstat 108 insertions 0 deletions all pre-existing hunks byte-stable Pristine sha256 verified 0004 efbd5bb4… 0005 86738fd1… Cleaned scripts/patch-audit.sh:36 KNOWN_ONLY_IN_PRISTINE=() (stale mesa entries+comment removed +1/-7 logic unchanged) Branch develop no git ops 2 tracked files changed.
+
+Agent: f1
+Status: PASS
+Evidence: Pristine test (tarball extracted /tmp verbatim Makefile-loop paths-adjusted glob order) 9/9 patches applied failed0 diff -r <pristine>/package/mesa3d buildroot/package/mesa3d rc0 both contain only0001–0003+Config.in/mesa3d.hash/mesa3d.mk (0004/0005 absent both) Fresh mesa proof copied buildroot/.config pristine copy symlinked dl ran exactly make -C /tmp/opencode/mesa-f1-test.soSV5C/repo/buildroot-2026.08.2 mesa3d-patch V=1 → make_rc0 log Applying 0001-vc4… Applying 0002-src-util-rand_xor… Applying 0003-Fix-uClibc-build.patch only (no0004/0005/FAILED/.rej) .stamp_patched created Real tree GIT_CEILING_DIRECTORIES=/home/sehaxe/bulbaos git -C buildroot apply --reverse --check --verbose patches/buildroot/0001-mesa-nvk.patch rc0 make configure rc0 make patch-audit rc0 summary identical15286 only-in-tree3 only-in-pristine0 different0 known3 RESULT PASS KNOWN lists only3 configs (mesa entries gone).
+Report Deletion hunks make pristine+tracked patches reproduce tree clean mesa3d build apply only0001–0003 against pinned25.3.5 risk only hunks pin pristine0004/0005 content (tarball revision change fails --check closed desired) Temp proof trees /tmp/opencode (~456M removable).
+
+Reply: findings first (path:line, what breaks, why), then exactly:
+Agent: v2
+Status: PASS | ISSUES | incomplete
+Evidence: <commands and pass/fail/skip counts>
+Issues: <numbered list, or none>
+
