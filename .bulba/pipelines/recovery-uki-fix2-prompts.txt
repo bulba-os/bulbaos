@@ -1,0 +1,30 @@
+===== stage 2 'fix2' - agent f2 (1 of 1) =====
+Dispatch as: bulba-implementer (fresh context)
+Task recovery-uki-producer - stage 2 'fix2' (serial) - agent f2 (1 of 1)
+
+ANGLE: quarantine recovery every failure path guard preflight verify mkdir
+You own only this angle. Other agents cover different angles; do not duplicate them.
+
+RULES
+- Exactly one task, smallest diff. No git commit, push, reset, or checkout.
+- Test-first where practical; run the task's tests and read the real output.
+- Do not tick the plan. Report files, commands, counts, risks.
+- If blocked, stop and name the missing fact.
+
+PREVIOUS STAGE REPORTS (inputs; do not re-derive them)
+### f1 - move initrd guard first quarantine stale verify before move
+# recovery-uki fix f1 — implementer report
+
+Diff confined scripts/build-uki.sh this stage (+27/-11 on top i1 uncommitted; vs HEAD file also i1 recovery UKI). mkiso-uefi.sh mkiso.sh NOT touched f1 (working-tree diffs i1 pre-existing). No git ops no ISO rebuild plan untouched df71G before/after.
+
+Agent: f1
+Status: PASS
+Evidence: Red harness vs unfixed script stubbed ukify/sign /tmp fixtures: 34pass/13fail exit1 (a,b) ukify calls2 live+installed sentinels overwritten initrd-less (c) stale recovery still present both dirs (d) TARGET bulba.efi replaced before verify. Green after: bash -n+sh -n OK; /tmp/opencode/uki-fix-test.sh 47pass/0fail exit0 (a) missing initrd exit1 ukify calls0 all6 sentinels byte-identical (b) empty initrd same (c) ukify fails 3rd(recovery) exit1 recovery absent TARGET+IMAGES quarantined live+installed fresh signed (d) stub verify fails exit1 ukify calls1 all6 previous copies byte-identical intact (e-fixture) exit0 3calls all TARGET+IMAGES signed initrd embedded cmdlines correct TARGET==IMAGES. Real (e): build-uki --check exit0; build-uki exit0 6.8s tail uki:.../bulbaos-recovery.efi(49M) verified temp paths; sbverify6/6 copies TARGET+IMAGESx3 verifyOK signature count1 each; cmp TARGET==IMAGES3/3; ukify inspect .initrd present28107639B all3 objcopy recovery .initrd sha a93d2a53...e4090ae831 == $TARGET/boot/initramfs-linux.img sha256; cmdlines strings live root=LABEL=BULBAOS-ROOT installed root=LABEL=BULBAOS-A rootflags=subvol=@root (no rescue) recovery +systemd.unit=rescue.target; no .bulba-uki.* temp leftovers real outputs. Deferred not claimed mkiso/mkiso-uefi e2e ISO rebuild QEMU 0 run out scope as i1.
+Report: Three fixes build-uki.sh only. (1) Initrd guard line55 immediately after INITRD normalization above every build_one/preflight write missing/empty exits1 zero ukify live+installed+recovery untouched (old guard former112 deleted). (2) quarantine_recovery() removes $TARGET/usr/share/bulba/bulbaos-recovery.efi + $IMAGES/... invoked before die every production failure (ukify sign mv cp chmod) mkiso-uefi signature-only images fallback (:70-74 fail-closed missing) cannot stage stale-but-valid after failed run; live/installed production failure also quarantines recovery (conservative regenerable). (3) Verify-before-move build_one signs temp verifies temp only then mv TARGET stages IMAGES temp verifies then mv IMAGES. Post-move verifies dropped mv renames exact verified bytes same dir. Risks/deliberate interpretations prompt req1+test(a) guard leaves outputs byte-identical conflicts req2 "on guard failure remove recovery"; followed specific req1/test(a) guard quarantines nothing + test(d) verify failure preserves previous good quarantines nothing while ukify/sign/move failures quarantine recovery. If manager/verifier prefers maximal quarantine guard/verify failures one-line (quarantine_recovery before guard die:55 or two verify-fail dies) cost tests(a)/(d) as written. Verifier stub fails verify only final destination paths never exercised (verify temp paths) real sign-secureboot verify path-independent identical bytes probe-shaped not product-shaped. mkdir -p failures still set -e without quarantine pre-existing pattern. aft_inspect unavailable root (/) substituted bash/sh-n fixture harness real run.
+
+Reply: report first (facts, commands, counts), then exactly:
+Agent: f2
+Status: PASS | incomplete
+Evidence: <commands and pass/fail/skip counts, or sources>
+Report: <findings, files, risks>
+
