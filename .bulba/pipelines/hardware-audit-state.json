@@ -1,6 +1,6 @@
 {
   "task": "hardware-coverage-audit",
-  "stage": 2,
+  "stage": 3,
   "agents": {
     "i1": {
       "status": "done",
@@ -23,9 +23,9 @@
       "report": ".bulba/pipelines/hardware-audit-f1.md"
     },
     "f2": {
-      "status": "pending",
-      "verdict": "",
-      "report": ""
+      "status": "done",
+      "verdict": "PASS",
+      "report": ".bulba/pipelines/hardware-audit-f2.md"
     }
   }
 }

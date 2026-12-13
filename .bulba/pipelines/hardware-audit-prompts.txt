@@ -1,6 +1,6 @@
-===== stage 2 'verify' - agent v1 (1 of 2) =====
+===== stage 3 'verify' - agent v1 (1 of 2) =====
 Dispatch as: bulba-reviewer (fresh context, read-only)
-Task hardware-coverage-audit - stage 2 'verify' (parallel) - agent v1 (1 of 2)
+Task hardware-coverage-audit - stage 3 'verify' (parallel) - agent v1 (1 of 2)
 
 ANGLE: claims against code tests tampering
 You own only this angle. Other agents cover different angles; do not duplicate them.
@@ -13,13 +13,13 @@ RULES
 - incomplete does not count as a pass; the stage stays open.
 
 PREVIOUS STAGE REPORTS (claims to verify, not truth)
-### f1 - append 11 missed class rows userspace partial notes
-# hardware-audit fix f1 (general) — implementer report
+### f2 - repin defconfig refs libcamera literal nouveau historical
+# hardware-audit fix2 f2 (general) — implementer report
 
-Agent: f1
+Agent: f2
 Status: PASS
-Evidence: find buildroot/output/target/usr/lib/modules -name '*.ko.zst' -type f|wc -l=5681 at2026-12-13T09:16Z (matches stated count 4384 removed) python markdown/content assert PASS (11 appendix rows 5-pipe table rows all keyword/verdict checks git diff --check OK) git diff --stat -- docs/HARDWARE.md=1 file40 insertions8 deletions Spot-verified target (>5 required) firewire-ohci can-raw/gs_usb/peak_usb dvb-usb-rtl28xxu/cx23885 x86_pkg_temp_thermal thinkpad_acpi gpio_backlight/gpio-ich mei-me spi-intel-pci/pwm-lpss-pci hid-sensor-rotation/bmc150-accel-core typec_ucsi/typec_displayport udl .ko.zst userspace finds cansend/dvb-tools/tvheadend/iio-sensor-proxy/evdi=0 df54G avail89% used.
-Report docs/HARDWARE.md only (1) Header4384->5681 counting method (find .../usr/lib/modules -name '*.ko.zst' -type f usr/lib only)+timestamp (2) HEAD-pinned defconfig refs AMD_UCODE:128->:127 NETWORKD:104-105->:103 (plus:155 NM) header footnote notes WT uncommitted inserts incl BR2_PACKAGE_NFTABLES=y current WT lines (130/105/134/146/163) (3) Nouveau risk row rewritten HEAD-tracked overlay lacked blacklist (nvidia.conf only) vs target image already had buildroot-generated bulba-nvidia.conf blacklist (v1:1 2026-11-30) overlay now ships superset bulba-nvidia.conf (blacklist nouveau:8 verified identical589B target) residual=untracked at HEAD (4) Appended11 class-11 (v2 appendix) rows v2 verdicts/evidence FireWire supported CAN partial-userspace DVB supported-kernel+fw/partial-userspace Thermal Intel supported/AMD partial Platform vendors supported LED/backlight supported/partial-exotic MEI supported SPI/GPIO/PWM supported IIO partial Type-C supported-core+DP/partial-TBT DisplayLink partial-UDL annotations cansend/dvb-tools/iio-sensor-proxy/evdi absent (5) Camera row corrected DVB tuner stack noted tuner not camera capture (67 modules+fw class11 row) IPU3 note (STAGING_MEDIA=y:9550 VIDEO_IPU3_IMGU=m:9556 ipu3-imgu present still partial/no libcamera IPU6/IPU7 not set) Skipped no other files touched (other WT modifications pre-existing concurrent work) v2 kernel/config line refs kept verbatim-ish per instruction while module presence re-verified current target.
+Evidence: docs/HARDWARE.md only 29 insertions/28 deletions Ground truth at execution differed dispatch text HEAD now9e5faba (57ff809 landed after prompt written) defconfig201 lines kernel/config12416 lines WT identical HEAD both (git diff HEAD empty) Pinned own greps not stale expected values Verification python script all symbol-line asserts PASS stale tokens (127/103/129/141/155 192 lines libcamera*=0 2026-11-30) absent markdown parse PASS git diff --check OK df49G avail.
+Report Ref table old→new Header lines192→201 AMD_UCODE127→131 SYSTEMD_NETWORKD105 body/103 risk→105 everywhere LINUX_FIRMWARE_XE129→135 MT7925 fw141→147 NETWORK_MANAGER155→164 NFTABLES unnumbered footnote→49 INTEL_MICROCODE not pinned→132 SOF_FIRMWARE not pinned→133 XFSPROGS not pinned→149 SYSTEMD_RFKILL not pinned→110 RADEONSI/VULKAN AMD77/81→79/83 VULKAN NOUVEAU83→85 NVIDIA block90-95→92-96 VIRGL/SWRAST159/80→168/82 iwlwifi selects131-134→137-140 ath selects135-136→141-142 RTW fw137-138→143-144 BLUEZ5_UTILS117→120 ALSA/PIPEWIRE block108-114→111-116 PIPEWIRE_V4L2 113→116 Firmware range18 selects125-142→20 lines128-147 Kernel header12415 sha d7b16e55→12416 sha330d0704 STAGING_MEDIA9550→9551 VIDEO_IPU3_IMGU9556→9557 IPU6/IPU7 not set6437/9557→6438/9558 libcamera literal libcamera*=0→libcamera.so*=0 plus WirePlumber scripts dir note Nouveau leg target:1+mtime2026-11-30→marked historical/superseded current overlay-identical target:8 docs/HARDWARE.md only WT-divergence footnote removed (inserts now committed HEAD including SYSTEMD_RFKILL110 shifted post-105 refs by one versus dispatch text) Kernel IPU note now states WT==HEAD hw-gaps MT7925+1 line included since edit committed not WT-only Risks outside angle not rewritten hw-gaps commit57ff809 also flipped DRM_XE MT7925E/U FORCE_PROBE verdicts shifted other post-4122 kernel refs by one current target now contains intel/sof+intel-ucode dirs against rows31/60 those need separate follow-up pass bulba-nvidia.conf remains untracked at HEAD doc residual about committing it still stands.
 
 Reply: findings first (path:line, what breaks, why), then exactly:
 Agent: v1
@@ -27,9 +27,9 @@ Status: PASS | ISSUES | incomplete
 Evidence: <commands and pass/fail/skip counts>
 Issues: <numbered list, or none>
 
-===== stage 2 'verify' - agent v2 (2 of 2) =====
+===== stage 3 'verify' - agent v2 (2 of 2) =====
 Dispatch as: bulba-verifier (fresh context, read-only)
-Task hardware-coverage-audit - stage 2 'verify' (parallel) - agent v2 (2 of 2)
+Task hardware-coverage-audit - stage 3 'verify' (parallel) - agent v2 (2 of 2)
 
 ANGLE: behaviour under false coverage module built not loaded
 You own only this angle. Other agents cover different angles; do not duplicate them.
@@ -42,13 +42,13 @@ RULES
 - incomplete does not count as a pass; the stage stays open.
 
 PREVIOUS STAGE REPORTS (claims to verify, not truth)
-### f1 - append 11 missed class rows userspace partial notes
-# hardware-audit fix f1 (general) — implementer report
+### f2 - repin defconfig refs libcamera literal nouveau historical
+# hardware-audit fix2 f2 (general) — implementer report
 
-Agent: f1
+Agent: f2
 Status: PASS
-Evidence: find buildroot/output/target/usr/lib/modules -name '*.ko.zst' -type f|wc -l=5681 at2026-12-13T09:16Z (matches stated count 4384 removed) python markdown/content assert PASS (11 appendix rows 5-pipe table rows all keyword/verdict checks git diff --check OK) git diff --stat -- docs/HARDWARE.md=1 file40 insertions8 deletions Spot-verified target (>5 required) firewire-ohci can-raw/gs_usb/peak_usb dvb-usb-rtl28xxu/cx23885 x86_pkg_temp_thermal thinkpad_acpi gpio_backlight/gpio-ich mei-me spi-intel-pci/pwm-lpss-pci hid-sensor-rotation/bmc150-accel-core typec_ucsi/typec_displayport udl .ko.zst userspace finds cansend/dvb-tools/tvheadend/iio-sensor-proxy/evdi=0 df54G avail89% used.
-Report docs/HARDWARE.md only (1) Header4384->5681 counting method (find .../usr/lib/modules -name '*.ko.zst' -type f usr/lib only)+timestamp (2) HEAD-pinned defconfig refs AMD_UCODE:128->:127 NETWORKD:104-105->:103 (plus:155 NM) header footnote notes WT uncommitted inserts incl BR2_PACKAGE_NFTABLES=y current WT lines (130/105/134/146/163) (3) Nouveau risk row rewritten HEAD-tracked overlay lacked blacklist (nvidia.conf only) vs target image already had buildroot-generated bulba-nvidia.conf blacklist (v1:1 2026-11-30) overlay now ships superset bulba-nvidia.conf (blacklist nouveau:8 verified identical589B target) residual=untracked at HEAD (4) Appended11 class-11 (v2 appendix) rows v2 verdicts/evidence FireWire supported CAN partial-userspace DVB supported-kernel+fw/partial-userspace Thermal Intel supported/AMD partial Platform vendors supported LED/backlight supported/partial-exotic MEI supported SPI/GPIO/PWM supported IIO partial Type-C supported-core+DP/partial-TBT DisplayLink partial-UDL annotations cansend/dvb-tools/iio-sensor-proxy/evdi absent (5) Camera row corrected DVB tuner stack noted tuner not camera capture (67 modules+fw class11 row) IPU3 note (STAGING_MEDIA=y:9550 VIDEO_IPU3_IMGU=m:9556 ipu3-imgu present still partial/no libcamera IPU6/IPU7 not set) Skipped no other files touched (other WT modifications pre-existing concurrent work) v2 kernel/config line refs kept verbatim-ish per instruction while module presence re-verified current target.
+Evidence: docs/HARDWARE.md only 29 insertions/28 deletions Ground truth at execution differed dispatch text HEAD now9e5faba (57ff809 landed after prompt written) defconfig201 lines kernel/config12416 lines WT identical HEAD both (git diff HEAD empty) Pinned own greps not stale expected values Verification python script all symbol-line asserts PASS stale tokens (127/103/129/141/155 192 lines libcamera*=0 2026-11-30) absent markdown parse PASS git diff --check OK df49G avail.
+Report Ref table old→new Header lines192→201 AMD_UCODE127→131 SYSTEMD_NETWORKD105 body/103 risk→105 everywhere LINUX_FIRMWARE_XE129→135 MT7925 fw141→147 NETWORK_MANAGER155→164 NFTABLES unnumbered footnote→49 INTEL_MICROCODE not pinned→132 SOF_FIRMWARE not pinned→133 XFSPROGS not pinned→149 SYSTEMD_RFKILL not pinned→110 RADEONSI/VULKAN AMD77/81→79/83 VULKAN NOUVEAU83→85 NVIDIA block90-95→92-96 VIRGL/SWRAST159/80→168/82 iwlwifi selects131-134→137-140 ath selects135-136→141-142 RTW fw137-138→143-144 BLUEZ5_UTILS117→120 ALSA/PIPEWIRE block108-114→111-116 PIPEWIRE_V4L2 113→116 Firmware range18 selects125-142→20 lines128-147 Kernel header12415 sha d7b16e55→12416 sha330d0704 STAGING_MEDIA9550→9551 VIDEO_IPU3_IMGU9556→9557 IPU6/IPU7 not set6437/9557→6438/9558 libcamera literal libcamera*=0→libcamera.so*=0 plus WirePlumber scripts dir note Nouveau leg target:1+mtime2026-11-30→marked historical/superseded current overlay-identical target:8 docs/HARDWARE.md only WT-divergence footnote removed (inserts now committed HEAD including SYSTEMD_RFKILL110 shifted post-105 refs by one versus dispatch text) Kernel IPU note now states WT==HEAD hw-gaps MT7925+1 line included since edit committed not WT-only Risks outside angle not rewritten hw-gaps commit57ff809 also flipped DRM_XE MT7925E/U FORCE_PROBE verdicts shifted other post-4122 kernel refs by one current target now contains intel/sof+intel-ucode dirs against rows31/60 those need separate follow-up pass bulba-nvidia.conf remains untracked at HEAD doc residual about committing it still stands.
 
 Reply: findings first (path:line, what breaks, why), then exactly:
 Agent: v2

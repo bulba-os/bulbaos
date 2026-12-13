@@ -1,21 +1,21 @@
 # BulbaOS hardware coverage audit (agent i1)
 
 Scope: exhaustive per device class, evidence from THIS repo only:
-`kernel/config` (12415 lines, sha256 d7b16e55), `kernel/linux-7.3.6/.config`,
-`config/bulba_defconfig` (192 lines), `config/bulba_v3_defconfig`,
+`kernel/config` (12416 lines, sha256 330d0704), `kernel/linux-7.3.6/.config`,
+`config/bulba_defconfig` (201 lines), `config/bulba_v3_defconfig`,
 `config/bulba_minimal_defconfig`, `buildroot/output/target/` (3.0G tree,
 5681 `*.ko.zst` under usr/lib/modules/7.3.6-bulba — recounted
 2026-12-13T09:16Z by `find buildroot/output/target/usr/lib/modules -name '*.ko.zst' -type f` (=5681; usr/lib path only, no double-count of the lib/modules symlink), 832M firmware),
 `overlay/`, `scripts/`, `nvidia/`.
 Verdicts: supported / partial / absent. Counts use `find -type f`
 unless noted "walk" (files+symlinks+dirs walked recursively).
-defconfig refs pin HEAD (`git show HEAD:config/bulba_defconfig`):
-AMD_UCODE:127, SYSTEMD_NETWORKD:103, LINUX_FIRMWARE_XE:129,
-MT7925:141, NETWORK_MANAGER:155. Working-tree `config/bulba_defconfig`
-at recount (2026-12-13) is uncommitted with inserts incl.
-`BR2_PACKAGE_NFTABLES=y` (v1 note: +1 shift from that point; also
-RFKILL etc.), shifting refs (WT AMD_UCODE:130, NETWORKD:105, XE:134,
-MT7925:146, NETWORK_MANAGER:163); substance unchanged.
+defconfig refs pin HEAD (`git show HEAD:config/bulba_defconfig`, 201 lines;
+working tree identical at recount 2026-12-13, `git diff HEAD` empty):
+AMD_UCODE:131, SYSTEMD_NETWORKD:105, LINUX_FIRMWARE_XE:135,
+MT7925:147, NETWORK_MANAGER:164, NFTABLES:49, INTEL_MICROCODE:132,
+SOF_FIRMWARE:133, XFSPROGS:149, SYSTEMD_RFKILL:110. WT-divergence
+footnote removed: earlier WT inserts (`BR2_PACKAGE_NFTABLES=y` etc.)
+are committed in HEAD.
 
 ## Matrix
 
@@ -27,24 +27,24 @@ MT7925:146, NETWORK_MANAGER:163); substance unchanged.
 | 1 CPU | x86-64-v3 image variant | partial | config/bulba_v3_defconfig:82 `-march=x86-64-v3 -mtune=generic` exists as separate defconfig; main defconfig does not select it |
 | 1 CPU | intel_pstate / amd-pstate | supported | kernel/config:753 CONFIG_X86_INTEL_PSTATE=y, :755 CONFIG_X86_AMD_PSTATE=y, :757 AMD_PSTATE_UT=m; cmdline amd_pstate=active scripts/build-uki.sh:107-108, scripts/mkiso-uefi.sh:31; overlay/usr/bin/bulba-power:29-35 writes EPP + intel_pstate/no_turbo |
 | 1 CPU | cpufreq governors | supported | kernel/config:735 CPU_FREQ=y, :742 DEFAULT_GOV_SCHEDUTIL=y, :743-748 PERFORMANCE/POWERSAVE/USERSPACE/ONDEMAND/CONSERVATIVE/SCHEDUTIL=y; acpi-cpufreq.ko.zst target cpufreq dir |
-| 1 CPU | Microcode AMD | supported | kernel/config:499 CONFIG_MICROCODE=y; config/bulba_defconfig:127 LINUX_FIRMWARE_AMD_UCODE=y (HEAD pin; see header note); target/lib/firmware/amd-ucode/ = 6 bins (microcode_amd{,_fam15h,_fam16h,_fam17h,_fam19h,_fam1ah}.bin) + README |
+| 1 CPU | Microcode AMD | supported | kernel/config:499 CONFIG_MICROCODE=y; config/bulba_defconfig:131 LINUX_FIRMWARE_AMD_UCODE=y (HEAD pin; see header note); target/lib/firmware/amd-ucode/ = 6 bins (microcode_amd{,_fam15h,_fam16h,_fam17h,_fam19h,_fam1ah}.bin) + README |
 | 1 CPU | Microcode Intel | absent | No intel-ucode dir in target/lib/firmware (find=0); no LINUX_FIRMWARE_INTEL_UCODE in bulba_defconfig; buildroot/output/images/intel/ (153 files) is Bluetooth ibt-* staging, not ucode |
 | 2 GPU | Intel i915 (GL) | supported | kernel/config:7109 DRM_I915=m; target i915.ko.zst; target/usr/lib/dri/iris_dri.so + i915_dri.so; fw i915=126 files; kernel/config:7550 SND_HDA_I915=y |
-| 2 GPU | Intel Xe (Arc/Lunar/Arrow iGPU+dGPU) | absent | kernel/config:7190 "# CONFIG_DRM_XE is not set" (same in linux-7.3.6/.config:7190); no xe.ko.zst (drm dir has no xe/), no xe_dri.so in target/usr/lib/dri; BUT config/bulba_defconfig:129 LINUX_FIRMWARE_XE=y and target/lib/firmware/xe=10 files (bmg/lnl/nvl/ptl guc+huc+gsc) ship without driver/userland |
-| 2 GPU | AMD amdgpu + radeon | supported | kernel/config:7064 DRM_AMDGPU=m (:7065-66 SI/CIK=y), :7151 DRM_RADEON=m; amdgpu.ko.zst + radeon.ko.zst; radeonsi_dri.so; libvulkan_radeon.so + radeon_icd.x86_64.json; fw amdgpu=677, radeon=247 files; defconfig:77 RADEONSI, :81 VULKAN AMD |
-| 2 GPU | NVIDIA NVK (nouveau) | supported | kernel/config:7128 DRM_NOUVEAU=m; nouveau.ko.zst target; target/usr/lib/libvulkan_nouveau.so VERIFIED PRESENT (1 file) + nouveau_icd.x86_64.json -> /usr/lib/libvulkan_nouveau.so; nouveau_dri.so; config/bulba_defconfig:83 MESA3D_VULKAN_DRIVER_NOUVEAU=y |
-| 2 GPU | NVIDIA proprietary 620 open | supported | config/bulba_defconfig:90-95 NVIDIA_DRIVER/MODULE/CUDA/OPENCL/CUDA_PROGS=y; source nvidia/NVIDIA-Linux-x86_64-620.73.04.run (549727763 bytes); target usr/lib/modules/7.3.6-bulba/updates/{nvidia,nvidia-drm,nvidia-modeset,nvidia-uvm}.ko.zst; libGLX_nvidia.so.620.73.04, libEGL_nvidia.so.620.73.04; nvidia_icd.json; scripts/build-uki.sh:107-108 `nvidia-drm.modeset=1`; overlay/etc/modprobe.d/nvidia.conf:1-2 modeset=1 fbdev=1 |
+| 2 GPU | Intel Xe (Arc/Lunar/Arrow iGPU+dGPU) | absent | kernel/config:7190 "# CONFIG_DRM_XE is not set" (same in linux-7.3.6/.config:7190); no xe.ko.zst (drm dir has no xe/), no xe_dri.so in target/usr/lib/dri; BUT config/bulba_defconfig:135 LINUX_FIRMWARE_XE=y and target/lib/firmware/xe=10 files (bmg/lnl/nvl/ptl guc+huc+gsc) ship without driver/userland |
+| 2 GPU | AMD amdgpu + radeon | supported | kernel/config:7064 DRM_AMDGPU=m (:7065-66 SI/CIK=y), :7151 DRM_RADEON=m; amdgpu.ko.zst + radeon.ko.zst; radeonsi_dri.so; libvulkan_radeon.so + radeon_icd.x86_64.json; fw amdgpu=677, radeon=247 files; defconfig:79 RADEONSI, :83 VULKAN AMD |
+| 2 GPU | NVIDIA NVK (nouveau) | supported | kernel/config:7128 DRM_NOUVEAU=m; nouveau.ko.zst target; target/usr/lib/libvulkan_nouveau.so VERIFIED PRESENT (1 file) + nouveau_icd.x86_64.json -> /usr/lib/libvulkan_nouveau.so; nouveau_dri.so; config/bulba_defconfig:85 MESA3D_VULKAN_DRIVER_NOUVEAU=y |
+| 2 GPU | NVIDIA proprietary 620 open | supported | config/bulba_defconfig:92-96 NVIDIA_DRIVER/MODULE/CUDA/OPENCL/CUDA_PROGS=y; source nvidia/NVIDIA-Linux-x86_64-620.73.04.run (549727763 bytes); target usr/lib/modules/7.3.6-bulba/updates/{nvidia,nvidia-drm,nvidia-modeset,nvidia-uvm}.ko.zst; libGLX_nvidia.so.620.73.04, libEGL_nvidia.so.620.73.04; nvidia_icd.json; scripts/build-uki.sh:107-108 `nvidia-drm.modeset=1`; overlay/etc/modprobe.d/nvidia.conf:1-2 modeset=1 fbdev=1 |
 | 2 GPU | Hybrid / switcheroo / PRIME | partial | overlay/usr/bin/prime-run:5-9 exports __NV_PRIME_RENDER_OFFLOAD/__VK_LAYER_NV_optimus if /dev/nvidiactl else DRI_PRIME=1; hwdetect lists all GPUs (gpus=); NO switcherooctl in target (find=0), no vga_switcheroo handling in repo grep. Manual prime-run only |
-| 2 GPU | VM virtio / lavapipe | supported | kernel/config:7185 DRM_VIRTIO_GPU=y (builtin, no ko); virtio_gpu_dri.so; libvulkan_lvp.so + lvp_icd.x86_64.json (lavapipe); config/bulba_defconfig:159 VIRGL=y, :80 SWRAST; DRM_BOCHS=y :7169, DRM_QXL=m :7150. No virtio Vulkan ICD (virtio_icd=0) |
+| 2 GPU | VM virtio / lavapipe | supported | kernel/config:7185 DRM_VIRTIO_GPU=y (builtin, no ko); virtio_gpu_dri.so; libvulkan_lvp.so + lvp_icd.x86_64.json (lavapipe); config/bulba_defconfig:168 VIRGL=y, :82 SWRAST; DRM_BOCHS=y :7169, DRM_QXL=m :7150. No virtio Vulkan ICD (virtio_icd=0) |
 | 3 Wi-Fi | cfg80211/mac80211 stack | supported | kernel/config:2171 CFG80211=m, :2180 MAC80211=m; wpa_supplicant + NetworkManager in target; iwd absent (find usr/bin/iwd=0) - wpa_supplicant path only |
-| 3 Wi-Fi | Intel iwlwifi | supported | kernel/config:4056 IWLWIFI=m; iwlwifi.ko.zst + iwlmvm.ko.zst; fw intel/iwlwifi=194 files (+194 top-level symlinks); defconfig:131-134 selects only 9XXX/6E/7/QUZ (see drift risk) |
+| 3 Wi-Fi | Intel iwlwifi | supported | kernel/config:4056 IWLWIFI=m; iwlwifi.ko.zst + iwlmvm.ko.zst; fw intel/iwlwifi=194 files (+194 top-level symlinks); defconfig:137-140 selects only 9XXX/6E/7/QUZ (see drift risk) |
 | 3 Wi-Fi | Broadcom brcmfmac | supported | kernel/config:4025 BRCMFMAC=m, :4028-4030 SDIO/USB/PCIE=y; brcmfmac ko present; fw brcm=56 files find (118 walk incl symlinks) |
-| 3 Wi-Fi | Qualcomm ath10k/ath11k/ath12k | supported | kernel/config:3964 ATH10K=m (PCI/SDIO/USB=m :3966-68), :3976 ATH11K=m (PCI=m :3978), :3984 ATH12K=m; ath10k_pci/ath11k_pci.ko.zst present; fw ath10k=46, ath11k=85, ath12k=19 files; defconfig:135-136 selects only QCA9377 + WCN6855 |
+| 3 Wi-Fi | Qualcomm ath10k/ath11k/ath12k | supported | kernel/config:3964 ATH10K=m (PCI/SDIO/USB=m :3966-68), :3976 ATH11K=m (PCI=m :3978), :3984 ATH12K=m; ath10k_pci/ath11k_pci.ko.zst present; fw ath10k=46, ath11k=85, ath12k=19 files; defconfig:141-142 selects only QCA9377 + WCN6855 |
 | 3 Wi-Fi | MediaTek mt76 MT7921/22 | supported | kernel/config:4095+ MT76_CORE/USB/SDIO=m series, :4117-4120 MT7921_COMMON/E/S/U=m, :4121 MT7996E=m; mt7921e.ko.zst present; fw mediatek=120 files |
-| 3 Wi-Fi | MediaTek MT7925 | absent | kernel/config:4122 "# CONFIG_MT7925E is not set", :4123 MT7925U not set; no mt7925e.ko.zst; yet fw mediatek/mt7925=4 files present and defconfig:141 LINUX_FIRMWARE_MEDIATEK_MT7925=y |
-| 3 Wi-Fi | Realtek rtlwifi/rtw88/rtw89 | supported | kernel/config:4181 RTLWIFI=m, :4191 RTW88=m, :4220 RTW89=m (8852A/B/C sub-chips :4223-4234); rtw88_core/rtw89_core.ko.zst; fw rtlwifi=38, rtw88=12, rtw89=19 files; defconfig:137-138 RTW88/RTW89 fw |
+| 3 Wi-Fi | MediaTek MT7925 | absent | kernel/config:4122 "# CONFIG_MT7925E is not set", :4123 MT7925U not set; no mt7925e.ko.zst; yet fw mediatek/mt7925=4 files present and defconfig:147 LINUX_FIRMWARE_MEDIATEK_MT7925=y |
+| 3 Wi-Fi | Realtek rtlwifi/rtw88/rtw89 | supported | kernel/config:4181 RTLWIFI=m, :4191 RTW88=m, :4220 RTW89=m (8852A/B/C sub-chips :4223-4234); rtw88_core/rtw89_core.ko.zst; fw rtlwifi=38, rtw88=12, rtw89=19 files; defconfig:143-144 RTW88/RTW89 fw |
 | 4 Bluetooth | btusb Intel/BCM/Atheros/Realtek/MediaTek/Qualcomm | supported | kernel/config:2090 BT=m, :2115 BT_HCIBTUSB=m; modules btusb/btintel/btbcm/ath3k/btrtl/btqca/btmtk* .ko.zst all present (drivers/bluetooth/ listing); fw intel/ibt-*=126, brcm/*.hcd in brcm dir, mediatek BT_RAM_CODE_* files, rtl_bt=34 files, qca=145 files |
-| 4 Bluetooth | BlueZ userspace | partial | defconfig:117 BR2_PACKAGE_BLUEZ5_UTILS=y; target usr/libexec/bluetooth/bluetoothd=1, bluetooth.service present; BUT bluetoothctl absent (0 files), rfkill absent (0) - no CLI pairing/RF-kill tooling in target |
+| 4 Bluetooth | BlueZ userspace | partial | defconfig:120 BR2_PACKAGE_BLUEZ5_UTILS=y; target usr/libexec/bluetooth/bluetoothd=1, bluetooth.service present; BUT bluetoothctl absent (0 files), rfkill absent (0) - no CLI pairing/RF-kill tooling in target |
 | 5 Ethernet | e1000/e1000e/igc/igb/ixgbe/r8169 | supported | kernel/config:3432 E1000=m, :3433 E1000E=m, :3435 IGB=m, :3439 IXGBE=m, :3455 IGC=m, :3583 R8169=m; e1000e/igc/r8169.ko.zst present; rtl_nic fw dir present in target/lib/firmware |
 | 5 Ethernet | virtio_net + insmod service equivalent | supported | kernel/config:3240 VIRTIO_NET=m; virtio_net.ko.zst present; overlay/etc/modules-load.d/90-bulba-net.conf = "virtio_net" (systemd-modules-load, not insmod service) |
 | 5 Ethernet | USB RTL8152/8150 | supported | kernel/config:3879 USB_RTL8150=m, :3880 USB_RTL8152=m; r8152.ko.zst + usbnet.ko.zst present. Out-of-tree r8168 absent (not needed, r8169 in-tree) |
@@ -58,7 +58,7 @@ MT7925:146, NETWORK_MANAGER:163); substance unchanged.
 | 7 Audio | USB audio | supported | kernel/config:7560 SND_USB_AUDIO=m; snd-usb-audio.ko.zst present |
 | 7 Audio | Intel SOF (DSP) driver | supported | kernel/config:7872 SND_SOC_SOF=m, :7885 SND_SOC_SOF_INTEL_TOPLEVEL=y, :7865-7926 full PCI/ACPI/HDA/SoundWire series; modules snd-sof-pci-intel-{tgl,mtl,lnl,...}.ko.zst + snd-sof-intel-hda*.ko.zst present in target |
 | 7 Audio | Intel SOF firmware + topologies | absent | find target/lib/firmware -iname '*sof*': only mediatek/sof* (13 entries, sof-mt8186/8195/8188 .ri/.ldc) + mediatek/sof-tplg (5 .tplg) + 1 qcom .bin; NO intel/sof*, NO sof-*.toml, tplg total=5 (all MediaTek). Modern Intel I2S/SoundWire laptops: driver present, firmware missing |
-| 7 Audio | PipeWire/WirePlumber/ALSA stack | supported | defconfig:108-114 ALSA_LIB/UTILS/PLUGINS + PIPEWIRE + PIPEWIRE_V4L2; target usr/bin/{pipewire,pipewire-pulse,wireplumber,wpctl}, 214 systemd services incl pipewire/wireplumber; overlay/etc/wireplumber/*, pipewire/*.conf.d |
+| 7 Audio | PipeWire/WirePlumber/ALSA stack | supported | defconfig:111-116 ALSA_LIB/UTILS/PLUGINS + PIPEWIRE + PIPEWIRE_V4L2; target usr/bin/{pipewire,pipewire-pulse,wireplumber,wpctl}, 214 systemd services incl pipewire/wireplumber; overlay/etc/wireplumber/*, pipewire/*.conf.d |
 | 8 Input | USB HID / generic HID | supported | kernel/config:8285 HID=y, :8289 HID_GENERIC=y, :8484 USB_HID=y; HID family 169 enabled symbols counted (:8295-8440s A4Tech..Xbox etc) |
 | 8 Input | I2C-HID touchpads, multitouch | supported | kernel/config:8448 I2C_HID=m, :8449 I2C_HID_ACPI=m, :8375 HID_MULTITOUCH=m; i2c-hid.ko.zst, i2c-hid-acpi.ko.zst, hid-multitouch.ko.zst present |
 | 8 Input | Synaptics / ELAN touchpads | supported | kernel/config:4363 MOUSE_PS2=m with :4367 PS2_SYNAPTICS=y, :4372 PS2_ELANTECH=y (SMBus variants y); :4383 MOUSE_ELAN_I2C=m (elan_i2c.ko.zst), :4388 MOUSE_SYNAPTICS_I2C=m; :8321 HID_ELAN=m, :4477 TOUCHSCREEN_ELAN=m. HID_SYNAPTICS symbol absent - covered via PS2-SMBus/I2C-HID paths |
@@ -67,7 +67,7 @@ MT7925:146, NETWORK_MANAGER:163); substance unchanged.
 | 9 Sensors/misc | RTC | supported | kernel/config:9177 RTC_CLASS=y, :9275 RTC_DRV_CMOS=y (+ ~80 RTC_DRV_*=m :9197-9300s) |
 | 9 Sensors/misc | Watchdog | supported (driver) / disabled (cmdline) | kernel/config:5714 WATCHDOG=y, :5715 CORE=y, :712 ACPI_WATCHDOG=y; but all UKI/mkiso cmdlines carry `nowatchdog` (build-uki.sh:107-108, mkiso-uefi.sh:31) |
 | 9 Sensors/misc | Fingerprint | absent (verified) | find target fprintd=0, service fprintd=[], no BR2_PACKAGE_FPRINT* in any defconfig, no fprint in kernel/config grep |
-| 9 Sensors/misc | Camera UVC | partial | kernel/config:6278 USB_VIDEO_CLASS=m, uvcvideo.ko.zst present, :6161 MEDIA_CAMERA_SUPPORT=y; PipeWire V4L2 enabled (defconfig:113). libcamera ABSENT: target libcamera*=0, cam=0, gst-launch*=0. USB webcams work raw; MIPI/IPU6 cameras (intel/ipu fw dir exists) have no libcamera pipeline. DVB/V4L2 tuner stack is present but is tuner capture, not camera: see class 11 DVB row (67 dvb/tuner modules + dvb firmware). IPU3 note: STAGING_MEDIA=y (kernel/config:9550, v2 refs), VIDEO_IPU3_IMGU=m (:9556), ipu3-imgu module present, still partial with no libcamera pipeline; VIDEO_INTEL_IPU6/IPU7 not set (:6437,9557) |
+| 9 Sensors/misc | Camera UVC | partial | kernel/config:6278 USB_VIDEO_CLASS=m, uvcvideo.ko.zst present, :6161 MEDIA_CAMERA_SUPPORT=y; PipeWire V4L2 enabled (defconfig:116). libcamera ABSENT: target libcamera.so*=0 (WirePlumber monitor scripts dir usr/share/wireplumber/scripts/monitors/libcamera/ exists, lua only), cam=0, gst-launch*=0. USB webcams work raw; MIPI/IPU6 cameras (intel/ipu fw dir exists) have no libcamera pipeline. DVB/V4L2 tuner stack is present but is tuner capture, not camera: see class 11 DVB row (67 dvb/tuner modules + dvb firmware). IPU3 note: STAGING_MEDIA=y (kernel/config:9551), VIDEO_IPU3_IMGU=m (:9557), ipu3-imgu module present, still partial with no libcamera pipeline; VIDEO_INTEL_IPU6/IPU7 not set (:6438,9558). Kernel refs pin current kernel/config (12416 lines, WT==HEAD; hw-gaps MT7925 +1-line edit included) |
 | 9 Sensors/misc | Serial / parallel legacy | supported | kernel/config:4667 SERIAL_8250=y, :4671 SERIAL_8250_CONSOLE=y (+USB_SERIAL=y :8654), :2683 PARPORT=m, :2684 PARPORT_PC=m; lp.ko.zst + ppdev.ko.zst present; console=ttyS0 in all cmdlines |
 | 10 Power/chassis | ACPI battery/button/lid/video | supported | kernel/config:653 ACPI=y, :668 ACPI_BATTERY=y, :669 ACPI_BUTTON=y, :670 ACPI_VIDEO=m (video.ko.zst present); overlay bulba-battery.service, bulba-power (ASPM/WiFi power), etc/bulba/battery.conf LIMIT=80 |
 | 10 Power/chassis | Thunderbolt / USB4 | supported | kernel/config:10886 USB4=m, :4302 USB4_NET=m, :9718 INTEL_WMI_THUNDERBOLT=m (THUNDERBOLT core symbol renamed USB4 in 7.3); thunderbolt.ko.zst present at drivers/thunderbolt/ |
@@ -110,7 +110,7 @@ cirrus=784, ti=302 walk. amd-ucode=6 bins. intel-ucode=0. sof*=MediaTek only.
    LINUX_FIRMWARE_INTEL_UCODE. Class 1.
 5. **Firmware reproducibility drift**: buildroot/output/.config MISSING,
    buildroot/.defconfig (2026-11-17) has 0 LINUX_FIRMWARE selects,
-   bulba_defconfig has only 18 firmware selects (defconfig:125-142),
+   bulba_defconfig has only 20 firmware-select lines (defconfig:128-147),
    yet target (2026-12-13) carries full upstream linux-firmware
    (linux-firmware-20260810 build dir). A clean rebuild from
    bulba_defconfig as-is may silently lose most firmware above marked
@@ -142,10 +142,11 @@ cirrus=784, ti=302 walk. amd-ucode=6 bins. intel-ucode=0. sof*=MediaTek only.
   HEAD-tracked overlay lacked a blacklist (`git grep HEAD overlay/`
   empty for nouveau blacklist; only overlay/etc/modprobe.d/nvidia.conf:1-2
   modeset/fbdev tracked at HEAD, git ls-files confirms). But the TARGET
-  image already had a buildroot-generated bulba-nvidia.conf blacklist
-  (v1 evidence: target/etc/modprobe.d/bulba-nvidia.conf:1 `blacklist
-  nouveau`, mtime 2026-11-30 predating the audit), so "first binder
-  wins silently" did not hold for the shipped target image. Overlay now
+  image already had a bulba-nvidia.conf blacklist at v1 audit time
+  (then buildroot-generated; historical leg, now superseded by the
+  current overlay-identical target copy below, blacklist at :8), so
+  "first binder wins silently" did not hold for the shipped target
+  image. Overlay now
   ships bulba-nvidia.conf superset (nvidia-conflict pipeline): verified
   2026-12-13, overlay/etc/modprobe.d/bulba-nvidia.conf:8 `blacklist
   nouveau` (+ options nouveau modeset=0 :9, blacklist nvidiafb :10,
@@ -162,7 +163,7 @@ cirrus=784, ti=302 walk. amd-ucode=6 bins. intel-ucode=0. sof*=MediaTek only.
   leaving dangling top-level iwlwifi-*.ucode symlinks; rtlwifi/ dir is
   never pruned. Prune logic: overlay/usr/bin/bulba-hw-prune tail.
 - **NetworkManager + systemd-networkd both enabled**
-  (HEAD defconfig:103 SYSTEMD_NETWORKD + :155 NETWORK_MANAGER; see
+  (HEAD defconfig:105 SYSTEMD_NETWORKD + :164 NETWORK_MANAGER; see
   header HEAD-pin note): two network managers present; overlay
   wait-online drop-ins for both. Coordination/conflict risk.
 - **nowatchdog on every cmdline** nullifies WATCHDOG=y/ACPI_WATCHDOG=y
