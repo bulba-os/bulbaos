@@ -18,6 +18,8 @@ quirk=/usr/lib/bulba/sleep/quirks/${vendor}-${product}.conf
 [ -f "$quirk" ] && . "$quirk"
 [ -n "${mem:-}" ] && MEM_SLEEP=$mem
 [ -n "${delay:-}" ] && HIBERNATE_DELAY=$delay
+quirk_label=none
+[ -f "$quirk" ] && quirk_label=$quirk
 
 battery=""
 for b in /sys/class/power_supply/BAT*; do [ -e "$b/capacity" ] && battery=$b && break; done
@@ -26,17 +28,40 @@ for a in /sys/class/power_supply/AC /sys/class/power_supply/ADP1 /sys/class/powe
 	[ -e "$a/online" ] && ac=$(cat "$a/online")
 done
 
+# Recompute the delay (low battery on AC-off hibernates sooner) and write the
+# override drop-in. zz- sorts after the shipped 99-bulba.conf, so this wins
+# under systemd last-sorted-wins; remove the pre-rename 99- file if present.
+write_delay() {
+	if [ -n "$battery" ] && [ "$ac" = 0 ]; then
+		cap=$(cat "$battery/capacity" 2>/dev/null)
+		[ "$cap" -lt 20 ] 2>/dev/null && HIBERNATE_DELAY=20m
+	fi
+	mkdir -p /etc/systemd/sleep.conf.d
+	rm -f /etc/systemd/sleep.conf.d/99-bulba-local.conf
+	printf '[Sleep]\nHibernateDelaySec=%s\n' "$HIBERNATE_DELAY" > /etc/systemd/sleep.conf.d/zz-bulba-local.conf
+}
+
+# Effective HibernateDelaySec: merge /etc/systemd/sleep.conf.d/*.conf in
+# LC_ALL=C order, last value wins; fall back to the local (conf/quirk) value.
+effective_delay() {
+	eff=
+	for f in $(printf '%s\n' /etc/systemd/sleep.conf.d/*.conf | LC_ALL=C sort); do
+		[ -f "$f" ] || continue
+		v=$(sed -n 's/^HibernateDelaySec=[[:space:]]*\([^[:space:]]*\).*/\1/p' "$f" | tail -n 1)
+		[ -n "$v" ] && eff=$v
+	done
+	if [ -n "$eff" ]; then printf '%s\n' "$eff"; else printf '%s\n' "$HIBERNATE_DELAY"; fi
+}
+
 case "${1:-apply}" in
 apply)
 	[ "$MEM_SLEEP" != auto ] && echo "$MEM_SLEEP" > /sys/power/mem_sleep 2>/dev/null || true
-	# A low battery must hibernate sooner; on AC, long suspend is fine.
-	if [ -n "$battery" ] && [ "$ac" = 0 ]; then
-		cap=$(cat "$battery/capacity")
-		[ "$cap" -lt 20 ] && HIBERNATE_DELAY=20m
-	fi
-	mkdir -p /etc/systemd/sleep.conf.d
-	printf '[Sleep]\nHibernateDelaySec=%s\n' "$HIBERNATE_DELAY" > /etc/systemd/sleep.conf.d/99-bulba-local.conf
-	echo "sleep: mem=$(cat /sys/power/mem_sleep 2>/dev/null) hibernate=$HIBERNATE_DELAY quirk=$quirk"
+	write_delay
+	echo "sleep: mem=$(cat /sys/power/mem_sleep 2>/dev/null) hibernate=$HIBERNATE_DELAY quirk=$quirk_label"
+	;;
+apply-delay)
+	write_delay
+	echo "sleep: hibernate=$HIBERNATE_DELAY quirk=$quirk_label"
 	;;
 report)
 	full=$(cat "$battery/energy_full" 2>/dev/null || echo 0)
@@ -51,6 +76,6 @@ report)
 		}' /run/bulba-sleep.log 2>/dev/null
 	;;
 test) exec /usr/bin/bulba-sleep-test "${2:-60}" ;;
-status) echo "mem=$(cat /sys/power/mem_sleep 2>/dev/null)"; cat /etc/systemd/sleep.conf.d/99-bulba-local.conf 2>/dev/null; /usr/bin/bulba-sleep report 2>/dev/null || true ;;
-*) echo "usage: bulba-sleep [apply|report|test [sec]|status]" >&2; exit 2 ;;
+status) echo "mem=$(cat /sys/power/mem_sleep 2>/dev/null)"; echo "HibernateDelaySec=$(effective_delay)"; echo "quirk=$quirk_label"; cat /etc/systemd/sleep.conf.d/zz-bulba-local.conf 2>/dev/null; /usr/bin/bulba-sleep report 2>/dev/null || true ;;
+*) echo "usage: bulba-sleep [apply|apply-delay|report|test [sec]|status]" >&2; exit 2 ;;
 esac
