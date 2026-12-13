@@ -1,6 +1,6 @@
 {
   "task": "comp-ipc-displays",
-  "stage": 1,
+  "stage": 3,
   "agents": {
     "i1": {
       "status": "done",
