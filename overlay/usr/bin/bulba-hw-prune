@@ -9,8 +9,11 @@ conf=$root/etc/bulba/hardware.conf
 [ -f "$conf" ] || exit 0
 . "$conf"
 
-gpus=${gpus:-${gpu:-}}
-wifis=${wifis:-${wifi:-}}
+# hwdetect always writes gpus=/wifis= (possibly empty): an empty list means
+# unknown hardware, not "none". Fall back to the singular keys only when the
+# list key is absent (old hardware.conf files).
+gpus=${gpus-${gpu-}}
+wifis=${wifis-${wifi-}}
 fw=$root/lib/firmware
 [ -d "$fw" ] || exit 0
 
@@ -28,12 +31,17 @@ esac
 # Only prune GPU firmware when every GPU present was identified. Unknown or
 # empty detection keeps everything so an unsupported machine cannot lose a
 # driver blob.
+case ",${gpus}," in
+	,,|*,unknown,*)
+		keep="$keep amdgpu radeon i915 xe nvidia"
+		echo "kept all (unknown hardware)" >&2 ;;
+esac
 for g in amdgpu radeon i915 xe nvidia; do
 	case " $keep " in
 		*" $g "*) ;;
 		*)
 			case ",${gpus}," in
-				,none,|,virtio,|,,) rm -rf "$fw/$g" ;;
+				,none,|,virtio,) rm -rf "$fw/$g" ;;
 				*) ;;
 			esac
 			;;
@@ -42,17 +50,21 @@ done
 
 # Wi-Fi/BT: prune only when the present adapter is known and is not one of
 # these; unknown keeps all.
-if [ -z "$wifis" ] || [ "$wifis" = none ]; then
-	rm -rf "$fw"/ath10k "$fw"/ath11k "$fw"/ath12k "$fw"/rtw88 "$fw"/rtw89 "$fw"/mediatek "$fw"/brcm
-	rm -rf "$fw"/intel/iwlwifi "$fw"/intel/ibt
-elif [ "$wifis" != other ]; then
-	for d in ath10k ath11k ath12k rtw88 rtw89 mediatek brcm; do
-		case ",$wifis," in
-			*,atheros,*) [ "$d" = ath10k ] || [ "$d" = ath11k ] || [ "$d" = ath12k ] || rm -rf "$fw/$d" ;;
-			*,realtek,*) [ "$d" = rtw88 ] || [ "$d" = rtw89 ] || rm -rf "$fw/$d" ;;
-			*,mediatek,*) [ "$d" = mediatek ] || rm -rf "$fw/$d" ;;
-			*,broadcom,*) [ "$d" = brcm ] || rm -rf "$fw/$d" ;;
-			*) rm -rf "$fw/$d" ;;
-		esac
-	done
-fi
+case ",${wifis}," in
+	,,|*,unknown,*) echo "kept all (unknown hardware)" >&2 ;;
+	,none,)
+		rm -rf "$fw"/ath10k "$fw"/ath11k "$fw"/ath12k "$fw"/rtw88 "$fw"/rtw89 "$fw"/mediatek "$fw"/brcm
+		rm -rf "$fw"/intel/iwlwifi "$fw"/intel/ibt ;;
+	*)
+		if [ "$wifis" != other ]; then
+			for d in ath10k ath11k ath12k rtw88 rtw89 mediatek brcm; do
+				case ",$wifis," in
+					*,atheros,*) [ "$d" = ath10k ] || [ "$d" = ath11k ] || [ "$d" = ath12k ] || rm -rf "$fw/$d" ;;
+					*,realtek,*) [ "$d" = rtw88 ] || [ "$d" = rtw89 ] || rm -rf "$fw/$d" ;;
+					*,mediatek,*) [ "$d" = mediatek ] || rm -rf "$fw/$d" ;;
+					*,broadcom,*) [ "$d" = brcm ] || rm -rf "$fw/$d" ;;
+					*) rm -rf "$fw/$d" ;;
+				esac
+			done
+		fi ;;
+esac

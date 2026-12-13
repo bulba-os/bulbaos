@@ -942,6 +942,8 @@ struct AudioNode {
 
 #[derive(Debug, Clone, PartialEq, Default)]
 struct WpctlStatus {
+    /// True when the output actually had an Audio section.
+    audio: bool,
     sinks: Vec<AudioNode>,
     sources: Vec<AudioNode>,
     streams: Vec<AudioNode>,
@@ -965,12 +967,16 @@ fn parse_wpctl_status(text: &str) -> WpctlStatus {
     let mut status = WpctlStatus::default();
     let mut section = Section::Other;
     let mut kind = Kind::None;
+    let mut streams: Vec<(usize, AudioNode)> = Vec::new();
     for line in text.lines() {
         // Top-level headers (Audio, Video, Settings) start in column 0.
         let first = line.chars().next().unwrap_or(' ');
         if !matches!(first, ' ' | '\u{2502}' | '\u{251c}' | '\u{2514}') {
             section = match line.trim() {
-                "Audio" => Section::Audio,
+                "Audio" => {
+                    status.audio = true;
+                    Section::Audio
+                }
                 _ => Section::Other,
             };
             kind = Kind::None;
@@ -979,6 +985,9 @@ fn parse_wpctl_status(text: &str) -> WpctlStatus {
         let content = line.trim_start_matches(|c: char| {
             c.is_whitespace() || matches!(c, '\u{2502}' | '\u{251c}' | '\u{2514}' | '\u{2500}')
         });
+        // Column of the row's first real character: tree glyphs and padding
+        // put client containers shallower than their stream nodes.
+        let column = line.find(content).unwrap_or(0);
         if let Some(heading) = content.strip_suffix(':') {
             kind = if section == Section::Audio {
                 match heading {
@@ -998,14 +1007,23 @@ fn parse_wpctl_status(text: &str) -> WpctlStatus {
         match kind {
             Kind::Sinks => status.sinks.push(node),
             Kind::Sources => status.sources.push(node),
-            // Client container rows carry no volume; keep real stream nodes.
-            Kind::Streams => {
-                if node.volume.is_some() {
-                    status.streams.push(node);
-                }
-            }
+            Kind::Streams => streams.push((column, node)),
             Kind::None => {}
         }
+    }
+    // The Streams list groups stream nodes under client containers. Only the
+    // indented nodes are streams (real rows carry `> sink`/`< source` routes
+    // and `[init]`/`[active]`, not `[vol:]`), so drop the shallowest column.
+    let min = streams.iter().map(|(column, _)| *column).min();
+    let max = streams.iter().map(|(column, _)| *column).max();
+    for (column, mut node) in streams {
+        if min != max && Some(column) == min {
+            continue;
+        }
+        if let Some(pos) = node.name.find(['>', '<']) {
+            node.name = node.name[..pos].trim().to_string();
+        }
+        status.streams.push(node);
     }
     status
 }
@@ -1040,7 +1058,7 @@ fn parse_vol_annotation(text: &str) -> Option<f64> {
 }
 
 /// `wpctl get-volume` output, e.g. `Volume: 0.65 [MUTED]`.
-#[derive(Debug, Clone, Copy, PartialEq)]
+#[derive(Debug, Clone, Copy, PartialEq, Default)]
 struct VolumeState {
     volume: f64,
     muted: bool,
@@ -1071,6 +1089,21 @@ fn audio_node_subtitle(node: &AudioNode) -> String {
     }
 }
 
+/// Status row text. A failed status read wins; an exit-0 status without an
+/// Audio section is "No audio devices", never "Connected"; a failed
+/// get-volume is surfaced instead of claiming a connection.
+fn sound_status_text(server: bool, audio: bool, error: Option<&str>) -> &str {
+    if !server {
+        error.unwrap_or("No audio server")
+    } else if !audio {
+        "No audio devices"
+    } else if let Some(error) = error {
+        error
+    } else {
+        "Connected to PipeWire"
+    }
+}
+
 /// Runs wpctl on a background thread (see `background`).
 /// Errors carry trimmed stderr, falling back to stdout/exit status.
 fn run_wpctl(args: &[&str]) -> Result<String, String> {
@@ -1096,6 +1129,20 @@ fn run_wpctl(args: &[&str]) -> Result<String, String> {
     }
 }
 
+/// One `get-volume` read. A missing or garbled answer is an error the page
+/// can explain, never silence.
+fn read_volume(target: &str) -> Result<VolumeState, String> {
+    let out = run_wpctl(&["get-volume", target])
+        .map_err(|err| format!("wpctl get-volume failed: {err}"))?;
+    parse_volume_output(&out)
+}
+
+fn parse_volume_output(out: &str) -> Result<VolumeState, String> {
+    parse_volume_state(out).ok_or_else(|| {
+        format!("wpctl get-volume could not parse {:?}", out.trim())
+    })
+}
+
 #[derive(Default)]
 struct SoundSnapshot {
     server: bool,
@@ -1119,12 +1166,18 @@ fn fetch_sound_snapshot() -> SoundSnapshot {
     };
     snapshot.server = true;
     snapshot.status = parse_wpctl_status(&status);
-    snapshot.output = run_wpctl(&["get-volume", "@DEFAULT_AUDIO_SINK@"])
-        .ok()
-        .and_then(|out| parse_volume_state(&out));
-    snapshot.input = run_wpctl(&["get-volume", "@DEFAULT_AUDIO_SOURCE@"])
-        .ok()
-        .and_then(|out| parse_volume_state(&out));
+    match read_volume("@DEFAULT_AUDIO_SINK@") {
+        Ok(volume) => snapshot.output = Some(volume),
+        Err(err) => {
+            snapshot.error.get_or_insert(err);
+        }
+    }
+    match read_volume("@DEFAULT_AUDIO_SOURCE@") {
+        Ok(volume) => snapshot.input = Some(volume),
+        Err(err) => {
+            snapshot.error.get_or_insert(err);
+        }
+    }
     snapshot
 }
 
@@ -1146,6 +1199,11 @@ struct SoundState {
     no_streams: adw::ActionRow,
     applying: Rc<Cell<bool>>,
     busy: Rc<Cell<bool>>,
+    /// Write error kept on screen across the automatic re-read.
+    last_error: Option<String>,
+    /// Last confirmed values, used to snap a control back after a failed write.
+    output_last: Rc<Cell<VolumeState>>,
+    input_last: Rc<Cell<VolumeState>>,
 }
 
 /// Reuses row widgets for a changing list, hiding the leftovers.
@@ -1176,6 +1234,7 @@ fn apply_sound_snapshot(state: &Rc<RefCell<SoundState>>, snapshot: SoundSnapshot
     let output = snapshot.output;
     let input = snapshot.input;
     let status = snapshot.status;
+    let audio = status.audio;
     let default_sink = status
         .sinks
         .iter()
@@ -1200,27 +1259,30 @@ fn apply_sound_snapshot(state: &Rc<RefCell<SoundState>>, snapshot: SoundSnapshot
     let mut state = state.borrow_mut();
     let state = &mut *state;
     state.busy.set(false);
+    // Shown once: the re-read that follows a failed write keeps the error
+    // visible, the next refresh clears it.
+    let last_error = state.last_error.take();
     state.no_server.set_visible(!server);
     state.output_name.set_visible(server);
     state.output_volume_row.set_visible(server);
     state.output_mute.set_visible(server);
     state.input_group.set_visible(server);
     state.stream_group.set_visible(server);
-    state.status.set_subtitle(if !server {
-        error.as_deref().unwrap_or("No audio server")
-    } else if let Some(error) = &error {
-        error
-    } else {
-        "Connected to PipeWire"
-    });
+    state.status.set_subtitle(sound_status_text(
+        server,
+        audio,
+        error.as_deref().or(last_error.as_deref()),
+    ));
     state.applying.set(true);
     if let Some(output) = output {
         state.output_scale.set_value(volume_percent(output.volume));
         state.output_mute.set_active(output.muted);
+        state.output_last.set(output);
     }
     if let Some(input) = input {
         state.input_scale.set_value(volume_percent(input.volume));
         state.input_mute.set_active(input.muted);
+        state.input_last.set(input);
     }
     state.applying.set(false);
     state.output_scale.set_sensitive(output.is_some());
@@ -1254,14 +1316,20 @@ fn refresh_sound(state: &Rc<RefCell<SoundState>>) {
 }
 
 /// Debounced volume apply: one wpctl call per drag burst, off the UI thread.
+/// A failed write snaps the scale back to the last confirmed value and re-reads
+/// the snapshot so the page cannot keep showing a value the server rejected.
 fn wire_volume(
     scale: &gtk::Scale,
     target: &'static str,
     status: &adw::ActionRow,
     applying: &Rc<Cell<bool>>,
+    last: &Rc<Cell<VolumeState>>,
+    state: &Rc<RefCell<SoundState>>,
 ) {
     let applying = applying.clone();
     let status = status.clone();
+    let last = last.clone();
+    let state = state.clone();
     let pending: Rc<Cell<Option<u32>>> = Rc::new(Cell::new(None));
     let scheduled = Rc::new(Cell::new(false));
     scale.connect_value_changed(move |scale| {
@@ -1276,17 +1344,34 @@ fn wire_volume(
         let pending = pending.clone();
         let scheduled = scheduled.clone();
         let status = status.clone();
+        let applying = applying.clone();
+        let last = last.clone();
+        let state = state.clone();
+        let scale = scale.clone();
         glib::timeout_add_local_once(Duration::from_millis(150), move || {
             scheduled.set(false);
             let Some(percent) = pending.take() else {
                 return;
             };
             let status = status.clone();
+            let applying = applying.clone();
+            let last = last.clone();
+            let state = state.clone();
+            let scale = scale.clone();
             background(
                 move || run_wpctl(&["set-volume", target, &format!("{percent}%")]),
-                move |result| {
-                    if let Err(err) = result {
+                move |result| match result {
+                    Ok(_) => last.set(VolumeState {
+                        volume: f64::from(percent) / 100.0,
+                        ..last.get()
+                    }),
+                    Err(err) => {
+                        applying.set(true);
+                        scale.set_value(volume_percent(last.get().volume));
+                        applying.set(false);
                         status.set_subtitle(&err);
+                        state.borrow_mut().last_error = Some(err);
+                        refresh_sound(&state);
                     }
                 },
             );
@@ -1299,20 +1384,38 @@ fn wire_mute(
     target: &'static str,
     status: &adw::ActionRow,
     applying: &Rc<Cell<bool>>,
+    last: &Rc<Cell<VolumeState>>,
+    state: &Rc<RefCell<SoundState>>,
 ) {
     let applying = applying.clone();
     let status = status.clone();
+    let last = last.clone();
+    let state = state.clone();
     switch.connect_active_notify(move |switch| {
         if applying.get() {
             return;
         }
-        let arg = if switch.is_active() { "1" } else { "0" };
+        let active = switch.is_active();
+        let arg = if active { "1" } else { "0" };
         let status = status.clone();
+        let applying = applying.clone();
+        let last = last.clone();
+        let state = state.clone();
+        let switch = switch.clone();
         background(
             move || run_wpctl(&["set-mute", target, arg]),
-            move |result| {
-                if let Err(err) = result {
+            move |result| match result {
+                Ok(_) => last.set(VolumeState {
+                    muted: active,
+                    ..last.get()
+                }),
+                Err(err) => {
+                    applying.set(true);
+                    switch.set_active(last.get().muted);
+                    applying.set(false);
                     status.set_subtitle(&err);
+                    state.borrow_mut().last_error = Some(err);
+                    refresh_sound(&state);
                 }
             },
         );
@@ -1357,6 +1460,13 @@ fn sound_page() -> adw::PreferencesPage {
     output_mute.set_title("Mute");
     output_mute.set_sensitive(false);
     output_group.add(&output_mute);
+    let refresh_row = adw::ActionRow::new();
+    refresh_row.set_title("Refresh");
+    refresh_row.set_subtitle("Re-read audio devices and volume");
+    let refresh_button = gtk::Button::with_label("Refresh");
+    refresh_button.set_valign(gtk::Align::Center);
+    refresh_row.add_suffix(&refresh_button);
+    output_group.add(&refresh_row);
     page.add(&output_group);
 
     let input_group = adw::PreferencesGroup::new();
@@ -1397,17 +1507,31 @@ fn sound_page() -> adw::PreferencesPage {
         no_streams,
         applying: Rc::new(Cell::new(false)),
         busy: Rc::new(Cell::new(false)),
+        last_error: None,
+        output_last: Rc::new(Cell::new(VolumeState::default())),
+        input_last: Rc::new(Cell::new(VolumeState::default())),
     }));
     {
-        let applying = state.borrow().applying.clone();
-        wire_volume(&output_scale, "@DEFAULT_AUDIO_SINK@", &status, &applying);
-        wire_mute(&output_mute, "@DEFAULT_AUDIO_SINK@", &status, &applying);
-        wire_volume(&input_scale, "@DEFAULT_AUDIO_SOURCE@", &status, &applying);
-        wire_mute(&input_mute, "@DEFAULT_AUDIO_SOURCE@", &status, &applying);
+        let state_ref = state.borrow();
+        let applying = state_ref.applying.clone();
+        let output_last = state_ref.output_last.clone();
+        let input_last = state_ref.input_last.clone();
+        drop(state_ref);
+        wire_volume(&output_scale, "@DEFAULT_AUDIO_SINK@", &status, &applying, &output_last, &state);
+        wire_mute(&output_mute, "@DEFAULT_AUDIO_SINK@", &status, &applying, &output_last, &state);
+        wire_volume(&input_scale, "@DEFAULT_AUDIO_SOURCE@", &status, &applying, &input_last, &state);
+        wire_mute(&input_mute, "@DEFAULT_AUDIO_SOURCE@", &status, &applying, &input_last, &state);
+    }
+    {
+        let state = state.clone();
+        refresh_button.connect_clicked(move |_| {
+            state.borrow_mut().last_error = None;
+            refresh_sound(&state);
+        });
     }
     refresh_sound(&state);
-    // Dropping this handle is fine: the closures hold clones and the
-    // page groups hold the row widgets.
+    // The widget closures keep the state alive; the page groups hold the
+    // row widgets for the window's lifetime.
     page
 }
 
@@ -1685,6 +1809,7 @@ Settings
     #[test]
     fn parses_wpctl_status_sections() {
         let status = parse_wpctl_status(WPCTL_STATUS);
+        assert!(status.audio);
         assert_eq!(status.sinks.len(), 2);
         assert_eq!(status.sinks[0].id, 47);
         assert_eq!(status.sinks[0].name, "Built-in Audio Analog Stereo");
@@ -1696,7 +1821,7 @@ Settings
         assert_eq!(status.sources.len(), 1);
         assert_eq!(status.sources[0].id, 48);
         assert!(status.sources[0].default);
-        // The Firefox client row has no volume and is skipped.
+        // The Firefox client container row is skipped, its children kept.
         assert_eq!(status.streams.len(), 2);
         assert_eq!(status.streams[0].name, "Firefox output");
         assert_eq!(status.streams[0].volume, Some(0.50));
@@ -1709,9 +1834,78 @@ Settings
     #[test]
     fn wpctl_status_without_audio_is_empty() {
         let none = parse_wpctl_status("");
+        assert!(!none.audio);
         assert!(none.sinks.is_empty() && none.sources.is_empty() && none.streams.is_empty());
         let video = parse_wpctl_status("Video\n \u{2514}\u{2500} Sinks:\n \u{2502}      70. HDMI Video Sink  [vol: 0.20]\n");
+        assert!(!video.audio);
         assert!(video.sinks.is_empty());
+    }
+
+    /// Real wpctl 1.6.12 shape: Streams are client containers followed by
+    /// indented stream nodes carrying routes and [init]/[active], not [vol:].
+    const WPCTL_STATUS_REAL: &str = "\
+PipeWire 'pipewire-0' [1.6.12, user@host, cookie:42]
+ \u{2514}\u{2500} Clients:
+        91. wpctl                              [1.6.12, user@host, pid: 3711904]
+
+Audio
+ \u{251c}\u{2500} Devices:
+ \u{2502}      46. GB203 High Definition Audio Controller [alsa]
+ \u{2502}  
+ \u{251c}\u{2500} Sinks:
+ \u{2502}      50. GB203 High Definition Audio Controller Digital Stereo (HDMI) [Mi Monitor] [vol: 0.40]
+ \u{2502}  *   82. GAMING HEADSET B2 Analog Stereo     [vol: 0.80]
+ \u{2502}  
+ \u{251c}\u{2500} Sources:
+ \u{2502}  *   57. FIFINE K658 Microphone Analog Stereo [vol: 0.72]
+ \u{2502}  
+ \u{251c}\u{2500} Filters:
+ \u{2502}  
+ \u{2514}\u{2500} Streams:
+        54. Zen                                                         
+             55. output_FR       > GAMING HEADSET B2:playback_FR\t[init]
+             87. output_FL       > GAMING HEADSET B2:playback_FL\t[init]
+        74. hex                                                         
+             75. input_FL        < FIFINE K658 Microphone:capture_FL\t[active]
+             76. input_FR        < FIFINE K658 Microphone:capture_FR\t[active]
+             77. monitor_FL     
+             78. monitor_FR     
+
+Video
+ \u{2514}\u{2500} Streams:
+
+Settings
+ \u{2514}\u{2500} Default Configured Devices:
+         0. Audio/Sink    alsa_output.usb-Jieli_Technology
+";
+
+    #[test]
+    fn parses_real_stream_rows() {
+        let status = parse_wpctl_status(WPCTL_STATUS_REAL);
+        assert!(status.audio);
+        assert_eq!(status.sinks.len(), 2);
+        // "[Mi Monitor]" is part of the sink name, only [vol:] is the volume.
+        assert_eq!(
+            status.sinks[0].name,
+            "GB203 High Definition Audio Controller Digital Stereo (HDMI) [Mi Monitor]"
+        );
+        assert_eq!(status.sinks[0].volume, Some(0.40));
+        assert!(status.sinks[1].default);
+        // Client containers (Zen, hex) are dropped; stream nodes and monitor
+        // rows are kept, and the route target is trimmed from the name.
+        let names: Vec<&str> = status.streams.iter().map(|node| node.name.as_str()).collect();
+        assert_eq!(
+            names,
+            [
+                "output_FR",
+                "output_FL",
+                "input_FL",
+                "input_FR",
+                "monitor_FL",
+                "monitor_FR"
+            ]
+        );
+        assert!(status.streams.iter().all(|node| node.volume.is_none()));
     }
 
     #[test]
@@ -1733,5 +1927,44 @@ Settings
         assert_eq!(volume_percent(0.655), 65.5);
         assert_eq!(parse_volume_state("garbage"), None);
         assert_eq!(parse_volume_state(""), None);
+    }
+
+    #[test]
+    fn volume_read_errors_are_explained() {
+        assert_eq!(
+            parse_volume_output("Volume: 0.30 [MUTED]\n"),
+            Ok(VolumeState {
+                volume: 0.30,
+                muted: true
+            })
+        );
+        assert_eq!(
+            parse_volume_output("Volume: garbage"),
+            Err("wpctl get-volume could not parse \"Volume: garbage\"".to_string())
+        );
+        assert_eq!(
+            parse_volume_output(""),
+            Err("wpctl get-volume could not parse \"\"".to_string())
+        );
+    }
+
+    #[test]
+    fn sound_status_text_stays_honest() {
+        assert_eq!(sound_status_text(false, false, None), "No audio server");
+        assert_eq!(
+            sound_status_text(false, false, Some("wpctl status failed")),
+            "wpctl status failed"
+        );
+        assert_eq!(sound_status_text(true, false, None), "No audio devices");
+        // A get-volume error cannot turn an empty status into "connected".
+        assert_eq!(
+            sound_status_text(true, false, Some("wpctl get-volume failed")),
+            "No audio devices"
+        );
+        assert_eq!(
+            sound_status_text(true, true, Some("wpctl get-volume failed")),
+            "wpctl get-volume failed"
+        );
+        assert_eq!(sound_status_text(true, true, None), "Connected to PipeWire");
     }
 }
