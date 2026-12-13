@@ -1,0 +1,12 @@
+# hardware-audit final v2 — behaviour under false coverage module built not loaded
+
+- HARDWARE:78-88 11 appendix rows present own find buildroot/output/target/usr/lib/modules/7.3.6-bulba confirms ≥1 named module all11 classes (firewire-ohci/sbp2 can/can-raw/gs_usb/peak_usb/vcan dvb-usb-rtl28xxu/cx23885/dvb-core x86_pkg_temp_thermal thinkpad_acpi/ideapad-laptop gpio_backlight mei/mei-me spi-intel-pci/gpio-ich/pwm-lpss-pci bmc150-accel-core/hid-sensor-rotation typec_ucsi/typec_displayport udl) matching kernel/config pins (e.g. FIREWIRE:3192 CAN:2084 DVB_CORE:6173 X86_PKG_TEMP_THERMAL:5695 BACKLIGHT:7276 INTEL_MEI:2817 SPI_MASTER:4912 IIO:10030 TYPEC:8868 DRM_UDL:7183).
+- HARDWARE:79-80,86,88 partial-userspace annotations justified cansend0 dvb/tvheadend tools usr/bin+sbin0 (tvheadend anywhere0 7 dvb firmware files present as stated) iio-sensor-proxy0 evdi0 own finds.
+- HARDWARE:35,46,111-117,148-152 XE/MT7925 split honest kernel/config:7191 DRM_XE=m :4122-4124 MT7925*=m defconfig:135/147 xe fw10/mt7925 fw3 but current target xe.ko0 xe_dri.so0 mt7925*.ko0 (own finds) rows state "image modules pending rebuild"/"config-only until rebuild" no runtime/boot claim Flipped microcode/SOF rows (:33,:62) cite defconfig:132/133 intel-ucode156 files sof dirs28/30/11/247/295=611 (own recounts match).
+- HARDWARE:18 header snapshot qualifier present verbatim "config verdicts = HEAD kernel/config+defconfig; target-module presence = buildroot/output at recount timestamp2026-12-13T09:47Z".
+- Stale-grep literal intel microcode absent SOF absent XE not set MT7925 not set all absent (0 hits) Only related hits honest contexts HARDWARE:35 quoting pre-rebuild kernel/linux-7.3.6/.config:7190 "# CONFIG_DRM_XE is not set" (verified that file labelled snapshot/pairs HEAD=m) :152 "mt7925.ko absent in current target" (image-pending not config verdict).
+
+Agent: v2
+Status: PASS
+Evidence: own python/find/grep runs — 11/11 appendix classes module present kernel pins FIREWIRE:3192 CAN:2084 DVB_CORE:6173 X86_PKG_TEMP_THERMAL:5695 IDEAPAD:9748 BACKLIGHT:7276 MEI:2817 SPI:4912 IIO:10030 TYPEC:8868 UDL:7183 XE:7191 MT7925:4122-4124 all match defconfig INTEL_MICROCODE:132 SOF:133 XE_FW:135 MT7925:147 match intel-ucode156 sof28/30/11/247/295 xe fw10 mt7925 fw3 zeros cansend/dvb-bin/tvheadend/iio-sensor-proxy/evdi/xe.ko/xe_dri.so/mt7925.ko=0 stale-string grep0 hits four named strings pass=11 appendix+2 flipped+header checks fail=0 skip=0.
+Issues: none
