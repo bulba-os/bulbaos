@@ -1,0 +1,62 @@
+===== stage 1 'verify' - agent v1 (1 of 2) =====
+Dispatch as: bulba-reviewer (fresh context, read-only)
+Task recovery-uki-producer - stage 1 'verify' (parallel) - agent v1 (1 of 2)
+
+ANGLE: claims against code tests tampering
+You own only this angle. Other agents cover different angles; do not duplicate them.
+
+RULES
+- Read-only: never edit, fix, or commit.
+- Run every command yourself. No claim counts without fresh output in your reply.
+- Do not weaken, skip, delete, or xfail a test or fixture.
+- A missing acceptance check is ISSUES. If evidence is unavailable, return incomplete.
+- incomplete does not count as a pass; the stage stays open.
+
+PREVIOUS STAGE REPORTS (claims to verify, not truth)
+### i1 - recovery UKI producer signed rescue cmdline staging
+# recovery-uki-producer i1 — implementer report
+
+B06 producer done. bulbaos-recovery.efi did not exist before (sbverify exit1 missing); now built signed embedded initrd rescue cmdline. Diff confined scripts/build-uki.sh, scripts/mkiso.sh, scripts/mkiso-uefi.sh (+30/-1 no new file no git ops no ISO rebuild disk72G free before/after).
+
+Agent: i1
+Status: PASS
+Evidence: Red ls images/bulbaos-recovery.efi No such file; build-uki --check exit0. bash -n+sh -n all3 OK 3/3. build-uki.sh exit0 7.4s tail signed and verified .../bulbaos-recovery.efi verified .../images/. sbverify --cert keys/db.crt images/bulbaos-recovery.efi Signature verification OK exit0 sbverify --list signature1 only count1. Target copy usr/share/bulba/bulbaos-recovery.efi verifies OK. ukify inspect exit0 .cmdline root=LABEL=BULBAOS-A rootflags=subvol=@root systemd.unit=rescue.target ... quiet ... splash ... embedded .initrd present 28107639B sha256 a93d2a53...e4090ae831 identical target/boot/initramfs-linux.img sha256/size. No *recovery*initrd* sidecar anywhere (only two .efi copies). Sizes bulbaos-recovery.efi 49M (50649280B) same bulba.efi/installed initramfs source27M. QEMU/ISO gates not run per scope (0 skipped silently listed deferred).
+Report: Design inside build-uki.sh no new function/file existing build_one name cmdline embeds $INITRD ukifies signs verifies copies target+images recovery one build_one bulbaos-recovery.efi "$cmdline_recovery" + die-guard refusing initrd-less recovery. Cmdline mirrors installed (BULBAOS-A subvol=@root quiet/splash) systemd.unit=rescue.target inserted. B03 note recovery re-embeds current $TARGET/boot/initramfs-linux.img fresh every build-uki run (hash-equal) no initramfs under images/ (checked) SAME source other UKIs; full B03 equality vs installer-regenerated booster deferred (bulba-install outside partition). Staging mkiso.sh $IMAGES/bulbaos-recovery.efi→$ISODIR/EFI/Linux/bulbaos-recovery.efi beside installed; mkiso-uefi staged-or-images fallback fail-closed verifies signing like installed mcopys ESP ::/EFI/Linux/bulbaos-recovery.efi (49M onto 256M ESP already installed/live UKIs). Deferred explicitly recovery env content @root (rescue shell/tools password gate r18 squashfs-payload) B07 installer boot entry QEMU recovery-boot proof. Risk mkiso staging syntax-checked mirrored installed pattern not executed e2e ISO rebuild out scope.
+
+Reply: findings first (path:line, what breaks, why), then exactly:
+Agent: v1
+Status: PASS | ISSUES | incomplete
+Evidence: <commands and pass/fail/skip counts>
+Issues: <numbered list, or none>
+
+===== stage 1 'verify' - agent v2 (2 of 2) =====
+Dispatch as: bulba-verifier (fresh context, read-only)
+Task recovery-uki-producer - stage 1 'verify' (parallel) - agent v2 (2 of 2)
+
+ANGLE: behaviour under missing artifacts unsigned fallback stale initramfs
+You own only this angle. Other agents cover different angles; do not duplicate them.
+
+RULES
+- Read-only: never edit, fix, or commit.
+- Run every command yourself. No claim counts without fresh output in your reply.
+- Do not weaken, skip, delete, or xfail a test or fixture.
+- A missing acceptance check is ISSUES. If evidence is unavailable, return incomplete.
+- incomplete does not count as a pass; the stage stays open.
+
+PREVIOUS STAGE REPORTS (claims to verify, not truth)
+### i1 - recovery UKI producer signed rescue cmdline staging
+# recovery-uki-producer i1 — implementer report
+
+B06 producer done. bulbaos-recovery.efi did not exist before (sbverify exit1 missing); now built signed embedded initrd rescue cmdline. Diff confined scripts/build-uki.sh, scripts/mkiso.sh, scripts/mkiso-uefi.sh (+30/-1 no new file no git ops no ISO rebuild disk72G free before/after).
+
+Agent: i1
+Status: PASS
+Evidence: Red ls images/bulbaos-recovery.efi No such file; build-uki --check exit0. bash -n+sh -n all3 OK 3/3. build-uki.sh exit0 7.4s tail signed and verified .../bulbaos-recovery.efi verified .../images/. sbverify --cert keys/db.crt images/bulbaos-recovery.efi Signature verification OK exit0 sbverify --list signature1 only count1. Target copy usr/share/bulba/bulbaos-recovery.efi verifies OK. ukify inspect exit0 .cmdline root=LABEL=BULBAOS-A rootflags=subvol=@root systemd.unit=rescue.target ... quiet ... splash ... embedded .initrd present 28107639B sha256 a93d2a53...e4090ae831 identical target/boot/initramfs-linux.img sha256/size. No *recovery*initrd* sidecar anywhere (only two .efi copies). Sizes bulbaos-recovery.efi 49M (50649280B) same bulba.efi/installed initramfs source27M. QEMU/ISO gates not run per scope (0 skipped silently listed deferred).
+Report: Design inside build-uki.sh no new function/file existing build_one name cmdline embeds $INITRD ukifies signs verifies copies target+images recovery one build_one bulbaos-recovery.efi "$cmdline_recovery" + die-guard refusing initrd-less recovery. Cmdline mirrors installed (BULBAOS-A subvol=@root quiet/splash) systemd.unit=rescue.target inserted. B03 note recovery re-embeds current $TARGET/boot/initramfs-linux.img fresh every build-uki run (hash-equal) no initramfs under images/ (checked) SAME source other UKIs; full B03 equality vs installer-regenerated booster deferred (bulba-install outside partition). Staging mkiso.sh $IMAGES/bulbaos-recovery.efi→$ISODIR/EFI/Linux/bulbaos-recovery.efi beside installed; mkiso-uefi staged-or-images fallback fail-closed verifies signing like installed mcopys ESP ::/EFI/Linux/bulbaos-recovery.efi (49M onto 256M ESP already installed/live UKIs). Deferred explicitly recovery env content @root (rescue shell/tools password gate r18 squashfs-payload) B07 installer boot entry QEMU recovery-boot proof. Risk mkiso staging syntax-checked mirrored installed pattern not executed e2e ISO rebuild out scope.
+
+Reply: findings first (path:line, what breaks, why), then exactly:
+Agent: v2
+Status: PASS | ISSUES | incomplete
+Evidence: <commands and pass/fail/skip counts>
+Issues: <numbered list, or none>
+
