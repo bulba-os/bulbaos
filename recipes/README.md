@@ -110,10 +110,10 @@ recipe format does not hide those limitations.
 
 ## Included recipes
 
-`INDEX.toml` is the machine-readable catalog. The current tree contains 43
-recipes: 9 official and 34 community. It records each package name, version,
+`INDEX.toml` is the machine-readable catalog. The current tree contains 55
+recipes: 9 official and 46 community. It records each package name, version,
 description, SPDX license and channel. All recipes pin their sources and declare an
-SPDX license; 36 define a check phase. `INDEX.toml` is not a signed package or
+SPDX license; 48 define a check phase. `INDEX.toml` is not a signed package or
 remote recipe repository index.
 
 | Package | Version | SPDX license |
@@ -121,19 +121,25 @@ remote recipe repository index.
 | bat | 0.27.0 | MIT OR Apache-2.0 |
 | bottom | 0.15.0 | MIT |
 | bzip2 | 1.0.8 | BSD-4-Clause |
+| colordiff | 1.0.22 | GPL-2.0-or-later |
 | curl | 8.23.0 | curl |
 | delta | 0.23.0 | MIT |
+| detox | 1.4.5 | BSD-3-Clause |
+| dos2unix | 7.5.7 | BSD-2-Clause |
 | duf | 0.9.1 | MIT |
 | dust | 1.2.8 | Apache-2.0 |
 | ed | 1.22.6 | GPL-2.0-or-later |
+| entr | 5.8 | ISC |
 | fastfetch | 2.72.0 | MIT |
 | fd | 10.5.2 | MIT OR Apache-2.0 |
+| fdupes | 2.5.2 | MIT |
 | file | 5.45 | BSD-2-Clause |
 | fzf | 0.75.0 | MIT |
 | gzip | 1.13 | GPL-3.0-or-later AND LGPL-2.1-or-later |
 | hello | 1.0.0 | MIT |
 | htop | 3.5.3 | GPL-2.0-or-later |
 | hyperfine | 2.0.0 | MIT OR Apache-2.0 |
+| iperf3 | 3.21 | BSD-3-Clause |
 | jq | 1.7.1 | MIT |
 | just | 1.59.0 | CC0-1.0 |
 | lazygit | 0.66.3 | MIT |
@@ -141,15 +147,21 @@ remote recipe repository index.
 | lsof | 4.99.5 | BSD-4-Clause |
 | lz4 | 1.11.1 | BSD-2-Clause |
 | micro | 2.0.15 | MIT |
+| mtr | 0.95 | GPL-2.0-or-later |
 | nano | 9.3 | GPL-3.0-or-later |
 | ncdu | 1.22 | MIT |
 | p7zip | 17.06 | LGPL-2.1-or-later |
+| parallel | 20261122 | GPL-3.0-or-later |
 | procs | 0.14.12 | MIT |
+| pv | 1.9.27 | GPL-3.0-or-later |
 | ripgrep | 16.0.0 | MIT OR Apache-2.0 |
 | rsync | 3.5.2 | GPL-3.0-or-later |
+| screen | 5.0.1 | GPL-3.0-or-later |
 | sd | 1.1.0 | MIT |
+| socat | 1.8.1.3 | GPL-2.0-or-later |
 | starship | 1.27.0 | ISC |
 | strace | 6.15 | LGPL-2.1-or-later |
+| task-spooler | 1.0.4 | GPL-2.0-or-later |
 | tmux | 3.8 | ISC |
 | tree | 2.2.1 | GPL-2.0-or-later |
 | unzip | 6.0 | Info-ZIP |

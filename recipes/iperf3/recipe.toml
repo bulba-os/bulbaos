@@ -1,0 +1,23 @@
+[package]
+name = "iperf3"
+version = "3.21"
+release = 1
+arch = "x86_64"
+desc = "Network throughput measurement tool"
+license = "BSD-3-Clause"
+deps = ["glibc"]
+provides = ["iperf3"]
+conflicts = []
+
+[[source]]
+url = "https://downloads.es.net/pub/iperf/iperf-3.21.tar.gz"
+blake3 = "cf65cc24932678720afac0daffbc82619d40fbd9634517360b03fee8fdeeed6a"
+extract = false
+strip = 1
+
+[build]
+env = { CFLAGS = "-O2 -pipe" }
+prepare = ["mkdir iperf3-src && bsdtar -xf \"$SRC_DIR/iperf-3.21.tar.gz\" -C iperf3-src --strip-components 1"]
+build = ["cd iperf3-src && ./configure --prefix=\"$PREFIX\"", "cd iperf3-src && make"]
+check = ["cd iperf3-src && ./src/iperf3 --version"]
+install = ["cd iperf3-src && make DESTDIR=\"$DESTDIR\" install"]

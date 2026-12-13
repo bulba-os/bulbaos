@@ -1,0 +1,23 @@
+[package]
+name = "mtr"
+version = "0.95"
+release = 1
+arch = "x86_64"
+desc = "Network diagnostic tool combining ping and traceroute"
+license = "GPL-2.0-or-later"
+deps = ["glibc", "ncurses"]
+provides = ["mtr"]
+conflicts = []
+
+[[source]]
+url = "https://www.bitwizard.nl/mtr/files/mtr-0.95.tar.gz"
+blake3 = "c9b1614ca7f5010fbcb60100471f7c03d20226f5abc7b44211e4550aa580d002"
+extract = false
+strip = 1
+
+[build]
+env = { CFLAGS = "-O2 -pipe" }
+prepare = ["mkdir mtr-src && bsdtar -xf \"$SRC_DIR/mtr-0.95.tar.gz\" -C mtr-src --strip-components 1"]
+build = ["cd mtr-src && ./configure --prefix=\"$PREFIX\" --without-gtk", "cd mtr-src && make"]
+check = ["cd mtr-src && ./mtr --version"]
+install = ["cd mtr-src && make DESTDIR=\"$DESTDIR\" install"]

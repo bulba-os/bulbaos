@@ -1,0 +1,23 @@
+[package]
+name = "detox"
+version = "1.4.5"
+release = 1
+arch = "x86_64"
+desc = "Sanitize file and directory names"
+license = "BSD-3-Clause"
+deps = ["glibc"]
+provides = ["detox"]
+conflicts = []
+
+[[source]]
+url = "https://downloads.sourceforge.net/project/detox/detox/1.4.5/detox-1.4.5.tar.gz"
+blake3 = "1153434940f8c166e8ba07a1b2376d5d447b066e501dbbd57b23deddab1f856f"
+extract = false
+strip = 1
+
+[build]
+env = { CFLAGS = "-O2 -pipe" }
+prepare = ["mkdir detox-src && bsdtar -xf \"$SRC_DIR/detox-1.4.5.tar.gz\" -C detox-src --strip-components 1"]
+build = ["cd detox-src && ./configure --prefix=\"$PREFIX\"", "cd detox-src && make"]
+check = ["cd detox-src && ./src/detox -V"]
+install = ["cd detox-src && make DESTDIR=\"$DESTDIR\" install"]

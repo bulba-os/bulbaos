@@ -1,0 +1,22 @@
+[package]
+name = "parallel"
+version = "20261122"
+release = 1
+arch = "x86_64"
+desc = "Run shell commands in parallel across jobs and hosts"
+license = "GPL-3.0-or-later"
+deps = ["perl"]
+provides = ["parallel"]
+conflicts = []
+
+[[source]]
+url = "https://ftp.gnu.org/gnu/parallel/parallel-20261122.tar.bz2"
+blake3 = "fe2ce5ff13f504dc47ab1e893eb53c9d2db5864d923212362f8f1be2a5c3d9b6"
+extract = false
+strip = 1
+
+[build]
+prepare = ["mkdir parallel-src && bsdtar -xf \"$SRC_DIR/parallel-20261122.tar.bz2\" -C parallel-src --strip-components 1"]
+build = ["cd parallel-src && ./configure --prefix=\"$PREFIX\" && make"]
+check = ["cd parallel-src && ./src/parallel --version"]
+install = ["cd parallel-src && make DESTDIR=\"$DESTDIR\" install"]

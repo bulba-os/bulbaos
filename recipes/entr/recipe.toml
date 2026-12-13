@@ -1,0 +1,23 @@
+[package]
+name = "entr"
+version = "5.8"
+release = 1
+arch = "x86_64"
+desc = "Run commands when files change"
+license = "ISC"
+deps = ["glibc"]
+provides = ["entr"]
+conflicts = []
+
+[[source]]
+url = "https://github.com/eradman/entr/archive/refs/tags/5.8.tar.gz"
+blake3 = "ab9c0d3699cea29c44839ab9040af5f4c34f64865716cf840cbcb6692c50b323"
+extract = false
+strip = 1
+
+[build]
+env = { CFLAGS = "-O2 -pipe" }
+prepare = ["mkdir entr-src && bsdtar -xf \"$SRC_DIR/5.8.tar.gz\" -C entr-src --strip-components 1"]
+build = ["cd entr-src && ./configure", "cd entr-src && make"]
+check = ["cd entr-src && ./entr -h 2>&1 | grep -q entr"]
+install = ["cd entr-src && make DESTDIR=\"$DESTDIR\" PREFIX=\"$PREFIX\" install", "install -Dm644 entr-src/LICENSE \"$DESTDIR/usr/share/licenses/entr/LICENSE\""]

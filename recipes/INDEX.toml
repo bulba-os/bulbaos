@@ -22,6 +22,13 @@ license = "BSD-4-Clause"
 channel = "community"
 
 [[package]]
+name = "colordiff"
+version = "1.0.22"
+desc = "Colored diff output with per-file-type color schemes"
+license = "GPL-2.0-or-later"
+channel = "community"
+
+[[package]]
 name = "curl"
 version = "8.23.0"
 desc = "Command-line HTTP and HTTPS client with libcurl"
@@ -33,6 +40,20 @@ name = "delta"
 version = "0.23.0"
 desc = "Viewer for Git and diff output"
 license = "MIT"
+channel = "community"
+
+[[package]]
+name = "detox"
+version = "1.4.5"
+desc = "Sanitize file and directory names"
+license = "BSD-3-Clause"
+channel = "community"
+
+[[package]]
+name = "dos2unix"
+version = "7.5.7"
+desc = "Convert line endings between DOS, Unix and Mac formats"
+license = "BSD-2-Clause"
 channel = "community"
 
 [[package]]
@@ -57,6 +78,13 @@ license = "GPL-2.0-or-later"
 channel = "community"
 
 [[package]]
+name = "entr"
+version = "5.8"
+desc = "Run commands when files change"
+license = "ISC"
+channel = "community"
+
+[[package]]
 name = "fastfetch"
 version = "2.72.0"
 desc = "Fast system information display"
@@ -69,6 +97,13 @@ version = "10.5.2"
 desc = "Simple and fast alternative to find"
 license = "MIT OR Apache-2.0"
 channel = "official"
+
+[[package]]
+name = "fdupes"
+version = "2.5.2"
+desc = "Find duplicate files in a directory tree"
+license = "MIT"
+channel = "community"
 
 [[package]]
 name = "file"
@@ -110,6 +145,13 @@ name = "hyperfine"
 version = "2.0.0"
 desc = "Command-line benchmarking tool"
 license = "MIT OR Apache-2.0"
+channel = "community"
+
+[[package]]
+name = "iperf3"
+version = "3.21"
+desc = "Network throughput measurement tool"
+license = "BSD-3-Clause"
 channel = "community"
 
 [[package]]
@@ -162,6 +204,13 @@ license = "MIT"
 channel = "community"
 
 [[package]]
+name = "mtr"
+version = "0.95"
+desc = "Network diagnostic tool combining ping and traceroute"
+license = "GPL-2.0-or-later"
+channel = "community"
+
+[[package]]
 name = "nano"
 version = "9.3"
 desc = "Small friendly terminal text editor"
@@ -183,10 +232,24 @@ license = "LGPL-2.1-or-later"
 channel = "community"
 
 [[package]]
+name = "parallel"
+version = "20261122"
+desc = "Run shell commands in parallel across jobs and hosts"
+license = "GPL-3.0-or-later"
+channel = "community"
+
+[[package]]
 name = "procs"
 version = "0.14.12"
 desc = "Modern replacement for ps"
 license = "MIT"
+channel = "community"
+
+[[package]]
+name = "pv"
+version = "1.9.27"
+desc = "Pipe viewer: monitor data passing through a pipeline"
+license = "GPL-3.0-or-later"
 channel = "community"
 
 [[package]]
@@ -204,10 +267,24 @@ license = "GPL-3.0-or-later"
 channel = "community"
 
 [[package]]
+name = "screen"
+version = "5.0.1"
+desc = "Terminal multiplexer with detachable sessions"
+license = "GPL-3.0-or-later"
+channel = "community"
+
+[[package]]
 name = "sd"
 version = "1.1.0"
 desc = "Intuitive find and replace CLI"
 license = "MIT"
+channel = "community"
+
+[[package]]
+name = "socat"
+version = "1.8.1.3"
+desc = "Multipurpose relay tool for bidirectional data transfer"
+license = "GPL-2.0-or-later"
 channel = "community"
 
 [[package]]
@@ -222,6 +299,13 @@ name = "strace"
 version = "6.15"
 desc = "System call tracer and signal decoder"
 license = "LGPL-2.1-or-later"
+channel = "community"
+
+[[package]]
+name = "task-spooler"
+version = "1.0.4"
+desc = "Queue and run jobs in parallel batches"
+license = "GPL-2.0-or-later"
 channel = "community"
 
 [[package]]

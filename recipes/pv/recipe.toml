@@ -1,0 +1,23 @@
+[package]
+name = "pv"
+version = "1.9.27"
+release = 1
+arch = "x86_64"
+desc = "Pipe viewer: monitor data passing through a pipeline"
+license = "GPL-3.0-or-later"
+deps = ["glibc"]
+provides = ["pv"]
+conflicts = []
+
+[[source]]
+url = "https://www.ivarch.com/programs/sources/pv-1.9.27.tar.gz"
+blake3 = "9e76ed5284b9f7306fd20d4c3d76868730c7c390307ed43978b1e9ec546a10c8"
+extract = false
+strip = 1
+
+[build]
+env = { CFLAGS = "-O2 -pipe" }
+prepare = ["mkdir pv-src && bsdtar -xf \"$SRC_DIR/pv-1.9.27.tar.gz\" -C pv-src --strip-components 1"]
+build = ["cd pv-src && ./configure --prefix=\"$PREFIX\"", "cd pv-src && make"]
+check = ["cd pv-src && ./pv --version"]
+install = ["cd pv-src && make DESTDIR=\"$DESTDIR\" install"]

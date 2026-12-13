@@ -1,0 +1,23 @@
+[package]
+name = "socat"
+version = "1.8.1.3"
+release = 1
+arch = "x86_64"
+desc = "Multipurpose relay tool for bidirectional data transfer"
+license = "GPL-2.0-or-later"
+deps = ["glibc"]
+provides = ["socat"]
+conflicts = []
+
+[[source]]
+url = "https://deb.debian.org/debian/pool/main/s/socat/socat_1.8.1.3.orig.tar.bz2"
+blake3 = "18d5433f691e5c7f39bdcc43f4824e4c63f844ae8b1f029b18e2724dac7a068a"
+extract = false
+strip = 1
+
+[build]
+env = { CFLAGS = "-O2 -pipe" }
+prepare = ["mkdir socat-src && bsdtar -xf \"$SRC_DIR/socat_1.8.1.3.orig.tar.bz2\" -C socat-src --strip-components 1"]
+build = ["cd socat-src && ./configure --prefix=\"$PREFIX\" --disable-openssl --disable-readline --disable-libwrap --disable-fips && make"]
+check = ["cd socat-src && ./socat -V"]
+install = ["cd socat-src && make DESTDIR=\"$DESTDIR\" install"]

@@ -1,0 +1,23 @@
+[package]
+name = "screen"
+version = "5.0.1"
+release = 1
+arch = "x86_64"
+desc = "Terminal multiplexer with detachable sessions"
+license = "GPL-3.0-or-later"
+deps = ["glibc", "ncurses"]
+provides = ["screen"]
+conflicts = []
+
+[[source]]
+url = "https://ftp.gnu.org/gnu/screen/screen-5.0.1.tar.gz"
+blake3 = "d475dd5e7a926ee11153ab0b0d646765a26818a6d3a3b7a305a7d56d6c81edd4"
+extract = false
+strip = 1
+
+[build]
+env = { CFLAGS = "-O2 -pipe" }
+prepare = ["mkdir screen-src && bsdtar -xf \"$SRC_DIR/screen-5.0.1.tar.gz\" -C screen-src --strip-components 1"]
+build = ["cd screen-src && ./configure --prefix=\"$PREFIX\"", "cd screen-src && make"]
+check = ["cd screen-src && ./screen --version"]
+install = ["cd screen-src && make DESTDIR=\"$DESTDIR\" install"]

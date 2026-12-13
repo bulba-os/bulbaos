@@ -1,0 +1,23 @@
+[package]
+name = "dos2unix"
+version = "7.5.7"
+release = 1
+arch = "x86_64"
+desc = "Convert line endings between DOS, Unix and Mac formats"
+license = "BSD-2-Clause"
+deps = ["glibc"]
+provides = ["dos2unix"]
+conflicts = []
+
+[[source]]
+url = "https://deb.debian.org/debian/pool/main/d/dos2unix/dos2unix_7.5.7.orig.tar.gz"
+blake3 = "119e67755fabb87783ec21558f3eae5d6ea82ec699e3465cb3375f85cf2133a7"
+extract = false
+strip = 1
+
+[build]
+env = { CFLAGS = "-O2 -pipe" }
+prepare = ["mkdir dos2unix-src && bsdtar -xf \"$SRC_DIR/dos2unix_7.5.7.orig.tar.gz\" -C dos2unix-src --strip-components 1"]
+build = ["cd dos2unix-src && make"]
+check = ["cd dos2unix-src && ./dos2unix --version"]
+install = ["cd dos2unix-src && make DESTDIR=\"$DESTDIR\" prefix=\"$PREFIX\" install"]

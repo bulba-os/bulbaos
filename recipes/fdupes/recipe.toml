@@ -1,0 +1,23 @@
+[package]
+name = "fdupes"
+version = "2.5.2"
+release = 1
+arch = "x86_64"
+desc = "Find duplicate files in a directory tree"
+license = "MIT"
+deps = ["glibc", "ncurses"]
+provides = ["fdupes"]
+conflicts = []
+
+[[source]]
+url = "https://github.com/adrianlopezroche/fdupes/releases/download/v2.5.2/fdupes-2.5.2.tar.gz"
+blake3 = "1480ad71f10b7380f54d0d06f99b099cd19de6731b3c98abb6c62cca800f6c60"
+extract = false
+strip = 1
+
+[build]
+env = { CFLAGS = "-O2 -pipe" }
+prepare = ["mkdir fdupes-src && bsdtar -xf \"$SRC_DIR/fdupes-2.5.2.tar.gz\" -C fdupes-src --strip-components 1"]
+build = ["cd fdupes-src && ./configure --prefix=\"$PREFIX\"", "cd fdupes-src && make"]
+check = ["cd fdupes-src && ./fdupes --version"]
+install = ["cd fdupes-src && make DESTDIR=\"$DESTDIR\" install"]

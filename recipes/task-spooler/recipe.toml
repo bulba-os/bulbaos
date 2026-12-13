@@ -1,0 +1,23 @@
+[package]
+name = "task-spooler"
+version = "1.0.4"
+release = 1
+arch = "x86_64"
+desc = "Queue and run jobs in parallel batches"
+license = "GPL-2.0-or-later"
+deps = ["glibc"]
+provides = ["task-spooler", "ts"]
+conflicts = []
+
+[[source]]
+url = "https://viric.name/soft/ts/ts-1.0.4.tar.gz"
+blake3 = "f0eab5450377c8000fd81357724f98be3d3097063705d35c2525554f1590a582"
+extract = false
+strip = 1
+
+[build]
+env = { CFLAGS = "-O2 -pipe" }
+prepare = ["mkdir ts-src && bsdtar -xf \"$SRC_DIR/ts-1.0.4.tar.gz\" -C ts-src --strip-components 1"]
+build = ["cd ts-src && make"]
+check = ["cd ts-src && ./ts -h >/dev/null 2>&1"]
+install = ["cd ts-src && make PREFIX=\"$DESTDIR/usr\" install", "install -Dm644 ts-src/COPYING \"$DESTDIR/usr/share/licenses/task-spooler/COPYING\""]

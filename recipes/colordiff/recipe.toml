@@ -1,0 +1,21 @@
+[package]
+name = "colordiff"
+version = "1.0.22"
+release = 1
+arch = "x86_64"
+desc = "Colored diff output with per-file-type color schemes"
+license = "GPL-2.0-or-later"
+deps = ["perl"]
+provides = ["colordiff"]
+conflicts = []
+
+[[source]]
+url = "https://deb.debian.org/debian/pool/main/c/colordiff/colordiff_1.0.22.orig.tar.gz"
+blake3 = "9a8ed58299511358093d2ecc72d9688d1b9de6c3e9447954a6d55df1b1a5afe5"
+extract = false
+strip = 1
+
+[build]
+prepare = ["mkdir colordiff-src && bsdtar -xf \"$SRC_DIR/colordiff_1.0.22.orig.tar.gz\" -C colordiff-src --strip-components 1"]
+check = ["cd colordiff-src && perl ./colordiff.pl --version"]
+install = ["cd colordiff-src && make DESTDIR=\"$DESTDIR\" INSTALL_DIR=/usr/bin MAN_DIR=/usr/share/man/man1 ETC_DIR=/etc install", "install -Dm644 colordiff-src/COPYING \"$DESTDIR/usr/share/licenses/colordiff/COPYING\""]
