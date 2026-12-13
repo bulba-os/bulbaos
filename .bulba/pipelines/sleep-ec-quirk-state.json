@@ -1,6 +1,6 @@
 {
   "task": "sleep-ec-quirk-key",
-  "stage": 1,
+  "stage": 2,
   "agents": {
     "i1": {
       "status": "done",
@@ -8,14 +8,14 @@
       "report": ".bulba/pipelines/sleep-ec-quirk-i1.md"
     },
     "v1": {
-      "status": "pending",
-      "verdict": "",
-      "report": ""
+      "status": "done",
+      "verdict": "PASS",
+      "report": ".bulba/pipelines/sleep-ec-quirk-v1.md"
     },
     "v2": {
-      "status": "pending",
-      "verdict": "",
-      "report": ""
+      "status": "done",
+      "verdict": "PASS",
+      "report": ".bulba/pipelines/sleep-ec-quirk-v2.md"
     }
   }
 }
