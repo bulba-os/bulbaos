@@ -1,0 +1,12 @@
+{
+  "task": "release-gate-wiring",
+  "stages": [
+    {"name": "implement", "parallel": false, "agents": [
+      {"id": "i1", "angle": "Makefile check budgets boot-timeline verdict gate docs"}
+    ]},
+    {"name": "verify", "parallel": true, "agents": [
+      {"id": "v1", "angle": "claims against code tests tampering"},
+      {"id": "v2", "angle": "behaviour under FAIL verdict INCONCLUSIVE missing ISO"}
+    ]}
+  ]
+}
