@@ -1,0 +1,12 @@
+# patch-audit v2 — behaviour under stale staging missing tarball drift
+
+1. Missing/stale inputs fail closed patch-audit.sh:44-51,53-54,62 missing tarball/tree/patch dir exits2 before any summary/RESULT corrupt tarball exits2 extraction mktemp -d+EXIT trap no /tmp/tmp.* leftover after any fake run FAIL→rerun restored baseline PASS no stale staging reuse.
+2. Drift sensitivity correct:39-42,29-33,198-205 modified file.txt→DIFFERENT exit1 added extra.txt→unknown only-in-tree exit1 deleted deleted.txt→unknown only-in-pristine exit1 deleting only two allowlisted mesa patches→PASS known2 deleting mesa4+deleted.txt→FAIL known1 unknown1 adding3 known defconfigs→PASS known3 Allowlist narrow.
+3. Exclusion masking demonstrated low present severity:97-105 fake drift a.log build/existing.txt sub/build/nested.txt (any-depth build/) plus added package/foo/build/z.txt new.log x.pyc .config output/ dl/ __pycache__/ all masked→exit0 PASS identical6 Categories disclosed script comments real exposure small pristine tarball scan (20191 names) 0 files under any build/ segment 0 .pyc 1 *.log (gpsd nmea.log test fixture) real tree outside output/ 0 build dirs Residual hypothetical/future upstream files */build/ or meaningful *.log non-blocking.
+4. Newline filenames fail closed acceptable:102-105,111-113 line-based find|sort|comm only-in-tree newline name counted2 unknown exit1 identical newline file both sides→spurious DIFFERENT a,b.txt different2 exit1 modified newline→exit1 No false PASS 0 newline names pristine tarball+real tree matching disclosed limitation.
+5. Determinism:105,111-113 LC_ALL=C sort/comm fake FAIL case LC_ALL=C vs en_US.UTF-8 full stdout identical real audit twice (C vs en_US.UTF-8) both exit0 full stdout identical summary identical15286 only-in-tree3 only-in-pristine2 different0 known5 RESULT PASS.
+
+Agent: v2
+Status: PASS
+Evidence: Fake fixtures /tmp/patch-audit-v2-work via BUILDROOT_DIR/PATCH_DIR/TARBALL overrides missing tarball rc2 no summary/RESULT corrupt tarball rc2 missing tree rc2 missing patch dir rc2 baseline rc0 identical6 modified rc1 different1 added rc1 only-in-tree-unknown1 deleted rc1 only-in-pristine-unknown1 mesa-only rc0 known2 defconfig-only rc0 known3 exclusion-masking rc0 (disclosed) newline cases3/3 rc1 fail-closed locale rerun stdout-identical no leftover /tmp/tmp.* real runs twice rc0 identical summaries diff stdout identical pristine scan logs1 build-segment0 pyc0 newline0.
+Issues: none
