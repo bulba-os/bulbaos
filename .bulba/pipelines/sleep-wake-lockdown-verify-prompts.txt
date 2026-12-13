@@ -1,0 +1,62 @@
+===== stage 1 'verify' - agent v1 (1 of 2) =====
+Dispatch as: bulba-reviewer (fresh context, read-only)
+Task sleep-wake-lockdown - stage 1 'verify' (parallel) - agent v1 (1 of 2)
+
+ANGLE: claims against code tests tampering
+You own only this angle. Other agents cover different angles; do not duplicate them.
+
+RULES
+- Read-only: never edit, fix, or commit.
+- Run every command yourself. No claim counts without fresh output in your reply.
+- Do not weaken, skip, delete, or xfail a test or fixture.
+- A missing acceptance check is ISSUES. If evidence is unavailable, return incomplete.
+- incomplete does not count as a pass; the stage stays open.
+
+PREVIOUS STAGE REPORTS (claims to verify, not truth)
+### i1 - wake source masking apply ACPI sysfs WoWLAN policy
+# sleep-wake-lockdown i1 — implementer report
+
+Files changed overlay/usr/bin/bulba-sleep only (+122 insertions 0 deletions beyond context hook 99-bulba diff0). Pre-existing dirty (installer test) untouched. No git ops.
+
+Agent: i1
+Status: PASS
+Evidence: Red pre-fix /tmp/f19/run-tests.sh PASS29 FAIL25 rc1 masking absent. sh -n+bash -n syntax ok. shellcheck -S warning before/after SC1090 only both (2 pre-existing line-shifted no new). Green /tmp/f19/run-tests.sh tail PASS54 FAIL0 rc0 covers battery mask run2 idempotence (harness flips fixture ACPI states like kernel toggle) AC net/USB untouched BULBA_USB_WAKE=keep USB_WAKE=1 conf keep tool failures ignored missing ACPI/sysfs/tools tolerated fixture status rc0. git diff --stat bulba-sleep 1 file 122 insertions(+).
+Report: Policy wake_lockdown() called apply after mem_sleep/write_delay F12 precedence preserved conf/quirk sourcing unchanged except USB_WAKE= init. Masking: ACPI /proc/acpi/wakeup (AC+battery) mask every *enabled except LID*/PWRB*/RTC* (RTC never asserted fixture LID0/PWRB/RTC/SLPB never disabled= log SLPB already-disabled never toggled); sysfs net+USB-HID (bus/hid or USB bInterfaceClass=03 incl device-level interface subdir) write disabled battery only ac=0 untouched AC storage/non-HID generic PCI untouched; USB HID kept BULBA_USB_WAKE=keep or USB_WAKE=keep|1|on; ethtool -s wol d + iw phy wowlan disable battery-only command -v guarded failures counted not fatal. Inventory line sleep: wake-inventory acpi_total sysfs_total net_total ac + per-device wake-acpi disabled= + wake-mask skipped= summary echo style; writes best-effort apply rc0. Deviation prompt wording documented code comment: real /proc/acpi/wakeup ABI toggle-by-name not literal disabled (matches no device); code writes Device name only status *enabled also run2 idempotent (writing disabled entry would re-enable). Deferred Settings→Power toggle UI separate D06; suspend-entry re-assert skipped (hook only apply-delay AC→battery transitions after boot not re-masked until next apply); F17 quirk DB keys beyond USB_WAKE not built. HW gate remaining not done: 8h S3 soak per model pm_wakeup_irq logging manual lid/power wake RTC suspend-then-hibernate 3h USB-keyboard wake per policy; s2idle in-band may bypass ACPI list alone (sysfs covers USB HID/net EC attribution needs HW evidence).
+
+Reply: findings first (path:line, what breaks, why), then exactly:
+Agent: v1
+Status: PASS | ISSUES | incomplete
+Evidence: <commands and pass/fail/skip counts>
+Issues: <numbered list, or none>
+
+===== stage 1 'verify' - agent v2 (2 of 2) =====
+Dispatch as: bulba-verifier (fresh context, read-only)
+Task sleep-wake-lockdown - stage 1 'verify' (parallel) - agent v2 (2 of 2)
+
+ANGLE: behaviour under RTC lid power button preservation missing tools
+You own only this angle. Other agents cover different angles; do not duplicate them.
+
+RULES
+- Read-only: never edit, fix, or commit.
+- Run every command yourself. No claim counts without fresh output in your reply.
+- Do not weaken, skip, delete, or xfail a test or fixture.
+- A missing acceptance check is ISSUES. If evidence is unavailable, return incomplete.
+- incomplete does not count as a pass; the stage stays open.
+
+PREVIOUS STAGE REPORTS (claims to verify, not truth)
+### i1 - wake source masking apply ACPI sysfs WoWLAN policy
+# sleep-wake-lockdown i1 — implementer report
+
+Files changed overlay/usr/bin/bulba-sleep only (+122 insertions 0 deletions beyond context hook 99-bulba diff0). Pre-existing dirty (installer test) untouched. No git ops.
+
+Agent: i1
+Status: PASS
+Evidence: Red pre-fix /tmp/f19/run-tests.sh PASS29 FAIL25 rc1 masking absent. sh -n+bash -n syntax ok. shellcheck -S warning before/after SC1090 only both (2 pre-existing line-shifted no new). Green /tmp/f19/run-tests.sh tail PASS54 FAIL0 rc0 covers battery mask run2 idempotence (harness flips fixture ACPI states like kernel toggle) AC net/USB untouched BULBA_USB_WAKE=keep USB_WAKE=1 conf keep tool failures ignored missing ACPI/sysfs/tools tolerated fixture status rc0. git diff --stat bulba-sleep 1 file 122 insertions(+).
+Report: Policy wake_lockdown() called apply after mem_sleep/write_delay F12 precedence preserved conf/quirk sourcing unchanged except USB_WAKE= init. Masking: ACPI /proc/acpi/wakeup (AC+battery) mask every *enabled except LID*/PWRB*/RTC* (RTC never asserted fixture LID0/PWRB/RTC/SLPB never disabled= log SLPB already-disabled never toggled); sysfs net+USB-HID (bus/hid or USB bInterfaceClass=03 incl device-level interface subdir) write disabled battery only ac=0 untouched AC storage/non-HID generic PCI untouched; USB HID kept BULBA_USB_WAKE=keep or USB_WAKE=keep|1|on; ethtool -s wol d + iw phy wowlan disable battery-only command -v guarded failures counted not fatal. Inventory line sleep: wake-inventory acpi_total sysfs_total net_total ac + per-device wake-acpi disabled= + wake-mask skipped= summary echo style; writes best-effort apply rc0. Deviation prompt wording documented code comment: real /proc/acpi/wakeup ABI toggle-by-name not literal disabled (matches no device); code writes Device name only status *enabled also run2 idempotent (writing disabled entry would re-enable). Deferred Settings→Power toggle UI separate D06; suspend-entry re-assert skipped (hook only apply-delay AC→battery transitions after boot not re-masked until next apply); F17 quirk DB keys beyond USB_WAKE not built. HW gate remaining not done: 8h S3 soak per model pm_wakeup_irq logging manual lid/power wake RTC suspend-then-hibernate 3h USB-keyboard wake per policy; s2idle in-band may bypass ACPI list alone (sysfs covers USB HID/net EC attribution needs HW evidence).
+
+Reply: findings first (path:line, what breaks, why), then exactly:
+Agent: v2
+Status: PASS | ISSUES | incomplete
+Evidence: <commands and pass/fail/skip counts>
+Issues: <numbered list, or none>
+
