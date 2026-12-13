@@ -1,0 +1,12 @@
+# hw-prune-empty v2 (retry) — behaviour under empty detection hardware present regression
+
+Findings No blocking findings change does what task claims known-hardware pruning unchanged.
+- overlay/usr/bin/bulba-hw-prune:15-16 ${gpus-${gpu-}}/${wifis-${wifi-}} correctly lets hwdetect empty list win over singular gpu=none/wifi=none Real empty hwdetect output keeps all firmware dirs.
+- :34-38+:53-54 empty+unknown keep-all branches fire Non-blocking observation:59 wifis=other,intel (hwdetect emits any Intel Wi-Fi machine bulba-hwdetect:36-49 word-splits each lspci line defaults words other) still prunes non-Intel Wi-Fi dirs != other guard only sole-other case Identical pre-fix script not regression.
+- :6 --root no DIR silently roots / (pre-existing installer always $TARGET).
+- installer/bulba-install.sh:588-589 prune runs root install masked || true non-root 0555 dir aborts mid-prune root succeeds (verified) install fine partial failure silent.
+- No committed regression test script test/ (implementer harness only /tmp).
+Agent: v2
+Status: PASS
+Evidence: bash /tmp/opencode/hw-prune-v2.sh SUMMARY pass=25 fail=0 skip=0 Fixtures real --root trees (14 prunable dirs+intel-ucode/sentinel sentinels) conf real bulba-hwdetect stub lspci empty output (gpus= wifis=) keeps all16 virtio (gpus=virtio) removes all5 GPU dirs keeps Wi-Fi (empty) intel keeps i915 xe+intel/iwlwifi intel/ibt prunes all7 vendor Wi-Fi dirs gpus=none wifis=none removes all14 unknown (single or intel,unknown) keeps all other alone keeps all old singular gpu=none wifi=none prunes all no gpus/wifis vars keeps all no conf untouched no args rc2 usage fixture untouched bad first arg rc2 --root without DIR rc0 (host conf absent) root path spaces works bash /tmp/opencode/hw-prune-diff.sh (pre-fix06d8e2d vs HEAD same fixtures) same=4 diff=7 all7 diffs cases containing empty/unknown list (empty hwdetect-empty virtio amd unknown wifi-other wifi-realtek) virtio GPU dirs gone both amd/wifi-realtek GPU Wi-Fi-nonempty side unchanged intel none old-singular cases byte-identical Symlinks firmware subdir symlink removed external target intact firmware root symlink pruned through (2/2 pass) Permissions as user rc1 i915 present (rm: cannot remove ... Permission denied) unshare -r (uid0) rc0 i915 gone Install path runs root per installer:588-589 Repo untouched only /tmp/opencode fixtures/harnesses written overlay/usr/bin/bulba-hw-prune no working-tree diff vs HEAD.
+Issues: none
