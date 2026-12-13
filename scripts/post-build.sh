@@ -84,17 +84,15 @@ install -Dm755 "$ROOT/installer/bulba-install.sh" "$TARGET/usr/bin/bulba-install
 install -Dm755 "$ROOT/scripts/measure-boot.sh" "$TARGET/usr/bin/measure-boot"
 mkdir -p "$TARGET/etc/bulb" "$TARGET/var/lib/bulb" "$TARGET/var/cache/bulb"
 
-# systemd-boot: keep the EFI binary and loader config in the image.
+# systemd-boot: keep the EFI binary in the image. The installer copies it
+# to the ESP and writes the ESP loader.conf/entries itself; no live boot
+# path reads a rootfs /boot/loader, so drop any stale/staged copy there.
 mkdir -p "$TARGET/usr/lib/systemd/boot/efi"
 IMAGES=$(dirname "$TARGET")/images
 if [ -f "$IMAGES/efi-part/EFI/BOOT/bootx64.efi" ]; then
 	install -Dm644 "$IMAGES/efi-part/EFI/BOOT/bootx64.efi" "$TARGET/usr/lib/systemd/boot/efi/systemd-bootx64.efi"
 fi
-mkdir -p "$TARGET/boot/loader/entries"
-cat > "$TARGET/boot/loader/loader.conf" <<'EOF'
-default bulba
-timeout 1
-EOF
+rm -rf "$TARGET/boot/loader"
 
 # Zen Browser (official build for 0.1; source build is a later track).
 if [ -d "$ROOT/build/zen/zen" ]; then
