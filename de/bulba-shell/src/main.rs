@@ -7,6 +7,7 @@ use std::os::unix::net::UnixStream;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::rc::Rc;
+use std::thread;
 use std::time::Duration;
 
 use glib::prelude::ToValue;
@@ -547,21 +548,24 @@ fn power_supply_root() -> PathBuf {
         .unwrap_or_else(|| PathBuf::from("/sys/class/power_supply"))
 }
 
+fn battery_from_dir(dir: &Path) -> Option<Battery> {
+    let read = |name: &str| fs::read_to_string(dir.join(name)).ok();
+    let capacity = read("capacity");
+    let now = read("energy_now").or_else(|| read("charge_now"));
+    let full = read("energy_full").or_else(|| read("charge_full"));
+    let percent = battery_percent(capacity.as_deref(), now.as_deref(), full.as_deref())?;
+    let status = read("status").unwrap_or_default();
+    Some(battery_from(percent, &status))
+}
+
 fn battery_state() -> Option<Battery> {
-    for entry in fs::read_dir(power_supply_root()).ok()?.flatten() {
-        if !entry.file_name().to_string_lossy().starts_with("BAT") {
-            continue;
-        }
-        let dir = entry.path();
-        let read = |name: &str| fs::read_to_string(dir.join(name)).ok();
-        let capacity = read("capacity");
-        let now = read("energy_now").or_else(|| read("charge_now"));
-        let full = read("energy_full").or_else(|| read("charge_full"));
-        let percent = battery_percent(capacity.as_deref(), now.as_deref(), full.as_deref())?;
-        let status = read("status").unwrap_or_default();
-        return Some(battery_from(percent, &status));
-    }
-    None
+    // First readable battery wins: one unreadable BAT* entry is skipped, not
+    // fatal, so it cannot hide a working second battery.
+    fs::read_dir(power_supply_root())
+        .ok()?
+        .flatten()
+        .filter(|entry| entry.file_name().to_string_lossy().starts_with("BAT"))
+        .find_map(|entry| battery_from_dir(&entry.path()))
 }
 
 fn build_battery() -> Option<gtk::Button> {
@@ -674,8 +678,14 @@ fn build_control_center() -> gtk::Box {
     stack.set_vexpand(true);
     let close = gtk::Button::from_icon_name("window-close-symbolic");
     close.add_css_class("cc-icon");
-    let panel_for_close = panel.clone();
-    close.connect_clicked(move |_| panel_for_close.set_visible(false));
+    // Weak: a strong panel here would make panel -> close -> closure -> panel
+    // a GObject cycle that keeps the whole rebuilt tree alive.
+    let panel_for_close = panel.downgrade();
+    close.connect_clicked(move |_| {
+        if let Some(panel) = panel_for_close.upgrade() {
+            panel.set_visible(false);
+        }
+    });
 
     let pages: Vec<(&str, &str, gtk::Widget)> = vec![
         ("home", "Home", build_cc_home()),
@@ -714,16 +724,22 @@ fn build_control_center() -> gtk::Box {
         l.add_css_class("caption");
         box_.append(&l);
         b.set_child(Some(&box_));
-        let stack_for_tab = stack.clone();
-        let tabs_for_click = tabs.clone();
+        // Weak: the tabs vector owns this button, so a strong capture here
+        // would be a button -> closure -> tabs -> button cycle.
+        let stack_for_tab = stack.downgrade();
+        let tabs_for_click = Rc::downgrade(&tabs);
         b.connect_clicked(move |button| {
             button.set_active(true);
-            for tab in tabs_for_click.borrow().iter() {
-                if tab != button {
-                    tab.set_active(false);
+            if let Some(tabs) = tabs_for_click.upgrade() {
+                for tab in tabs.borrow().iter() {
+                    if tab != button {
+                        tab.set_active(false);
+                    }
                 }
             }
-            stack_for_tab.set_visible_child_name(name);
+            if let Some(stack) = stack_for_tab.upgrade() {
+                stack.set_visible_child_name(name);
+            }
         });
         tabs.borrow_mut().push(b.clone());
         sidebar.append(&b);
@@ -751,12 +767,27 @@ fn build_control_center() -> gtk::Box {
     panel
 }
 
-fn bluetooth_enabled() -> bool {
-    Command::new("bluetoothctl")
-        .arg("show")
-        .output()
-        .map(|o| String::from_utf8_lossy(&o.stdout).contains("Powered: yes"))
-        .unwrap_or(false)
+fn parse_bluetooth_powered(show: &str) -> bool {
+    show.lines().any(|line| line.trim() == "Powered: yes")
+}
+
+/// Run work off the GTK thread and deliver its result back on the main
+/// context, so a slow or hanging command can never freeze the shell.
+fn background<T, F, G>(work: F, mut done: G)
+where
+    T: Send + 'static,
+    F: FnOnce() -> T + Send + 'static,
+    G: FnMut(T) + 'static,
+{
+    #[allow(deprecated)]
+    let (sender, receiver) = glib::MainContext::channel(glib::Priority::DEFAULT);
+    thread::spawn(move || {
+        let _ = sender.send(work());
+    });
+    receiver.attach(None, move |value| {
+        done(value);
+        glib::ControlFlow::Break
+    });
 }
 
 fn caffeine_pidfile() -> String {
@@ -851,10 +882,41 @@ fn build_cc_home() -> gtk::Widget {
                 });
             }
             "Bluetooth" => {
-                b.set_active(bluetooth_enabled());
-                b.connect_toggled(|b| {
+                // Query and power changes run off the GTK thread; the button
+                // is only touched from the main-context callback. busy guards
+                // against a programmatic set_active re-entering the handler
+                // and against stacking power commands while one is running.
+                let busy = Rc::new(Cell::new(false));
+                let button = b.downgrade();
+                let busy_for_show = busy.clone();
+                background(
+                    || Command::new("bluetoothctl").arg("show").output(),
+                    move |output| {
+                        let powered = output
+                            .map(|output| {
+                                parse_bluetooth_powered(&String::from_utf8_lossy(&output.stdout))
+                            })
+                            .unwrap_or(false);
+                        if busy_for_show.get() {
+                            return;
+                        }
+                        if let Some(button) = button.upgrade() {
+                            busy_for_show.set(true);
+                            button.set_active(powered);
+                            busy_for_show.set(false);
+                        }
+                    },
+                );
+                b.connect_toggled(move |b| {
+                    if busy.replace(true) {
+                        return;
+                    }
                     let arg = if b.is_active() { "on" } else { "off" };
-                    let _ = Command::new("bluetoothctl").args(["power", arg]).status();
+                    let busy = busy.clone();
+                    background(
+                        move || Command::new("bluetoothctl").args(["power", arg]).status(),
+                        move |_| busy.set(false),
+                    );
                 });
             }
             "Caffeine" => {
@@ -2164,6 +2226,43 @@ mod tests {
         assert_eq!(battery_percent(None, Some("50"), Some("100")), Some(50));
         assert_eq!(battery_percent(None, Some("50"), Some("0")), None);
         assert_eq!(battery_percent(Some("37"), None, None), Some(37));
+    }
+
+    #[test]
+    fn battery_skips_unreadable_entry_and_reads_next() {
+        let base = std::env::temp_dir().join(format!("bulba-shell-battery-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&base);
+        let (bad, good) = (base.join("BAT0"), base.join("BAT1"));
+        fs::create_dir_all(&bad).unwrap();
+        fs::create_dir_all(&good).unwrap();
+        fs::write(bad.join("capacity"), "nope").unwrap();
+        fs::write(good.join("capacity"), "77").unwrap();
+        fs::write(good.join("status"), "Discharging").unwrap();
+        // Mirrors battery_state(): an unreadable first entry is skipped.
+        let battery = [bad.clone(), good]
+            .into_iter()
+            .find_map(|dir| battery_from_dir(&dir));
+        assert_eq!(
+            battery,
+            Some(Battery {
+                percent: 77,
+                state: BatteryState::Discharging
+            })
+        );
+        assert!(battery_from_dir(&bad).is_none());
+        let _ = fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn bluetooth_power_state_is_parsed() {
+        assert!(parse_bluetooth_powered(
+            "Controller 00:11:22:33:44:55 (public)\n\tPowered: yes\n"
+        ));
+        assert!(!parse_bluetooth_powered(
+            "Controller 00:11:22:33:44:55 (public)\n\tPowered: no\n"
+        ));
+        assert!(!parse_bluetooth_powered(""));
+        assert!(!parse_bluetooth_powered("Powered:no"));
     }
 
     #[test]

@@ -1,0 +1,62 @@
+===== stage 2 'verify' - agent v1 (1 of 2) =====
+Dispatch as: bulba-reviewer (fresh context, read-only)
+Task shell-ux - stage 2 'verify' (parallel) - agent v1 (1 of 2)
+
+ANGLE: claims against code tests tampering
+You own only this angle. Other agents cover different angles; do not duplicate them.
+
+RULES
+- Read-only: never edit, fix, or commit.
+- Run every command yourself. No claim counts without fresh output in your reply.
+- Do not weaken, skip, delete, or xfail a test or fixture.
+- A missing acceptance check is ISSUES. If evidence is unavailable, return incomplete.
+- incomplete does not count as a pass; the stage stays open.
+
+PREVIOUS STAGE REPORTS (claims to verify, not truth)
+### f1 - break cc ref cycles async bluetooth battery all entries
+# shell-ux fix f1 (general) — implementer report
+
+Fixed all three issues de/bulba-shel/src/main.rs (correction de/bulba-shell) only file touched no git operations.
+Facts Ref cycles close handler now panel.downgrade() tab handler Rc::downgrade(&tabs)+stack.downgrade() upgrading on call Rebuilt Control Center trees now finalize on drop Bluetooth bluetoothctl show+power run through new background() helper (glib main-context channel+thread::spawn) main thread only updates toggle busy cell blocks re-entry stacked power commands Battery battery_state() find_map over BAT* entries via battery_from_dir unreadable entry skipped instead aborting search Two new tests (battery skip bluetooth parse)15 total.
+Evidence cargo test -p bulba-shell15 passed0 failed0 ignored (13 baseline+2 new) cargo fmt --check clean cargo build no warnings RSS12 CC open/close cycles (debug Xvfb VmRSS GTK worker)270,128→270,452kB=+324kB total Verifier before270,364→297,092kB (+26,728kB ~2.2MB/open) Hang probe (bluetoothctl show=sleep600 BULBA_CONTROL_CENTER=1) window mapped0.415s after launch Escape closed panel (diff bbox399,56–881,394 162,739px) command still hung process alive Verifier before no window6s killed8s Toggle probe two clicks during hanging power on exactly one power on stub log failing stub click after2s failure produced power off (busy released) slow stub Powered: yes after1.5s repainted toggle (bbox688,208–868,254) Battery live fixture readdir BAT1 first cannot force bad entry first live unit test [BAT0 capacity=nope BAT1 capacity=77] explicitly returns Some(77).
+Report de/bulba-shell/src/main.rs only Weak refs break panel/close tab/tabs/stack cycles bluetooth query+power backgrounded busy guard battery search continues past unreadable BAT entries Residual risk hung bluetoothctl thread stays blocked until process exits (no timeout/kill) synchronous nmcli/volume calls outside angle.
+Agent: f1
+Status: PASS
+
+Reply: findings first (path:line, what breaks, why), then exactly:
+Agent: v1
+Status: PASS | ISSUES | incomplete
+Evidence: <commands and pass/fail/skip counts>
+Issues: <numbered list, or none>
+
+===== stage 2 'verify' - agent v2 (2 of 2) =====
+Dispatch as: bulba-verifier (fresh context, read-only)
+Task shell-ux - stage 2 'verify' (parallel) - agent v2 (2 of 2)
+
+ANGLE: behaviour under no ipc window list missing desktop battery absent cc block
+You own only this angle. Other agents cover different angles; do not duplicate them.
+
+RULES
+- Read-only: never edit, fix, or commit.
+- Run every command yourself. No claim counts without fresh output in your reply.
+- Do not weaken, skip, delete, or xfail a test or fixture.
+- A missing acceptance check is ISSUES. If evidence is unavailable, return incomplete.
+- incomplete does not count as a pass; the stage stays open.
+
+PREVIOUS STAGE REPORTS (claims to verify, not truth)
+### f1 - break cc ref cycles async bluetooth battery all entries
+# shell-ux fix f1 (general) — implementer report
+
+Fixed all three issues de/bulba-shel/src/main.rs (correction de/bulba-shell) only file touched no git operations.
+Facts Ref cycles close handler now panel.downgrade() tab handler Rc::downgrade(&tabs)+stack.downgrade() upgrading on call Rebuilt Control Center trees now finalize on drop Bluetooth bluetoothctl show+power run through new background() helper (glib main-context channel+thread::spawn) main thread only updates toggle busy cell blocks re-entry stacked power commands Battery battery_state() find_map over BAT* entries via battery_from_dir unreadable entry skipped instead aborting search Two new tests (battery skip bluetooth parse)15 total.
+Evidence cargo test -p bulba-shell15 passed0 failed0 ignored (13 baseline+2 new) cargo fmt --check clean cargo build no warnings RSS12 CC open/close cycles (debug Xvfb VmRSS GTK worker)270,128→270,452kB=+324kB total Verifier before270,364→297,092kB (+26,728kB ~2.2MB/open) Hang probe (bluetoothctl show=sleep600 BULBA_CONTROL_CENTER=1) window mapped0.415s after launch Escape closed panel (diff bbox399,56–881,394 162,739px) command still hung process alive Verifier before no window6s killed8s Toggle probe two clicks during hanging power on exactly one power on stub log failing stub click after2s failure produced power off (busy released) slow stub Powered: yes after1.5s repainted toggle (bbox688,208–868,254) Battery live fixture readdir BAT1 first cannot force bad entry first live unit test [BAT0 capacity=nope BAT1 capacity=77] explicitly returns Some(77).
+Report de/bulba-shell/src/main.rs only Weak refs break panel/close tab/tabs/stack cycles bluetooth query+power backgrounded busy guard battery search continues past unreadable BAT entries Residual risk hung bluetoothctl thread stays blocked until process exits (no timeout/kill) synchronous nmcli/volume calls outside angle.
+Agent: f1
+Status: PASS
+
+Reply: findings first (path:line, what breaks, why), then exactly:
+Agent: v2
+Status: PASS | ISSUES | incomplete
+Evidence: <commands and pass/fail/skip counts>
+Issues: <numbered list, or none>
+
