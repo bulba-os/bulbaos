@@ -1,0 +1,62 @@
+===== stage 1 'verify' - agent v1 (1 of 2) =====
+Dispatch as: bulba-reviewer (fresh context, read-only)
+Task oobe-illustrations - stage 1 'verify' (parallel) - agent v1 (1 of 2)
+
+ANGLE: claims against code tests tampering
+You own only this angle. Other agents cover different angles; do not duplicate them.
+
+RULES
+- Read-only: never edit, fix, or commit.
+- Run every command yourself. No claim counts without fresh output in your reply.
+- Do not weaken, skip, delete, or xfail a test or fixture.
+- A missing acceptance check is ISSUES. If evidence is unavailable, return incomplete.
+- incomplete does not count as a pass; the stage stays open.
+
+PREVIOUS STAGE REPORTS (claims to verify, not truth)
+### i1 - OOBE SVG hero illustrations pages render screenshots
+# oobe-illustrations i1 (general) — implementer report
+
+5 dark SVG heroes created wired into all OOBE pages all5 pages screenshot-verified 920x640 no clipping after one spacing adjustment. Pre-existing finding (not fixed out partition) startup shows Finish first (nav.replace order at main.rs:124 pre-change) pages unreachable by clicks from there screenshots pages0-3 used temporary BULBA_OOBE_PAGE hook removed before final build (grep-verified absent) → NAV FIX QUEUED into oobe-exclusive scope.
+
+Agent: i1
+Status: PASS
+Evidence: baseline cargo test -p bulba-oobe 10 passed/0 failed -> after10/0 exit0 fmt OK workspace cargo test (de/) 88 passed/0 failed xmllint --noout OK all5 SVGs python XML parse OK (viewBox0 0 320 160 no <text>) rsvg-convert -w512 smoke OK all5 /tmp/oobe-ill/svg-smoke/ Xvfb:99 920x640+stub nmcli screenshots viewed individually /tmp/oobe-ill/page0.png welcome PASS (potato hero Continue visible) page1.png keyboard PASS (keyboard hero Continue) page2.png network PASS (wifi hero stub rows HomeWiFi82/CafeGuest41 Skip+Continue) page3.png account PASS after spacing fix (avatar+lock hero all4 rows incl Confirm fully visible Create account) page4.png finish PASS (potato+check hero Finish button) final shipped binary (hook removed) startup shot /tmp/oobe-ill/final-startup-finish.png md5 36e3a3a3 identical page4.png disk46G avail.
+Report NEW de/assets/illustrations/{welcome,keyboard,network,account,finish}.svg (6.2KB total dark variants only baked #ffa62b/#ffc470/#8a4d12 on #141417 panel potato motif assets/boot-splash.bmp no text) de/bulba-oobe/src/main.rs only hero_picture() at:183 (gtk::Picture+gdk::Texture::from_bytes+ContentFit::Contain size_request height120 halign End/valign Center) wizard_shell hero param:195 placed header band right title/subtitle (centered full-width row pushed network min-height ~728px>640 clipped account Confirm row header placement fits) spacing24->16 top/bottom margins32->24 reclaim height include_bytes! :306/:386/:462/:855/:951 no Cargo.toml change/new deps. Risks light variants deferred (ForceDark only per slice) existing CSS accent #ff8a1f untouched (SVGs canonical palette #ffa62b divergence remains theme task) librsvg loader absent target heroes blank text/actions unaffected kvdb/network functional rows unchanged.
+
+Reply: findings first (path:line, what breaks, why), then exactly:
+Agent: v1
+Status: PASS | ISSUES | incomplete
+Evidence: <commands and pass/fail/skip counts>
+Issues: <numbered list, or none>
+
+===== stage 1 'verify' - agent v2 (2 of 2) =====
+Dispatch as: bulba-verifier (fresh context, read-only)
+Task oobe-illustrations - stage 1 'verify' (parallel) - agent v2 (2 of 2)
+
+ANGLE: behaviour under missing asset dark light scaling
+You own only this angle. Other agents cover different angles; do not duplicate them.
+
+RULES
+- Read-only: never edit, fix, or commit.
+- Run every command yourself. No claim counts without fresh output in your reply.
+- Do not weaken, skip, delete, or xfail a test or fixture.
+- A missing acceptance check is ISSUES. If evidence is unavailable, return incomplete.
+- incomplete does not count as a pass; the stage stays open.
+
+PREVIOUS STAGE REPORTS (claims to verify, not truth)
+### i1 - OOBE SVG hero illustrations pages render screenshots
+# oobe-illustrations i1 (general) — implementer report
+
+5 dark SVG heroes created wired into all OOBE pages all5 pages screenshot-verified 920x640 no clipping after one spacing adjustment. Pre-existing finding (not fixed out partition) startup shows Finish first (nav.replace order at main.rs:124 pre-change) pages unreachable by clicks from there screenshots pages0-3 used temporary BULBA_OOBE_PAGE hook removed before final build (grep-verified absent) → NAV FIX QUEUED into oobe-exclusive scope.
+
+Agent: i1
+Status: PASS
+Evidence: baseline cargo test -p bulba-oobe 10 passed/0 failed -> after10/0 exit0 fmt OK workspace cargo test (de/) 88 passed/0 failed xmllint --noout OK all5 SVGs python XML parse OK (viewBox0 0 320 160 no <text>) rsvg-convert -w512 smoke OK all5 /tmp/oobe-ill/svg-smoke/ Xvfb:99 920x640+stub nmcli screenshots viewed individually /tmp/oobe-ill/page0.png welcome PASS (potato hero Continue visible) page1.png keyboard PASS (keyboard hero Continue) page2.png network PASS (wifi hero stub rows HomeWiFi82/CafeGuest41 Skip+Continue) page3.png account PASS after spacing fix (avatar+lock hero all4 rows incl Confirm fully visible Create account) page4.png finish PASS (potato+check hero Finish button) final shipped binary (hook removed) startup shot /tmp/oobe-ill/final-startup-finish.png md5 36e3a3a3 identical page4.png disk46G avail.
+Report NEW de/assets/illustrations/{welcome,keyboard,network,account,finish}.svg (6.2KB total dark variants only baked #ffa62b/#ffc470/#8a4d12 on #141417 panel potato motif assets/boot-splash.bmp no text) de/bulba-oobe/src/main.rs only hero_picture() at:183 (gtk::Picture+gdk::Texture::from_bytes+ContentFit::Contain size_request height120 halign End/valign Center) wizard_shell hero param:195 placed header band right title/subtitle (centered full-width row pushed network min-height ~728px>640 clipped account Confirm row header placement fits) spacing24->16 top/bottom margins32->24 reclaim height include_bytes! :306/:386/:462/:855/:951 no Cargo.toml change/new deps. Risks light variants deferred (ForceDark only per slice) existing CSS accent #ff8a1f untouched (SVGs canonical palette #ffa62b divergence remains theme task) librsvg loader absent target heroes blank text/actions unaffected kvdb/network functional rows unchanged.
+
+Reply: findings first (path:line, what breaks, why), then exactly:
+Agent: v2
+Status: PASS | ISSUES | incomplete
+Evidence: <commands and pass/fail/skip counts>
+Issues: <numbered list, or none>
+
