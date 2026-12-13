@@ -1,0 +1,31 @@
+===== stage 2 'fix2' - agent f2 (1 of 1) =====
+Dispatch as: bulba-implementer (fresh context)
+Task comp-ipc-displays - stage 2 'fix2' (serial) - agent f2 (1 of 1)
+
+ANGLE: criterion amendment saved miss current-first QEMU rerun current code
+You own only this angle. Other agents cover different angles; do not duplicate them.
+
+RULES
+- Exactly one task, smallest diff. No git commit, push, reset, or checkout.
+- Test-first where practical; run the task's tests and read the real output.
+- Do not tick the plan. Report files, commands, counts, risks.
+- If blocked, stop and name the missing fact.
+
+PREVIOUS STAGE REPORTS (inputs; do not re-derive them)
+### f1 - interlaced flags twin keys stale scale finite boundary stale rows
+# comp-ipc-displays fix f1 (general) — implementer report
+
+comp-ipc-displays f1 fix complete All5 verifier issues+scale-persist bug fixed4 partition files only full gates pass in-guest IPC proof captured preserved serial logs.
+Wire format interlaced modes trailing i (WxH@Hz[i] Hz=doubled wl refresh e.g.1920x1080@120i) display-list mode/current/max lines display-set parse display.conf mode= (all via parse_mode/format_mode) Picker algebra pick_auto drops interlaced native size when any progressive exists that size (only-interlaced native still picks) find_mode explicit i request matches only interlaced progressive request prefers progressive within ±1500mHz (inclusive) may select interlaced when no progressive within tolerance (manual explicit set allowed auto drops) Twin keying dummy/Unknown serial key=<make>-<model>-<connector-name> plain make-model name serial composites still match (plain=first twin by find) conf section lookup keeps plain legacy key Stale saved boot miss→preferred mode+explicit scale1.0 saved scale not applied section untouched saved hit single nearest find_mode call Saved scale non-finite/non-positive whole entry invalid→fallback Scale persist bug scaleless set/auto now persists current scale via display_persist_scale (state.rs display_apply_to) reply scale=unchanged stays honest.
+
+Agent: f1
+Status: PASS
+Evidence: cargo test de/ EXIT0 69 unit+4 doctests=73 passed0 failed0 ignored (baseline68 bulba-comp26→31 exact1500/1501mHz boundary explicit-interlaced find_mode r21 auto fixtures [60p,120i,144p]→144p [60p,120i]→60p twin keys distinct+match second by suffixed key auto-without-scale keeps scale=1.5 settings3 incl interlaced mode-line parse) build-de-target.sh PASS make iso PASS uefi-install --bootloader systemd-boot PASS (B03+B12) artifacts build/test-tmp/bulba-uefi-test-fmgpj5xi In-guest proof run_dir /tmp/opencode/ipc-proof-f1 (preserved) fresh-installed rebuilt ISO there C client run guest client output cat-ed markers serial console lands QEMU *.serial.log Self-grep counts≥1 p5.serial.log alone every required line verbatim p5: mode-selected Virtual-1 1280x800@74.994 modes=26 saved=true output name=Virtual-1 key=Red_Hat,_Inc.-QEMU_Monitor-Virtual-1 make=Red_Hat,_Inc. model=QEMU_Monitor serial=Unknown current=1280x800@74.994 scale=1 vrr=false modes=26 max=1280x800@74.994 error unknown mode 9999x9999@60 for Virtual-1 error unknown output Nope-9 ok Virtual-1 current=1280x800@74.994 scale=unchanged QEMU mode list26 modes0 interlaced (no i lines) interlaced marking unit-test-only ISO sha256 (gate+proof artifacts agree) 4b6b997747b42fcf4ea90248ef671f727bbe693e639599245a17fe8977bf2c64 Risks current/preferred interlaced flag inferred size+refresh (first spec wins prog/interlaced collision modes list exact) winit/x11 specs progressive-by-default guest poweroff hangs>90s (sync+terminate used pre-existing) first-boot display.conf write lost p1→p2 once persisted p3→p4→p5 build/bulbaos.iso overwritten11:29 external rebuild (now e7d9a33d…) after gate/proof11:12-11:19 chain pinned both run_dirs iso.sha256.
+Report 5 issues+scale-persist fixed (wire i-suffix picker drops interlaced native explicit find_mode may select interlaced suffixed twin keys legacy plain matching stale-saved preferred+1.0 nearest match finite-scale conf validation scaleless set/auto persists current scale settings hides stale rows unreachable) files ipc.rs/state.rs/udev.rs/settings main.rs only risks above.
+
+Reply: report first (facts, commands, counts), then exactly:
+Agent: f2
+Status: PASS | incomplete
+Evidence: <commands and pass/fail/skip counts, or sources>
+Report: <findings, files, risks>
+
