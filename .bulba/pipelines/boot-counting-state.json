@@ -8,9 +8,9 @@
       "report": ".bulba/pipelines/boot-counting-i1.md"
     },
     "v1": {
-      "status": "pending",
-      "verdict": "",
-      "report": ""
+      "status": "done",
+      "verdict": "PASS",
+      "report": ".bulba/pipelines/boot-counting-v1.md"
     },
     "v2": {
       "status": "pending",
