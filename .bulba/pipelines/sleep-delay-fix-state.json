@@ -1,6 +1,6 @@
 {
   "task": "sleep-delay-fix",
-  "stage": 1,
+  "stage": 2,
   "agents": {
     "i1": {
       "status": "done",
@@ -13,9 +13,9 @@
       "report": ".bulba/pipelines/sleep-delay-fix-v1.md"
     },
     "v2": {
-      "status": "pending",
-      "verdict": "",
-      "report": ""
+      "status": "done",
+      "verdict": "PASS",
+      "report": ".bulba/pipelines/sleep-delay-fix-v2.md"
     }
   }
 }

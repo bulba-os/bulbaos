@@ -38,8 +38,8 @@
       "report": ".bulba/reports/wave0-v1l.md"
     },
     "v2": {
-      "status": "pending",
-      "verdict": "",
+      "status": "done",
+      "verdict": "incomplete",
       "report": ""
     },
     "r7": {
