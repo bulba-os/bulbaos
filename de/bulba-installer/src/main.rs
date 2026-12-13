@@ -158,8 +158,76 @@ fn logo() -> gtk::Image {
     let pixbuf = gtk::gdk_pixbuf::Pixbuf::from_read(Cursor::new(bytes))
         .expect("the embedded BulbaOS logo must decode");
     let image = gtk::Image::from_paintable(Some(&gtk::gdk::Texture::for_pixbuf(&pixbuf)));
-    image.set_pixel_size(96);
+    // Source PNG is 128 square with an 82x66 glyph bbox; show at true size.
+    image.set_pixel_size(128);
     image
+}
+
+fn theme_color_scheme(mode: &str) -> adw::ColorScheme {
+    match mode.trim() {
+        "light" => adw::ColorScheme::ForceLight,
+        "dark" => adw::ColorScheme::ForceDark,
+        _ => adw::ColorScheme::Default,
+    }
+}
+
+fn saved_theme_mode() -> String {
+    let home = std::env::var("HOME").unwrap_or_else(|_| "/root".into());
+    for path in [format!("{home}/.config/bulba/theme"), "/etc/bulba/theme".to_string()] {
+        if let Ok(mode) = std::fs::read_to_string(&path) {
+            let mode = mode.trim();
+            if !mode.is_empty() {
+                return mode.to_string();
+            }
+        }
+    }
+    String::new()
+}
+
+fn valid_hex6(value: &str) -> bool {
+    value.len() == 6 && value.bytes().all(|byte| byte.is_ascii_hexdigit())
+}
+
+// Same section/accent parsing as bulba-shell load_palette, accent only.
+fn palette_accent(text: &str, section: &str) -> Option<String> {
+    let mut active = false;
+    for line in text.lines() {
+        let line = line.trim();
+        if line.starts_with('[') {
+            active = line == format!("[{section}]");
+            continue;
+        }
+        if !active {
+            continue;
+        }
+        if let Some((key, value)) = line.split_once('=') {
+            if key.trim() == "accent" {
+                let value = value.trim();
+                return valid_hex6(value).then(|| format!("#{value}"));
+            }
+        }
+    }
+    None
+}
+
+fn load_palette_accent(light: bool) -> String {
+    let section = if light { "light" } else { "dark" };
+    let home = std::env::var("HOME").unwrap_or_else(|_| "/root".into());
+    for path in [format!("{home}/.config/bulba/palette"), "/etc/bulba/palette".to_string()] {
+        if let Ok(text) = std::fs::read_to_string(&path) {
+            if let Some(accent) = palette_accent(&text, section) {
+                return accent;
+            }
+        }
+    }
+    "#ffa62b".to_string()
+}
+
+fn accent_fg(accent: &str) -> &'static str {
+    let hex = accent.strip_prefix('#').unwrap_or(accent);
+    let channel = |start: usize| u8::from_str_radix(hex.get(start..start + 2).unwrap_or("00"), 16).unwrap_or(0) as f32;
+    let luminance = (0.2126 * channel(0) + 0.7152 * channel(2) + 0.0722 * channel(4)) / 255.0;
+    if luminance > 0.55 { "black" } else { "white" }
 }
 
 fn primary_action(
@@ -205,31 +273,20 @@ fn main() -> glib::ExitCode {
             .default_height(620)
             .build();
 
-        adw::StyleManager::default().set_color_scheme(adw::ColorScheme::ForceDark);
+        let theme_mode = saved_theme_mode();
+        adw::StyleManager::default().set_color_scheme(theme_color_scheme(&theme_mode));
         if let Some(settings) = gtk::Settings::default() {
             settings.set_gtk_decoration_layout(Some(":close"));
         }
+        // Surfaces and buttons keep Adwaita defaults (@window_bg_color,
+        // @card_bg_color, @headerbar_bg_color); only accent/error are themed.
+        let accent = load_palette_accent(theme_mode.trim() == "light");
         let css = gtk::CssProvider::new();
-        css.load_from_data(
-            "
-            window, headerbar, .titlebar { background-color: #141417; background-image: none; color: #f5f5f7; }
-            headerbar { border-bottom: 1px solid #2a2a30; }
-            headerbar button { background: transparent; background-image: none; }
-            .hero { font-size: 32px; font-weight: 800; letter-spacing: -0.6px; }
-            .page-title { font-size: 24px; font-weight: 700; letter-spacing: -0.3px; }
-            .muted { color: #a1a1aa; }
-            .disk-title { font-size: 16px; font-weight: 600; }
-            .disk-size { font-size: 13px; color: #a1a1aa; }
-            list.boxed-list { background: #1b1b20; border: 1px solid #2c2c33; border-radius: 16px; }
-            list.boxed-list row { padding: 14px 16px; border-radius: 12px; }
-            list.boxed-list row:selected { background: #29292f; }
-            .warning { background: rgba(255, 107, 77, 0.12); color: #ff8a70; border: 1px solid rgba(255, 107, 77, 0.38); border-radius: 12px; padding: 16px; }
-            .error { color: #ff8a70; }
-            button.suggested-action { background: #ff7a18; color: #180d02; font-weight: 700; border-radius: 9px; padding: 8px 22px; min-width: 120px; }
-            button.suggested-action:disabled { background: #38291e; color: #8f7968; }
-            checkbutton { font-size: 14px; }
-            ",
-        );
+        css.load_from_data(&format!(
+            "@define-color accent_bg_color {};\n@define-color accent_color @accent_bg_color;\n@define-color accent_fg_color {};\n.error {{ color: @error_color; }}\n.bulba-warning > revealer > widget {{ background-color: @error_bg_color; color: @error_fg_color; }}\n",
+            accent,
+            accent_fg(&accent)
+        ));
         if let Some(display) = gtk::gdk::Display::default() {
             gtk::style_context_add_provider_for_display(
                 &display,
@@ -238,23 +295,21 @@ fn main() -> glib::ExitCode {
             );
         }
 
-        let root = gtk::Box::new(gtk::Orientation::Vertical, 0);
+        let toolbar = adw::ToolbarView::new();
         let header = adw::HeaderBar::new();
-        header.add_css_class("bulba-header");
         let window_title = adw::WindowTitle::new("Install BulbaOS", "Welcome");
         header.set_title_widget(Some(&window_title));
         let bootloader = Rc::new(Cell::new(Bootloader::SystemdBoot));
         let advanced = gtk::Button::from_icon_name("preferences-system-symbolic");
         advanced.set_tooltip_text(Some("Advanced"));
-        advanced.add_css_class("flat");
         header.pack_end(&advanced);
-        root.append(&header);
+        toolbar.add_top_bar(&header);
 
         let stack = gtk::Stack::new();
         stack.set_transition_type(gtk::StackTransitionType::SlideLeftRight);
         stack.set_hexpand(true);
         stack.set_vexpand(true);
-        root.append(&stack);
+        toolbar.set_content(Some(&stack));
 
         let welcome = gtk::Box::new(gtk::Orientation::Vertical, 18);
         welcome.set_halign(gtk::Align::Center);
@@ -262,11 +317,11 @@ fn main() -> glib::ExitCode {
         welcome.set_margin_start(40);
         welcome.set_margin_end(40);
         let welcome_title = gtk::Label::new(Some("Welcome to BulbaOS"));
-        welcome_title.add_css_class("hero");
+        welcome_title.add_css_class("title-1");
         let welcome_text = gtk::Label::new(Some(
             "Choose a disk to install BulbaOS, then finish setup on first boot.",
         ));
-        welcome_text.add_css_class("muted");
+        welcome_text.add_css_class("dim-label");
         welcome_text.set_wrap(true);
         welcome_text.set_max_width_chars(48);
         welcome_text.set_justify(gtk::Justification::Center);
@@ -275,7 +330,7 @@ fn main() -> glib::ExitCode {
         welcome.append(&welcome_text);
         if is_vm() {
             let vm = gtk::Label::new(Some("Virtual machine detected. Try BulbaOS on real hardware, too."));
-            vm.add_css_class("muted");
+            vm.add_css_class("dim-label");
             vm.set_wrap(true);
             vm.set_max_width_chars(48);
             vm.set_justify(gtk::Justification::Center);
@@ -318,14 +373,18 @@ fn main() -> glib::ExitCode {
             advanced_window.set_transient_for(Some(&advanced_parent));
             advanced_window.present();
         });
-        let understood_box = gtk::CheckButton::with_label("I understand");
-        let confirm_title = gtk::Label::new(Some("Confirm installation"));
-        confirm_title.add_css_class("page-title");
-        confirm_title.set_xalign(0.0);
-        let confirm_summary = gtk::Label::new(Some("Go back and choose a disk to continue."));
-        confirm_summary.add_css_class("muted");
-        confirm_summary.set_wrap(true);
-        confirm_summary.set_xalign(0.0);
+        // Consent keeps the original CheckButton state/gating; the
+        // ActionRow is its activatable widget, so row clicks toggle it.
+        let understood_box = gtk::CheckButton::new();
+        let consent_row = adw::ActionRow::builder()
+            .title("I understand")
+            .activatable_widget(&understood_box)
+            .build();
+        consent_row.add_suffix(&understood_box);
+        let confirm_group = adw::PreferencesGroup::new();
+        confirm_group.set_title("Confirm installation");
+        confirm_group.set_description(Some("Go back and choose a disk to continue."));
+        confirm_group.add(&consent_row);
         let error_label = gtk::Label::new(None);
         error_label.add_css_class("error");
         error_label.set_wrap(true);
@@ -355,31 +414,15 @@ fn main() -> glib::ExitCode {
             list.set_selection_mode(gtk::SelectionMode::Single);
             list.add_css_class("boxed-list");
             for disk in found.iter() {
-                let row = gtk::ListBoxRow::new();
-                row.set_activatable(true);
-                let content = gtk::Box::new(gtk::Orientation::Horizontal, 14);
-                content.set_valign(gtk::Align::Center);
-                let icon = gtk::Image::from_icon_name("drive-harddisk-symbolic");
-                icon.set_pixel_size(32);
-                let labels = gtk::Box::new(gtk::Orientation::Vertical, 4);
-                labels.set_hexpand(true);
-                let model = gtk::Label::new(Some(&disk.model));
-                model.add_css_class("disk-title");
-                model.set_xalign(0.0);
-                let details = gtk::Label::new(Some(&format!("{}  {}", disk.size, disk.device)));
-                details.add_css_class("disk-size");
-                details.set_xalign(0.0);
-                labels.append(&model);
-                labels.append(&details);
-                content.append(&icon);
-                content.append(&labels);
-                row.set_child(Some(&content));
+                let row = adw::ActionRow::new();
+                row.set_title(&disk.model);
+                row.set_subtitle(&format!("{}  {}", disk.size, disk.device));
+                row.add_prefix(&gtk::Image::from_icon_name("drive-harddisk-symbolic"));
                 list.append(&row);
             }
             let selected_row = selected.clone();
             let found_row = found.clone();
-            let title_row = confirm_title.clone();
-            let summary_row = confirm_summary.clone();
+            let confirm_group_row = confirm_group.clone();
             let understood_row = understood_box.clone();
             let back_row = back.clone();
             let primary_row = primary.clone();
@@ -394,11 +437,11 @@ fn main() -> glib::ExitCode {
                 let Some(disk) = found_row.get(row.index() as usize).cloned() else {
                     return;
                 };
-                title_row.set_text(&format!("Erase {}?", disk.model));
-                summary_row.set_text(&format!(
+                confirm_group_row.set_title(&format!("Erase {}?", disk.model));
+                confirm_group_row.set_description(Some(&format!(
                     "All data on {} ({}) will be permanently erased.",
                     disk.device, disk.size
-                ));
+                )));
                 *selected_row.borrow_mut() = Some(disk);
                 understood_row.set_active(false);
                 update_footer(
@@ -415,32 +458,23 @@ fn main() -> glib::ExitCode {
         disk_page.add(&disk_group);
         stack.add_titled(&disk_page, Some("disk"), "Disk");
 
-        let warning = gtk::Box::new(gtk::Orientation::Horizontal, 12);
-        warning.add_css_class("warning");
-        warning.set_valign(gtk::Align::Center);
-        let warning_icon = gtk::Image::from_icon_name("dialog-warning-symbolic");
-        warning_icon.set_pixel_size(24);
-        let warning_text = gtk::Label::new(Some(
+        let warning = adw::Banner::new(
             "The entire disk will be erased. Back up your files before continuing.",
-        ));
-        warning_text.set_wrap(true);
-        warning_text.set_xalign(0.0);
-        warning_text.set_hexpand(true);
-        warning.append(&warning_icon);
-        warning.append(&warning_text);
-
-        let confirm_form = gtk::Box::new(gtk::Orientation::Vertical, 18);
-        confirm_form.set_margin_top(8);
-        confirm_form.set_margin_bottom(8);
-        confirm_form.append(&confirm_title);
-        confirm_form.append(&confirm_summary);
-        confirm_form.append(&warning);
-        confirm_form.append(&understood_box);
-        confirm_form.append(&error_label);
+        );
+        warning.add_css_class("bulba-warning");
+        warning.set_revealed(true);
         let confirm_page = adw::PreferencesPage::new();
-        let confirm_group = adw::PreferencesGroup::new();
-        confirm_group.add(&confirm_form);
+        confirm_page.set_vexpand(true);
         confirm_page.add(&confirm_group);
+        // PreferencesPage::add only takes groups, so Banner and the
+        // error label sit in a box around the page instead.
+        let error_clamp = adw::Clamp::new();
+        error_clamp.set_maximum_size(600);
+        error_clamp.set_child(Some(&error_label));
+        let confirm_content = gtk::Box::new(gtk::Orientation::Vertical, 12);
+        confirm_content.append(&warning);
+        confirm_content.append(&confirm_page);
+        confirm_content.append(&error_clamp);
 
         let progress = adw::StatusPage::new();
         progress.set_title("Installing BulbaOS");
@@ -451,7 +485,7 @@ fn main() -> glib::ExitCode {
         let spinner = gtk::Spinner::new();
         spinner.set_size_request(36, 36);
         let progress_log = gtk::Label::new(None);
-        progress_log.add_css_class("muted");
+        progress_log.add_css_class("dim-label");
         progress_log.set_wrap(true);
         progress_log.set_max_width_chars(64);
         let progress_box = gtk::Box::new(gtk::Orientation::Vertical, 12);
@@ -463,31 +497,38 @@ fn main() -> glib::ExitCode {
         let finished = adw::StatusPage::new();
         finished.set_title("Installation complete");
         finished.set_description(Some("Close the installer and restart your computer."));
-        finished.set_icon_name(Some("emblem-ok-symbolic"));
+        // Previous finished icon name is absent from target Adwaita
+        // stock; checkbox-checked-symbolic is present (symbolic/ui).
+        finished.set_icon_name(Some("checkbox-checked-symbolic"));
         let finished_log = gtk::Label::new(None);
-        finished_log.add_css_class("muted");
+        finished_log.add_css_class("dim-label");
         finished_log.set_wrap(true);
         finished_log.set_max_width_chars(64);
         finished.set_child(Some(&finished_log));
 
         let confirm_stack = gtk::Stack::new();
         confirm_stack.set_transition_type(gtk::StackTransitionType::Crossfade);
-        confirm_stack.add_named(&confirm_page, Some("confirm"));
+        confirm_stack.add_named(&confirm_content, Some("confirm"));
         confirm_stack.add_named(&progress, Some("progress"));
         confirm_stack.add_named(&finished, Some("finished"));
         confirm_stack.set_visible_child_name("confirm");
         stack.add_titled(&confirm_stack, Some("confirm"), "Confirm");
 
-        let footer = gtk::Box::new(gtk::Orientation::Horizontal, 10);
+        let buttons = gtk::Box::new(gtk::Orientation::Horizontal, 12);
+        buttons.set_homogeneous(true);
+        buttons.append(&back);
+        buttons.append(&primary);
+        let footer_spacer = gtk::Label::new(None);
+        footer_spacer.set_hexpand(true);
+        let footer = gtk::Box::new(gtk::Orientation::Horizontal, 12);
         footer.set_margin_top(12);
-        footer.set_margin_bottom(14);
-        footer.set_margin_start(20);
-        footer.set_margin_end(20);
-        footer.set_halign(gtk::Align::End);
-        footer.append(&back);
-        footer.append(&primary);
-        root.append(&footer);
-        window.set_content(Some(&root));
+        footer.set_margin_bottom(12);
+        footer.set_margin_start(12);
+        footer.set_margin_end(12);
+        footer.append(&footer_spacer);
+        footer.append(&buttons);
+        toolbar.add_bottom_bar(&footer);
+        window.set_content(Some(&toolbar));
 
         let understood = understood_box.clone();
         let selected_footer = selected.clone();
@@ -767,6 +808,26 @@ mod tests {
             primary_action(Page::Confirm, true, true, true),
             ("Close", true)
         );
+    }
+
+    #[test]
+    fn theme_mode_mapping() {
+        assert_eq!(theme_color_scheme("light"), adw::ColorScheme::ForceLight);
+        assert_eq!(theme_color_scheme("dark"), adw::ColorScheme::ForceDark);
+        assert_eq!(theme_color_scheme("auto"), adw::ColorScheme::Default);
+        assert_eq!(theme_color_scheme(""), adw::ColorScheme::Default);
+        assert_eq!(theme_color_scheme("broken"), adw::ColorScheme::Default);
+    }
+
+    #[test]
+    fn palette_accent_parsing() {
+        let text = "[dark]\naccent=ffa62b\nbg=000000\n[light]\naccent=ff8a00\n";
+        assert_eq!(palette_accent(text, "dark").as_deref(), Some("#ffa62b"));
+        assert_eq!(palette_accent(text, "light").as_deref(), Some("#ff8a00"));
+        assert_eq!(palette_accent("[dark]\naccent=red\n", "dark"), None);
+        assert_eq!(palette_accent("[light]\naccent=ff8a00\n", "dark"), None);
+        assert_eq!(accent_fg("#ffa62b"), "black");
+        assert_eq!(accent_fg("#101010"), "white");
     }
 
     #[test]
