@@ -1,6 +1,6 @@
 {
   "task": "uki-initramfs-freshness",
-  "stage": 1,
+  "stage": 2,
   "agents": {
     "i1": {
       "status": "done",
@@ -8,9 +8,9 @@
       "report": ".bulba/pipelines/uki-freshness-i1.md"
     },
     "v1": {
-      "status": "pending",
-      "verdict": "",
-      "report": ""
+      "status": "done",
+      "verdict": "PASS",
+      "report": ".bulba/pipelines/uki-freshness-v1.md"
     },
     "v2": {
       "status": "done",
