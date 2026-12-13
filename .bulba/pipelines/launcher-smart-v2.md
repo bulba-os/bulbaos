@@ -1,0 +1,10 @@
+# launcher-smart v2 — behaviour under empty query frecency corrupt calc edge url forms
+
+- main:360 let tmp=path.with_extension("tmp") same tmp file every launcher process "atomic tmp+rename":361-362 only atomic readers not concurrent writers Two launchers saving at once interleave writes shared tmp before either renames Observed stress (4 writers1500 saves each)3435 reads278 reads matched no single writer's serialization of which168 exact b[..k]+a[k..] splices rest empty-file windows (one writer truncates tmp while another renames)3125 of6000 saves failed ENOENT another writer renamed tmp first :1328-1332 only logs error usage update silently lost Crash safety single writer holds (probe save leaves no tmp reloads equal) rename prevents torn reads Why matters spliced/empty file silently drops frecency next load parses what survives Fix per-process tmp name (include pid).
+- Non-blocking nit main:1531-1535 "No applications found" unreachable build_items (:973-982) always appends Clear search row when query yields nothing incl empty query.
+Everything else clean corrupt/negative/overflowing usage lines+extra fields skipped unreadable file/unwritable path falls back/returns Err no panic future timestamps clamp zero age trim exactly20 highest (count then last_used then id) calc edges defined ("" ((1+2) 1/0 2^3^2=512 -3+1=-2 1e5 invalid .5=0.5 NaN/inf rejected) url forms (http://x www.x "https://x y" accepted ftp://x HTTP://X http:// www. rejected) > alone no row precedence terminal>url>calc>apps 100k-char query neither panics nor truncated.
+
+Agent: v2
+Status: ISSUES
+Evidence: cargo test -p bulba-launcher de/13 passed0 failed0 ignored Probe crate /tmp/opencode/launcher-probe (copy main.rs+appended probe module repo untouched)23 passed0 failed (13 original+10 probes) race stress reads3435 corrupted_reads278 explained_as_splice168 save_errors3125.
+Issues: 1 Shared tmp path UsageStore::save concurrent launchers corrupt/empty usage file lose updates (low severity 1-line fix unique tmp name per process).
