@@ -18,7 +18,7 @@ use smithay::{
         ConstrainBehavior, ConstrainReference, Space, SpaceRenderElements, constrain_space_element,
     },
     output::Output,
-    utils::{Point, Rectangle, Size},
+    utils::{Physical, Point, Rectangle, Size},
 };
 
 #[cfg(feature = "debug")]
@@ -199,10 +199,17 @@ where
             output_render_elements.extend(space_preview_elements(renderer, space, output));
         }
 
-        let space_elements = match smithay::desktop::space::space_render_elements::<_, WindowElement, _>(renderer, [space], output, 1.0) {
+        let space_elements = match smithay::desktop::space::space_render_elements::<
+            _,
+            WindowElement,
+            _,
+        >(renderer, [space], output, 1.0)
+        {
             Ok(space_elements) => space_elements,
             Err(_) => {
-                warn!("output without mode in space_render_elements; skipping space elements this frame");
+                warn!(
+                    "output without mode in space_render_elements; skipping space elements this frame"
+                );
                 Vec::new()
             }
         };
@@ -210,6 +217,26 @@ where
 
         (output_render_elements, CLEAR_COLOR)
     }
+}
+
+/// Whether a rendered frame contains damage worth presenting.
+///
+/// `OutputDamageTracker::render_output` returns `damage: None` when it
+/// skipped the frame because nothing changed, and a non-empty damage list
+/// when it rendered. Pass `result.damage.as_deref()` here instead of
+/// testing the option ad hoc.
+pub fn frame_has_damage(damage: Option<&[Rectangle<i32, Physical>]>) -> bool {
+    damage.is_some_and(|damage| !damage.is_empty())
+}
+
+/// Whether the repaint loop should schedule another frame.
+///
+/// Damage means there is something new to draw. Without damage a follow-up
+/// frame is only useful when a client callback (frame callback or fifo
+/// barrier) is still pending; otherwise rescheduling would repaint at the
+/// refresh rate forever on an idle desktop.
+pub fn should_schedule_next_frame(has_damage: bool, pending_callbacks: bool) -> bool {
+    has_damage || pending_callbacks
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -235,4 +262,30 @@ where
         show_window_preview,
     );
     damage_tracker.render_output(renderer, framebuffer, age, &elements, clear_color)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{frame_has_damage, should_schedule_next_frame};
+    use smithay::utils::{Physical, Rectangle};
+
+    #[test]
+    fn no_damage_means_no_repaint() {
+        assert!(!frame_has_damage(None));
+        assert!(!frame_has_damage(Some(&[])));
+        assert!(!should_schedule_next_frame(false, false));
+    }
+
+    #[test]
+    fn damage_keeps_the_repaint_loop_alive() {
+        let damage = [Rectangle::<i32, Physical>::from_size((8, 8).into())];
+        assert!(frame_has_damage(Some(&damage)));
+        assert!(should_schedule_next_frame(true, false));
+        assert!(should_schedule_next_frame(true, true));
+    }
+
+    #[test]
+    fn pending_callbacks_keep_the_repaint_loop_alive_without_damage() {
+        assert!(should_schedule_next_frame(false, true));
+    }
 }

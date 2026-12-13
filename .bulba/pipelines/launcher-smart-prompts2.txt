@@ -1,0 +1,60 @@
+===== stage 1 'verify' - agent v1 (1 of 2) =====
+Dispatch as: bulba-reviewer (fresh context, read-only)
+Task launcher-smart - stage 1 'verify' (parallel) - agent v1 (1 of 2)
+
+ANGLE: claims against code tests tampering
+You own only this angle. Other agents cover different angles; do not duplicate them.
+
+RULES
+- Read-only: never edit, fix, or commit.
+- Run every command yourself. No claim counts without fresh output in your reply.
+- Do not weaken, skip, delete, or xfail a test or fixture.
+- A missing acceptance check is ISSUES. If evidence is unavailable, return incomplete.
+- incomplete does not count as a pass; the stage stays open.
+
+PREVIOUS STAGE REPORTS (claims to verify, not truth)
+### i1 - spotlight-like compact launcher frecency sections calculator url terminal mode visuals
+# launcher-smart i1 (general) — implementer report
+
+Tests build cargo test -p bulba-launcher13 passed0 failed0 ignored (7 baseline+6 new) cargo build clean no warnings Xvfb screenshots all600x420 /tmp/opencode/shots/{empty,apps,calc,terminal,url,noresults}.png plus Tab autocomplete Ctrl+L clear verified.
+Agent: i1
+Status: PASS
+Evidence: 13/13 tests pass 6 compact600x420 screenshots viewed only de/bulba-launcher/src/main.rs changed Cargo.toml untouched.
+Report Ranking tier points (exact10000 prefix8000 word-prefix6000 subsequence4000) minus capped gap penalty field weight plus frecency 120*ln(count+1)+100*exp(-age_days/14) ties alphabetical Match fields name GenericName Keywords Categories Exec basename (metadata limited exact/prefix/word avoid noise) Modes empty=Recently used (top3)+Apps text=ranked Apps arithmetic or =(Calculator row Enter copies closes) http(s):// or www.=(Open row) >=Run in terminal row Usage TSV ~/.config/bulba/launcher-usage atomic tmp+rename top20 Visuals 600x420 rounded card accent selection pill section headers24px icons right-aligned kind labels footer hint Risks frecency cannot cross fuzzy tier calculator treats bare numbers arithmetic by design.
+
+Reply: findings first (path:line, what breaks, why), then exactly:
+Agent: v1
+Status: PASS | ISSUES | incomplete
+Evidence: <commands and pass/fail/skip counts>
+Issues: <numbered list, or none>
+
+===== stage 1 'verify' - agent v2 (2 of 2) =====
+Dispatch as: bulba-verifier (fresh context, read-only)
+Task launcher-smart - stage 1 'verify' (parallel) - agent v2 (2 of 2)
+
+ANGLE: behaviour under empty query frecency corrupt calc edge url forms
+You own only this angle. Other agents cover different angles; do not duplicate them.
+
+RULES
+- Read-only: never edit, fix, or commit.
+- Run every command yourself. No claim counts without fresh output in your reply.
+- Do not weaken, skip, delete, or xfail a test or fixture.
+- A missing acceptance check is ISSUES. If evidence is unavailable, return incomplete.
+- incomplete does not count as a pass; the stage stays open.
+
+PREVIOUS STAGE REPORTS (claims to verify, not truth)
+### i1 - spotlight-like compact launcher frecency sections calculator url terminal mode visuals
+# launcher-smart i1 (general) — implementer report
+
+Tests build cargo test -p bulba-launcher13 passed0 failed0 ignored (7 baseline+6 new) cargo build clean no warnings Xvfb screenshots all600x420 /tmp/opencode/shots/{empty,apps,calc,terminal,url,noresults}.png plus Tab autocomplete Ctrl+L clear verified.
+Agent: i1
+Status: PASS
+Evidence: 13/13 tests pass 6 compact600x420 screenshots viewed only de/bulba-launcher/src/main.rs changed Cargo.toml untouched.
+Report Ranking tier points (exact10000 prefix8000 word-prefix6000 subsequence4000) minus capped gap penalty field weight plus frecency 120*ln(count+1)+100*exp(-age_days/14) ties alphabetical Match fields name GenericName Keywords Categories Exec basename (metadata limited exact/prefix/word avoid noise) Modes empty=Recently used (top3)+Apps text=ranked Apps arithmetic or =(Calculator row Enter copies closes) http(s):// or www.=(Open row) >=Run in terminal row Usage TSV ~/.config/bulba/launcher-usage atomic tmp+rename top20 Visuals 600x420 rounded card accent selection pill section headers24px icons right-aligned kind labels footer hint Risks frecency cannot cross fuzzy tier calculator treats bare numbers arithmetic by design.
+
+Reply: findings first (path:line, what breaks, why), then exactly:
+Agent: v2
+Status: PASS | ISSUES | incomplete
+Evidence: <commands and pass/fail/skip counts>
+Issues: <numbered list, or none>
+
