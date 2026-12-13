@@ -1,0 +1,30 @@
+===== stage 1 'fix' - agent f1 (1 of 1) =====
+Dispatch as: bulba-implementer (fresh context)
+Task roadmap-refresh - stage 1 'fix' (serial) - agent f1 (1 of 1)
+
+ANGLE: N01 N06 enumeration wording two lines
+You own only this angle. Other agents cover different angles; do not duplicate them.
+
+RULES
+- Exactly one task, smallest diff. No git commit, push, reset, or checkout.
+- Test-first where practical; run the task's tests and read the real output.
+- Do not tick the plan. Report files, commands, counts, risks.
+- If blocked, stop and name the missing fact.
+
+PREVIOUS STAGE REPORTS (inputs; do not re-derive them)
+### i1 - ROADMAP sync with 40+ completed pipelines honest gaps
+# roadmap-refresh i1 (general) — implementer report
+
+Wrote docs/ROADMAP.md only (new file 295 lines 16914B untracked ??) No prior file existed read returned file-not-found git log --all -- docs/ROADMAP.md empty premise predates completed work does not hold repo file built current sources instead Sources read in full/part existing docs/ROADMAP.md (absent) docs/TASKS-100.md (17 ticked+evidence index+Q17 line372) all54 .bulba/pipelines/*-state.json .bulba/state.md docs/BOOT_TIME.md git log --oneline -30+wider commit mapping plus i1/v1 reports in-progress pipelines.
+
+Agent: i1
+Status: PASS
+Evidence: markdown sanity PASS (14 headings parse4 required sections present python re check) commit hashes PASS47/47 (git cat-file -e every7-8 char hash token0 missing ISO SHA-256 values 64-hex strings .bulba/state.md excluded token set by length) hardware-claim grep PASS (0 hits verified-on-hardware/hardware-verified/HW PASS/proven-on-real patterns) em dashes0 final recount matches file (54 state files46 all-PASS8 not ab-update-plan adwaita-audit bulba-i18n comp-ipc-displays mode-pin oobe-exclusive recipes-wave roadmap-refresh 17 TASKS ticks 55 tree recipe dirs) diff stat ?? docs/ROADMAP.md 295 lines HEAD df50009 disk45GiB free One correction mid-run parallel work dropped2 untracked recipes (57→55 tree dirs) file updated 43 tracked/55 tree/12 untracked.
+Report Section outline header method counts ISO sizes state.md (1636366336B+1824927744B) BOOT_TIME QEMU medians (1) DONE grouped boot/UKI/secureboot installer/OOBE/recovery DE/compositor bulb sleep/power build reproducibility site/repo-server every line pipeline name+commit slice-vs-broader-gate notes (enroll tool repo publisher M06 splash repo-server Q02 slice) (2) IN PROGRESS stage/verdict per pipeline plus this file (3) gaps 9 specified items (Secure Boot firmware HW NVK RTX50 sleep drain HW wake<1s HW live-path black gap FAIL numbers UEFI>=80.543s standard>=6.254s vs0.5s gate A/B apply path T0 boot picker absent Steam/Proton0 grep hits recipes/de/config/overlay OOBE nav fix queued oobe-exclusive) (4) v0.3.0 table Q17 B01 PASS E15/M08 zero-black/N01-N20 measured/catalog>=100/Q02 repo live all NOT MET overall NOT READY (1 of6) Risks tree shared moving (counts pipeline states stable final two checks verifiers recount) docs/ROADMAP.md untracked pending manager commit no git ops.
+
+Reply: report first (facts, commands, counts), then exactly:
+Agent: f1
+Status: PASS | incomplete
+Evidence: <commands and pass/fail/skip counts, or sources>
+Report: <findings, files, risks>
+

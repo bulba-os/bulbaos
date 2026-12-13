@@ -1,0 +1,12 @@
+# roadmap-refresh v1 — claims against code tests tampering
+
+- ROADMAP:103+280 enumerate unticked N items N02-N05,N07-N20 implying N01/N06 closed. Ledger proof TASKS:294 N01 [ ] TASKS:299 N06 [ ]. Pipewire-defaults slice pipeline-PASS neither ticked. Q17 verdict NOT MET unaffected enumeration wrong.
+- All other delegated claims verified (Evidence). Pipeline count delta post-write only ROADMAP mtime11:29:45 fix-recipe-extract-state.json (stage0 pending) mtime11:30:39 same batch moved recipes-wave+roadmap-refresh stage0→1 No all-PASS file changed after write time 54/46/8 reconstructs exactly write time now55/46/9.
+- Section2 names match task field (not filename slug) every aliased state file recipes-wave-core oobe-exclusive-mode adwaita-canon-audit bulba-i18n-crate mode-pin-handoff Section1 pipelines state files all-PASS one exception token oobe-exclusive referenced ROADMAP:86 only queued fix location not DONE.
+- Q17 table (ROADMAP:277) exactly6 rows exactly1 PASS row (B01) B01 ticked TASKS:11 gate PASS systemd-boot+refind uki-first-installer all-PASS E15 unticked TASKS:102 Q02 unticked TASKS:357 N01-N20 all unticked Overall NOT READY (1 of6) follows.
+- No hardware-verified claim 9 HW patterns 0 hits Only verified/proven hits negation ROADMAP:8+quoted Q17 gate wording ROADMAP:272 ROADMAP:57 explicitly firmware acceptance outside PASS.
+
+Agent: v1
+Status: ISSUES
+Evidence: git cat-file -e/-t backticked7-8hex tokens (64-hex SHA256 excluded) 47 unique/59 occurrences47 PASS0 FAIL spot-check12/12 typecommit rc0 Python recount pipelines state verdicts now55 files46 all-PASS9 not at-write reconstruction (mtime vs ROADMAP11:29:45)54/46/8 PASS ISO sizes+SHA256 ROADMAP:22 match state.md:28 exactly (1636366336B 8d96b171...625c8 1824927744B 43761e7b...b919) BOOT_TIME numbers present BOOT_TIME UEFI span80.293s(9.517-89.810s) lower bound>=80.543s line490 standard M06 span5.998s(5.744-11.742s) lower bound>=6.254s line410 ROADMAP cites both M06 attribution line240 TASKS ticks grep [x]=17 matches Recipes git ls-files recipes/46 files/43 dirs tree dirs55 untracked same12 names ROADMAP:190 Markdown parse14 headings sections1-4 present295 lines Steam/root-next spot greps git grep -i steam|proton|gamescope|mangohud recipes/de/config/overlay zero files root-next installer/ zero hits rc1.
+Issues: 1 ROADMAP:103+280 omit N01/N06 unticked enumeration TASKS:294+299 both unticked Fix wording "N01/N06 slice done, both still unticked in ledger" (verdicts unchanged).
