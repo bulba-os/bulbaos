@@ -1,6 +1,6 @@
 {
   "task": "roadmap-refresh",
-  "stage": 2,
+  "stage": 3,
   "agents": {
     "i1": {
       "status": "done",
@@ -8,14 +8,14 @@
       "report": ".bulba/pipelines/roadmap-refresh-i1.md"
     },
     "v1": {
-      "status": "pending",
-      "verdict": "",
-      "report": ""
+      "status": "done",
+      "verdict": "PASS",
+      "report": ".bulba/pipelines/roadmap-refresh-v1r.md"
     },
     "v2": {
-      "status": "pending",
-      "verdict": "",
-      "report": ""
+      "status": "done",
+      "verdict": "PASS",
+      "report": ".bulba/pipelines/roadmap-refresh-v2r.md"
     },
     "f1": {
       "status": "done",
