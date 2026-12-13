@@ -1,0 +1,62 @@
+===== stage 2 'verify' - agent v1 (1 of 2) =====
+Dispatch as: bulba-reviewer (fresh context, read-only)
+Task roadmap-refresh - stage 2 'verify' (parallel) - agent v1 (1 of 2)
+
+ANGLE: claims against code tests tampering
+You own only this angle. Other agents cover different angles; do not duplicate them.
+
+RULES
+- Read-only: never edit, fix, or commit.
+- Run every command yourself. No claim counts without fresh output in your reply.
+- Do not weaken, skip, delete, or xfail a test or fixture.
+- A missing acceptance check is ISSUES. If evidence is unavailable, return incomplete.
+- incomplete does not count as a pass; the stage stays open.
+
+PREVIOUS STAGE REPORTS (claims to verify, not truth)
+### f1 - N01 N06 enumeration wording two lines
+# roadmap-refresh fix f1 (general) — implementer report
+
+Fixed docs/ROADMAP.md only (295→323 lines untracked ?? +63/-35 2 edit batches no git ops branch develop) Recount frozen2026-12-13T08:38:49Z rechecked08:39:26Z unchanged58 state files47 all-PASS11 non-PASS recipes55 tracked/55 tree df55GiB free89% used /home.
+
+Agent: f1
+Status: PASS
+Evidence: markdown parse PASS (14 headings sections1-4 present0 em dashes) commit tokens50/50 git cat-file -t PASS incl new4ba26cc f9377c9 c13664a (all type commit log subjects match) recount script58/47/11 both08:38:49Z+08:39:26Z section2 missing pipelines[] git grep -i steam|proton|gamescope|mangohud rc1/0 lines each tracked tree recipes/ de/ config/ overlay/ stale strings absent (54/46/8 44GiB 12 untracked43 tracked ab stage0).
+Report v1 lines103+280-area now "N01/N06 slice done both still unticked in ledger" verdicts unchanged v2-1 header counts refreshed58/47/11 recount timestamp2026-12-13T08:38:49Z disk line55GiB/89% v2-2 section2 rewritten actual stages all11 non-PASS (ab-update-plan stage1 i1 PASS adwaita-canon-audit btrfs-scrub-service hardware-coverage-audit mode-pin-handoff oobe-exclusive-mode security-baseline stage0 pending bulba-i18n-crate stage1 i1+v1 PASS fix-recipe-extract stage1 i1 PASS roadmap-refresh stage1 i1 PASS/v2 ISSUES/v1+f1 pending) recipes-wave-core now all-PASS stage2 moved section1 DONE c13664a v2-3 F19 qualified code slice HW gate open (8h S3 soak D06 toggle deferred) also section3 item3 v2-4 comp-ipc-displays states stage1 fix done (i1+f1 PASS v1/v2 pending) interlace risk fixed current tree live v1mid reasons missing in-guest proof+saved-scale-drop bug both addressed f1 fix v2-5 macbook-research+4ba26cc sleep-research+f9377c9 v2-6 Steam claim scoped tracked/source files via git grep build trees excluded Consequential refreshes ab-update-plan stage1 section3 item6 Q17 table catalog row55/55 Risks counts timestamped recount instant stale as parallel pipelines advance file remains untracked pending manager commit.
+
+Reply: findings first (path:line, what breaks, why), then exactly:
+Agent: v1
+Status: PASS | ISSUES | incomplete
+Evidence: <commands and pass/fail/skip counts>
+Issues: <numbered list, or none>
+
+===== stage 2 'verify' - agent v2 (2 of 2) =====
+Dispatch as: bulba-verifier (fresh context, read-only)
+Task roadmap-refresh - stage 2 'verify' (parallel) - agent v2 (2 of 2)
+
+ANGLE: behaviour under stale claims HW gates overstated
+You own only this angle. Other agents cover different angles; do not duplicate them.
+
+RULES
+- Read-only: never edit, fix, or commit.
+- Run every command yourself. No claim counts without fresh output in your reply.
+- Do not weaken, skip, delete, or xfail a test or fixture.
+- A missing acceptance check is ISSUES. If evidence is unavailable, return incomplete.
+- incomplete does not count as a pass; the stage stays open.
+
+PREVIOUS STAGE REPORTS (claims to verify, not truth)
+### f1 - N01 N06 enumeration wording two lines
+# roadmap-refresh fix f1 (general) — implementer report
+
+Fixed docs/ROADMAP.md only (295→323 lines untracked ?? +63/-35 2 edit batches no git ops branch develop) Recount frozen2026-12-13T08:38:49Z rechecked08:39:26Z unchanged58 state files47 all-PASS11 non-PASS recipes55 tracked/55 tree df55GiB free89% used /home.
+
+Agent: f1
+Status: PASS
+Evidence: markdown parse PASS (14 headings sections1-4 present0 em dashes) commit tokens50/50 git cat-file -t PASS incl new4ba26cc f9377c9 c13664a (all type commit log subjects match) recount script58/47/11 both08:38:49Z+08:39:26Z section2 missing pipelines[] git grep -i steam|proton|gamescope|mangohud rc1/0 lines each tracked tree recipes/ de/ config/ overlay/ stale strings absent (54/46/8 44GiB 12 untracked43 tracked ab stage0).
+Report v1 lines103+280-area now "N01/N06 slice done both still unticked in ledger" verdicts unchanged v2-1 header counts refreshed58/47/11 recount timestamp2026-12-13T08:38:49Z disk line55GiB/89% v2-2 section2 rewritten actual stages all11 non-PASS (ab-update-plan stage1 i1 PASS adwaita-canon-audit btrfs-scrub-service hardware-coverage-audit mode-pin-handoff oobe-exclusive-mode security-baseline stage0 pending bulba-i18n-crate stage1 i1+v1 PASS fix-recipe-extract stage1 i1 PASS roadmap-refresh stage1 i1 PASS/v2 ISSUES/v1+f1 pending) recipes-wave-core now all-PASS stage2 moved section1 DONE c13664a v2-3 F19 qualified code slice HW gate open (8h S3 soak D06 toggle deferred) also section3 item3 v2-4 comp-ipc-displays states stage1 fix done (i1+f1 PASS v1/v2 pending) interlace risk fixed current tree live v1mid reasons missing in-guest proof+saved-scale-drop bug both addressed f1 fix v2-5 macbook-research+4ba26cc sleep-research+f9377c9 v2-6 Steam claim scoped tracked/source files via git grep build trees excluded Consequential refreshes ab-update-plan stage1 section3 item6 Q17 table catalog row55/55 Risks counts timestamped recount instant stale as parallel pipelines advance file remains untracked pending manager commit.
+
+Reply: findings first (path:line, what breaks, why), then exactly:
+Agent: v2
+Status: PASS | ISSUES | incomplete
+Evidence: <commands and pass/fail/skip counts>
+Issues: <numbered list, or none>
+
