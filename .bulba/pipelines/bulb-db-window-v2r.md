@@ -1,0 +1,14 @@
+# bulb-db-window reverify v2 — behaviour under power cut between commit db save
+
+Prior ISSUES1-6 re-traced current code:
+1. Reconcile cut resolved install:88 removes pending (dir sync :130-140) BEFORE pkg::recover() :89; recover clears journal only end (pkg:569-572). Cut anywhere reconcile journal present+pending durably absent (or removal cut pre-sync resurrectable only journal present → re-removed next startup). Next startup re-runs recover old DB wins. Removal failure aborts before recover journal preserved.
+2. Commit-clear failure resolved pkg:489-493 mem::forget(self) clear failure keeps backups+journal disk; caller install:574-576 propagates before db::save/pending removal pending retained. Next startup journal branch discards pending then recover restores backups. Side-trace clear failing sync step after successful remove either consistent (journal resurrects→rollback; removal durable→promote over intact new files). Test pkg:774-802 proves journal/backups/new-file.
+3. Normal finish resolved write-pending syncs dir (install:124-126) → commit → db::save → sync_dir state parent gated ? (:586-590) → pending removal (:591). Cut after save-before-sync still pending present → idempotent promotion. Matches promotion (:104-107).
+4. Write-pending failure resolved install:564-572 checked pending removal (synced) BEFORE rollback; removal failure mem::forget(tx) (:565) Drop cannot clear journal over surviving pending. Other rollback-then-remove sites (:541-544,:678-681) pre-finish_transaction errors pending never written this op construction already reconciled not same hazard.
+5. Display paths resolved bulb:489 reconcile→:490 load catch-all; other bulb branches construct Installer (reconciles install:186 before load:189); tui:32→34 :185→186 reconcile before load. Every production db::load preceded reconcile.
+6. Residuals honest severity panic-unwind mechanism real (install:118-123 Drop rollback clears journal leaving pending) release panic="abort" (Cargo:46) abort-safe low shipped medium unwind/debug/library. Cross-process no file locking rust/src (grep no flock/Lock) concurrent processes can interleave reconcile vs finish break invariant medium pre-existing disclosed unchanged partition not f1 regression. Commit leak-by-design (pkg:490) struct+backup tempdirs leak until process exit backups intentionally left next-startup recovery ensure_no_journal (install:148-156) guards reuse long-lived Installer low.
+
+Agent: v2
+Status: PASS
+Evidence: df71G avail. cargo test --release install:: (combined two-filter rejected cargo run separately) lib23 passed EXIT0. pkg:: lib11 passed EXIT0. Named reruns reconcile_removes_pending_before_recover_attempt 1 passed commit_clear_failure_keeps_backups_and_returns_err 1 passed commit_clears_journal_and_drops_backups 1 passed. git diff install/pkg 0 removed assert lines only added tests. Grep reconcile-before-load bulb:489-490 tui:32-34 tui:185-186 install:186-189.
+Issues: none
