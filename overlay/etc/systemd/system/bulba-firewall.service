@@ -1,0 +1,22 @@
+[Unit]
+Description=BulbaOS firewall (nftables default-deny inbound)
+Wants=network-pre.target
+Before=network-pre.target
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+# The image ships an empty modules.dep (Buildroot host depmod lacks zstd),
+# so modprobe usually fails: load the exact modules in dependency order.
+ExecStartPre=-/usr/sbin/modprobe -q nf_conntrack
+ExecStartPre=-/usr/sbin/modprobe -q nf_tables
+ExecStartPre=-/usr/sbin/modprobe -q nft_ct
+ExecStartPre=-/usr/sbin/insmod /usr/lib/modules/%v/kernel/net/ipv4/netfilter/nf_defrag_ipv4.ko.zst
+ExecStartPre=-/usr/sbin/insmod /usr/lib/modules/%v/kernel/net/ipv6/netfilter/nf_defrag_ipv6.ko.zst
+ExecStartPre=-/usr/sbin/insmod /usr/lib/modules/%v/kernel/net/netfilter/nf_conntrack.ko.zst
+ExecStartPre=-/usr/sbin/insmod /usr/lib/modules/%v/kernel/net/netfilter/nf_tables.ko.zst
+ExecStartPre=-/usr/sbin/insmod /usr/lib/modules/%v/kernel/net/netfilter/nft_ct.ko.zst
+ExecStart=/usr/sbin/nft -f /etc/nftables/bulba.nft
+
+[Install]
+WantedBy=multi-user.target

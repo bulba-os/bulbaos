@@ -76,7 +76,7 @@ if [ -d "$TARGET/usr/lib" ]; then
 	fi
 fi
 
-for bin in bulba-shell bulba-settings bulba-palette bulba-comp bulba-installer bulba-oobe bulba-oobe-apply bulba-center bulba-splash; do
+for bin in bulba-shell bulba-settings bulba-palette bulba-comp bulba-installer bulba-oobe bulba-oobe-apply bulba-center bulba-splash bulba-hello; do
 	[ -x "$DE_BIN/$bin" ] || { echo "Missing DE binary: $DE_BIN/$bin (run make de)" >&2; exit 1; }
 	install -Dm755 "$DE_BIN/$bin" "$TARGET/usr/bin/$bin"
 done
@@ -124,6 +124,8 @@ for unit in nvidia-persistenced.service nvidia-powerd.service; do
 done
 ln -sf /usr/lib/systemd/system/seatd.service "$TARGET/etc/systemd/system/multi-user.target.wants/seatd.service"
 ln -sf /usr/lib/systemd/system/NetworkManager.service "$TARGET/etc/systemd/system/multi-user.target.wants/NetworkManager.service"
+ln -sf /etc/systemd/system/bulba-firewall.service "$TARGET/etc/systemd/system/multi-user.target.wants/bulba-firewall.service"
+ln -sf /etc/systemd/system/bulba-net-audit.service "$TARGET/etc/systemd/system/multi-user.target.wants/bulba-net-audit.service"
 rm -f "$TARGET/etc/systemd/system/graphical.target.wants/bulba-oobe.service"
 rm -f "$TARGET/etc/systemd/system/multi-user.target.wants/bulba-oobe-apply.service"
 rm -f "$TARGET/etc/systemd/system/bulba-oobe.service"

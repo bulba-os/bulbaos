@@ -1,0 +1,69 @@
+#!/bin/sh
+# bulba-net-audit - warn about listening sockets missing from the allowlist.
+#
+# Audit only: every unexpected listener is logged as a warning and the
+# script always exits 0; it never stops or blocks a service.
+#
+# Usage: bulba-net-audit [SS-OUTPUT-FILE]
+#   no argument: parse `ss -tulpn`
+#   file:        parse saved `ss -tulpn` output (used by the tests)
+#
+# Allowlist: /etc/bulba/net-allowlist.conf (override BULBA_NET_ALLOWLIST),
+# one "<tcp|udp> <port>" per line, '#' comments.
+set -u
+
+ALLOWLIST=${BULBA_NET_ALLOWLIST:-/etc/bulba/net-allowlist.conf}
+
+if [ "$#" -gt 0 ]; then
+	if [ ! -r "$1" ]; then
+		echo "bulba-net-audit: cannot read ss output file: $1" >&2
+		exit 1
+	fi
+	SS_OUTPUT=$(cat "$1")
+elif command -v ss >/dev/null 2>&1; then
+	SS_OUTPUT=$(ss -tulpn 2>/dev/null)
+else
+	echo "bulba-net-audit: ss not found, audit skipped" >&2
+	exit 0
+fi
+
+SS_TMP=$(mktemp) || exit 1
+ALLOW_TMP=$(mktemp) || exit 1
+trap 'rm -f "$SS_TMP" "$ALLOW_TMP"' EXIT
+
+printf '%s\n' "$SS_OUTPUT" > "$SS_TMP"
+if [ -r "$ALLOWLIST" ]; then
+	sed 's/#.*//' "$ALLOWLIST" > "$ALLOW_TMP"
+else
+	echo "bulba-net-audit: allowlist not readable: $ALLOWLIST (treating as empty)" >&2
+	: > "$ALLOW_TMP"
+fi
+
+allowed() {
+	_p=$1 _o=$2
+	while read -r _lp _lport _rest; do
+		[ "$_lp" = "$_p" ] && [ "$_lport" = "$_o" ] && return 0
+	done < "$ALLOW_TMP"
+	return 1
+}
+
+total=0
+unexpected=0
+while read -r netid _state _recvq _sendq local _peer procs; do
+	case "$netid" in
+		tcp|tcp6) proto=tcp ;;
+		udp|udp6) proto=udp ;;
+		*) continue ;;
+	esac
+	[ -n "$local" ] || continue
+	port=${local##*:}
+	addr=${local%:*}
+	addr=${addr%\%*}	# strip %iface (e.g. 127.0.0.53%lo)
+	total=$((total + 1))
+	allowed "$proto" "$port" && continue
+	unexpected=$((unexpected + 1))
+	echo "bulba-net-audit: warning: unexpected listener $proto $addr:$port ${procs:-}" >&2
+done < "$SS_TMP"
+
+echo "bulba-net-audit: listening sockets: $total, unexpected: $unexpected"
+exit 0

@@ -1,0 +1,37 @@
+#!/usr/sbin/nft -f
+# BulbaOS inbound firewall: default-deny for unsolicited traffic.
+# Loaded by bulba-firewall.service before network-pre.target.
+# Add per-service allows as extra rules in the input chain below.
+
+destroy table inet bulba_firewall
+
+table inet bulba_firewall {
+	chain input {
+		type filter hook input priority filter; policy drop;
+
+		# Loopback always allowed.
+		iif "lo" accept
+
+		# Replies to outbound connections.
+		ct state established,related accept
+
+		# DHCP client: server replies to port 68 (v4) / 546 (v6).
+		udp sport 67 udp dport 68 accept
+		udp sport 547 udp dport 546 accept
+
+		# ICMPv4 errors needed for PMTU and diagnostics replies.
+		icmp type { destination-unreachable, time-exceeded, parameter-problem } accept
+
+		# ICMPv6 essentials: neighbour/router discovery for SLAAC
+		# plus error types. Echo stays dropped by policy.
+		icmpv6 type { nd-neighbor-solicit, nd-neighbor-advert, nd-router-solicit, nd-router-advert, packet-too-big, destination-unreachable, time-exceeded, parameter-problem } accept
+	}
+
+	chain forward {
+		type filter hook forward priority filter; policy drop;
+	}
+
+	chain output {
+		type filter hook output priority filter; policy accept;
+	}
+}

@@ -68,6 +68,7 @@ test-uefi:
 check:
 	@for f in scripts/*.sh test/*.sh; do sh -n "$$f" || exit 1; done; echo "check: shell syntax ok (scripts/*.sh test/*.sh)"
 	@python3 -m py_compile test/*.py && echo "check: py_compile ok (test/*.py)"
+	./test/firewall.sh
 	$(MAKE) boot-timeline-check
 
 boot-timeline-check:

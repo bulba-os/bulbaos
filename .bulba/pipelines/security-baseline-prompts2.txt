@@ -1,0 +1,62 @@
+===== stage 1 'verify' - agent v1 (1 of 2) =====
+Dispatch as: bulba-reviewer (fresh context, read-only)
+Task security-baseline - stage 1 'verify' (parallel) - agent v1 (1 of 2)
+
+ANGLE: claims against code tests tampering
+You own only this angle. Other agents cover different angles; do not duplicate them.
+
+RULES
+- Read-only: never edit, fix, or commit.
+- Run every command yourself. No claim counts without fresh output in your reply.
+- Do not weaken, skip, delete, or xfail a test or fixture.
+- A missing acceptance check is ISSUES. If evidence is unavailable, return incomplete.
+- incomplete does not count as a pass; the stage stays open.
+
+PREVIOUS STAGE REPORTS (claims to verify, not truth)
+### i1 - nftables default deny listeners audit lockdown verify QEMU
+# security-baseline i1 (relaunch) — implementer report
+
+Firewall baseline implemented verified end-to-end QEMU.
+What built overlay/etc/nftables/bulba.nft default-deny inbound ruleset loopback established/related DHCPv4 (67→68) DHCPv6 (547→546) replies ICMPv4 errors ICMPv6 ND/error essentials forward policy drop output policy accept Idempotent destroy table inet bulba_firewall instead flush ruleset overlay/etc/systemd/system/bulba-firewall.service oneshot RemainAfterExit Before=network-pre.target loads nf_conntrack/nf_tables/nft_ct modprobe exact-path insmod fallbacks (image ships empty modules.dep) overlay/usr/bin/bulba-net-audit (report typo bulua corrected) + overlay/etc/bulba/net-allowlist.conf + bulba-net-audit.service parses ss -tulpn warns journal listeners missing allowlist always exits0 audit only never stops scripts/post-build.sh enables both units multi-user.target.wants test/uefi-install.py in-guest firewall checks test/firewall.sh + Makefile check hook defconfig no change needed BR2_PACKAGE_NFTABLES=y already config/bulba_defconfig:49.
+Gate results Host tests ./test/firewall.sh6/6 ok (nft -c syntax systemd-analyze verify both units 3 audit fixtures input-error case) PASS make iso exit0 build/bulbaos.iso1,889,699,840B sha256 c937ab4be651a965f3209944c7709e6288d88b4a2ce4d7803fcc6ef9d23de595 python3 test/uefi-install.py --bootloader systemd-boot attempt1 PASS (355s) artifacts build/test-tmp/bulba-uefi-test-s6rkgifh In-guest failed=0 fw=0 fwattempts=1 nftlist=0 nftin=0 nftfwd=0 nftout=0 nftcheck=0 audit=0 auditsum=0 B03 B12 PASS Build environment repairs only (no repo changes) liburcu-dirclean xfsprogs-dirclean after interrupted-build stale stamps ntfs-3g source seeded buildroot/dl from sources.buildroot.net (sha256 verified package hash) old closed QA artifacts/ISOs removed headroom df stayed above15GiB guard (41G free gate end) No git operations.
+Risks audit allowlist proto+port based (53/68/546) mDNS5353 intentionally not allowlisted only warning Inbound ssh/mDNS blocked default deny matching lockdown requirement user must add explicit accept rules Module loading relies %v-keyed insmod paths fallback kernel module layout change would need unit updated.
+Agent: i1
+Status: PASS
+
+Reply: findings first (path:line, what breaks, why), then exactly:
+Agent: v1
+Status: PASS | ISSUES | incomplete
+Evidence: <commands and pass/fail/skip counts>
+Issues: <numbered list, or none>
+
+===== stage 1 'verify' - agent v2 (2 of 2) =====
+Dispatch as: bulba-verifier (fresh context, read-only)
+Task security-baseline - stage 1 'verify' (parallel) - agent v2 (2 of 2)
+
+ANGLE: behaviour under inbound ssh mdns lockdown boot
+You own only this angle. Other agents cover different angles; do not duplicate them.
+
+RULES
+- Read-only: never edit, fix, or commit.
+- Run every command yourself. No claim counts without fresh output in your reply.
+- Do not weaken, skip, delete, or xfail a test or fixture.
+- A missing acceptance check is ISSUES. If evidence is unavailable, return incomplete.
+- incomplete does not count as a pass; the stage stays open.
+
+PREVIOUS STAGE REPORTS (claims to verify, not truth)
+### i1 - nftables default deny listeners audit lockdown verify QEMU
+# security-baseline i1 (relaunch) — implementer report
+
+Firewall baseline implemented verified end-to-end QEMU.
+What built overlay/etc/nftables/bulba.nft default-deny inbound ruleset loopback established/related DHCPv4 (67→68) DHCPv6 (547→546) replies ICMPv4 errors ICMPv6 ND/error essentials forward policy drop output policy accept Idempotent destroy table inet bulba_firewall instead flush ruleset overlay/etc/systemd/system/bulba-firewall.service oneshot RemainAfterExit Before=network-pre.target loads nf_conntrack/nf_tables/nft_ct modprobe exact-path insmod fallbacks (image ships empty modules.dep) overlay/usr/bin/bulba-net-audit (report typo bulua corrected) + overlay/etc/bulba/net-allowlist.conf + bulba-net-audit.service parses ss -tulpn warns journal listeners missing allowlist always exits0 audit only never stops scripts/post-build.sh enables both units multi-user.target.wants test/uefi-install.py in-guest firewall checks test/firewall.sh + Makefile check hook defconfig no change needed BR2_PACKAGE_NFTABLES=y already config/bulba_defconfig:49.
+Gate results Host tests ./test/firewall.sh6/6 ok (nft -c syntax systemd-analyze verify both units 3 audit fixtures input-error case) PASS make iso exit0 build/bulbaos.iso1,889,699,840B sha256 c937ab4be651a965f3209944c7709e6288d88b4a2ce4d7803fcc6ef9d23de595 python3 test/uefi-install.py --bootloader systemd-boot attempt1 PASS (355s) artifacts build/test-tmp/bulba-uefi-test-s6rkgifh In-guest failed=0 fw=0 fwattempts=1 nftlist=0 nftin=0 nftfwd=0 nftout=0 nftcheck=0 audit=0 auditsum=0 B03 B12 PASS Build environment repairs only (no repo changes) liburcu-dirclean xfsprogs-dirclean after interrupted-build stale stamps ntfs-3g source seeded buildroot/dl from sources.buildroot.net (sha256 verified package hash) old closed QA artifacts/ISOs removed headroom df stayed above15GiB guard (41G free gate end) No git operations.
+Risks audit allowlist proto+port based (53/68/546) mDNS5353 intentionally not allowlisted only warning Inbound ssh/mDNS blocked default deny matching lockdown requirement user must add explicit accept rules Module loading relies %v-keyed insmod paths fallback kernel module layout change would need unit updated.
+Agent: i1
+Status: PASS
+
+Reply: findings first (path:line, what breaks, why), then exactly:
+Agent: v2
+Status: PASS | ISSUES | incomplete
+Evidence: <commands and pass/fail/skip counts>
+Issues: <numbered list, or none>
+

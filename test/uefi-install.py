@@ -382,6 +382,19 @@ def main():
             systemctl is-active --quiet bulba-session; echo "$M:session=$?"
             systemctl is-active --quiet seatd; echo "$M:seatd=$?"
             systemctl is-active --quiet NetworkManager; echo "$M:nm=$?"
+            fw=1; attempt=0
+            while [ "$attempt" -lt 10 ]; do
+                attempt=$((attempt+1))
+                systemctl is-active --quiet bulba-firewall && { fw=0; break; }
+                sleep 1
+            done; echo "$M:fw=$fw"; echo "$M:fwattempts=$attempt"
+            SUDO nft list ruleset > /tmp/nft.ruleset 2>&1; echo "$M:nftlist=$?"
+            grep -qE 'hook input.*policy drop' /tmp/nft.ruleset; echo "$M:nftin=$?"
+            grep -qE 'hook forward.*policy drop' /tmp/nft.ruleset; echo "$M:nftfwd=$?"
+            grep -qE 'hook output.*policy accept' /tmp/nft.ruleset; echo "$M:nftout=$?"
+            SUDO nft -c -f /etc/nftables/bulba.nft > /tmp/nft.check 2>&1; echo "$M:nftcheck=$?"
+            SUDO /usr/bin/bulba-net-audit > /tmp/audit.out 2>&1; echo "$M:audit=$?"
+            grep -q 'listening sockets:' /tmp/audit.out; echo "$M:auditsum=$?"
             wl=0; comp=1; attempt=0
             while [ "$attempt" -lt 30 ]; do
                 attempt=$((attempt+1))
@@ -395,7 +408,7 @@ def main():
             timeout 120 zen --version >/tmp/zen.out 2>&1; echo "$M:zen=$?"; cat /tmp/zen.out""",
             240,
         ).encode()
-        needed = (b"entry=0", b"cmdline=0", b"failed=0", b"session=0", b"seatd=0", b"nm=0", b"wl=1", b"comp=0", b"shell=0", b"zen=0", f"initrdhash={initrd_sha256}".encode())
+        needed = (b"entry=0", b"cmdline=0", b"failed=0", b"session=0", b"seatd=0", b"nm=0", b"fw=0", b"nftlist=0", b"nftin=0", b"nftfwd=0", b"nftout=0", b"nftcheck=0", b"audit=0", b"auditsum=0", b"wl=1", b"comp=0", b"shell=0", b"zen=0", f"initrdhash={initrd_sha256}".encode())
         missing = [item.decode() for item in needed if item not in report]
         if missing:
             raise RuntimeError("installed system checks failed: " + ", ".join(missing) + "\n" + report[-2500:].decode("utf-8", "replace"))

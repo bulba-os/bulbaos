@@ -1,0 +1,10 @@
+[Unit]
+Description=BulbaOS listening-services audit (warn only)
+After=multi-user.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/bulba-net-audit
+
+[Install]
+WantedBy=multi-user.target
