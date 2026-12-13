@@ -69,6 +69,12 @@ vendor=$(cat /sys/class/dmi/id/sys_vendor 2>/dev/null || echo unknown)
 model=$(cat /sys/class/dmi/id/product_name 2>/dev/null || echo unknown)
 quote() { printf '%s' "$1" | sed "s/'/'\\\\''/g"; }
 
+# Apply the NVIDIA driver choice: adds/removes the nouveau blacklist for
+# the NEXT boot (this runs at multi-user.target, after udev autoload).
+if [ -x /usr/lib/bulba/nvidia-choice ]; then
+	/usr/lib/bulba/nvidia-choice || true
+fi
+
 cat <<EOF
 cpu=$cpu
 isa=$isa

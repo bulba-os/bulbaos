@@ -1,0 +1,101 @@
+#!/bin/sh
+# Deterministic NVIDIA driver choice for BulbaOS.
+#
+# Timing: bulba-hw.service is After=multi-user.target, long after
+# systemd-udev-trigger and systemd-modules-load autoload nouveau or nvidia
+# by modalias. A file written here cannot beat the first binder on this
+# boot, so the default lives in the image (overlay/etc/modprobe.d/
+# bulba-nvidia.conf, read by libkmod before any autoload) and this helper
+# only changes it for the NEXT boot.
+#
+# Choice file /etc/bulba/nvidia-driver (default auto):
+#   auto        blacklist nouveau iff proprietary nvidia.ko is present
+#               under /lib/modules/*/updates (today: always in image)
+#   proprietary blacklist nouveau; warn and do not blacklist if the
+#               proprietary modules are absent
+#   nouveau     remove the blacklist (NVK path)
+# GPU presence is not consulted: without an NVIDIA PCI device the blacklist
+# is inert, and virtio-only boots are unaffected.
+# Logs go to stderr only: stdout is hardware.conf when bulba-hwdetect calls us.
+set -eu
+
+root=""
+while [ $# -gt 0 ]; do
+	case "$1" in
+		--root) root=${2:?--root needs a directory}; shift 2 ;;
+		--root=*) root=${1#--root=}; shift ;;
+		*) echo "nvidia-choice: unknown argument: $1" >&2; exit 2 ;;
+	esac
+done
+
+modd="$root/etc/modprobe.d"
+target="$modd/bulba-nvidia.conf"
+choice_file="$root/etc/bulba/nvidia-driver"
+
+choice=auto
+if [ -f "$choice_file" ]; then
+	choice=$(tr -d '[:space:]' < "$choice_file" || true)
+	[ -n "$choice" ] || choice=auto
+fi
+case "$choice" in
+	proprietary|nouveau|auto) ;;
+	*)
+		echo "nvidia-choice: invalid choice '$choice', using auto" >&2
+		choice=auto ;;
+esac
+
+prop=""
+for d in "$root/lib/modules" "$root/usr/lib/modules"; do
+	[ -d "$d" ] || continue
+	for f in "$d"/*/updates/nvidia.ko "$d"/*/updates/nvidia.ko.* \
+		"$d"/*/nvidia.ko "$d"/*/nvidia.ko.*; do
+		if [ -e "$f" ]; then
+			prop=1
+			break 2
+		fi
+	done
+done
+
+write_blacklist() {
+	mkdir -p "$modd"
+	tmp="$modd/.bulba-nvidia.conf.tmp.$$"
+	cat > "$tmp" <<'EOF'
+# BulbaOS NVIDIA driver choice. Proprietary 620 open modules ship in this
+# image, so nouveau is blacklisted here in the image: libkmod reads this
+# before udev modalias autoloads either driver for the same PCI device.
+# bulba-hw.service runs at multi-user.target, too late to beat the first
+# binder, so the choice must be static. To use nouveau/NVK instead, write
+# "nouveau" to /etc/bulba/nvidia-driver and reboot; /usr/lib/bulba/nvidia-choice
+# (run by bulba-hwdetect) then removes this file.
+blacklist nouveau
+options nouveau modeset=0
+blacklist nvidiafb
+options nvidia-drm modeset=1
+EOF
+	chmod 644 "$tmp"
+	mv "$tmp" "$target"
+}
+
+want=no
+case "$choice" in
+	nouveau)
+		want=no ;;
+	proprietary)
+		if [ -n "$prop" ]; then
+			want=yes
+		else
+			echo "nvidia-choice: choice=proprietary but no nvidia.ko under $root/lib/modules/*/updates; not blacklisting nouveau" >&2
+			want=no
+		fi ;;
+	auto)
+		if [ -n "$prop" ]; then
+			want=yes
+		fi ;;
+esac
+
+if [ "$want" = yes ]; then
+	write_blacklist
+else
+	rm -f "$target"
+fi
+echo "nvidia-choice: choice=$choice proprietary_modules=${prop:-no} nouveau_blacklist=$want (applies next boot)" >&2
