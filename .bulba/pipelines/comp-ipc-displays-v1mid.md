@@ -1,0 +1,19 @@
+# comp-ipc-displays v1 (mid-fix tree) — claims against code tests tampering
+
+Note: concurrent fix landed 11:02-11:03 mid-verification first test run pre-fix tree rerun current tree. Verdict applies largely post-fix code; formal verify stage reruns after f1 completes.
+
+- Framing ipc.rs:515 init unchanged structure HEAD (one take(128) line in text reply error\n fallback) new arms same pattern parse_command ipc.rs:482.
+- List wire render_list ipc.rs:301 output name= key= make= model= serial= current= scale= vrr= modes= max= (ipc.rs:310) + one mode WxH@Hz[i] line per mode (ipc.rs:322 i suffix:89).
+- Advertise-all udev.rs:1475 loops output.add_mode all connector modes HEAD only set_preferred.
+- Tolerance find_mode ipc.rs:246 <=1500mHz inclusive nearest wins boundary test ipc.rs:726.
+- Unknown output/mode state.rs:266,268,278,281 Err unknown output/mode rendered error... ipc.rs init no unwrap/panic set/auto/apply (udev apply Err).
+- Picker/interlace was medium pre-fix tree (no interlace field Smithay doubles interlaced refresh display-auto/max= could pick1080i persist violates r20 addendum T0a r20-addendum.md:21,28) Fixed current tree spec_from_drm reads ModeFlags::INTERLACE before WlMode conversion (udev.rs:242) specs carried entry (ipc.rs:174) pick_auto ipc.rs:285 drops interlaced native size when any progressive exists native=preferred size else largest area (ipc.rs:276) tests ipc.rs:767,743 assert T0a fixtures Manual explicit interlaced set (@120i) matches only interlaced (ipc.rs:248).
+- Keying serial (usable=non-empty not "Unknown")→<make>-<model>-<name>→name (ipc.rs:136) key_matches ipc.rs:213 also accepts make-model-serial make-model name whitespace sanitized _ (ipc.rs:112) dummy-serial twins distinct test ipc.rs:810.
+- Persistence tmp+rename same dir (ipc.rs:448) other sections preserved upsert (ipc.rs:335 test ipc.rs:901) read connector_connected before preferred pick (udev.rs:1421) advertised-only via find_mode DRM specs miss falls back preferred scale1.0 without stale scale without writing file (earlier stale-scale flaw fixed here) Boot log mode-selected <name> <mode> modes=N saved={} udev.rs:1447.
+- Settings live socket client settings/main:250 list parser:196 Refresh row per-output info row mode ComboRow Auto/Apply wired display-auto/display-set (main:298,314) unreachable explicit Compositor unreachable:... hides stale rows (main:362) rows updated in place extras hidden new appended (main:358).
+
+Agent: v1
+Status: ISSUES
+Evidence: cargo test --manifest-path de/Cargo.toml twice pre-fix68 passed (comp26 settings3) rerun11:04 current stable EXIT0 72 passed (comp30 settings3 parent expected68/26 stale fix landed mid-verification) Tamper HEAD ipc.rs1→14 tests settings2→3 deleted test/assert lines scope diff none HEAD workspace test preserved verbatim Artifacts grep display-list|mode-selected|saved=true build/test-tmp/bulba-uefi-test-{yraccnfj,6xp3jng5,5_d0xfms}/*.serial.log no hits read 5_d0xfms/installed.serial.log full (standard boot checks only) build/bulbaos.iso timestamp10:34 predates current code (edited11:02-11:03) No QEMU rerun.
+Issues: 1 (medium evidence) In-guest proof absent artifacts no serial log any run dir contains display-list output mode-selected saved=true i1 claims report text only CD client source not repo Current post-fix code never run guest per artifacts Manager ISO rebuild+QEMU rerun current tree. 2 (low code) Saved scale silently dropped persist when no scale given state.rs:240 persists scale=None display-auto (state.rs:282) Settings Apply (no scale arg) upsert_display_conf (ipc.rs:358) rewrites section without scale= line reply claims scale=unchanged (state.rs:251) Next boot applies default scale instead previously saved Fix persist entry current scale when scale None.
+Manager action: both forwarded to running f1 fix agent (scale persist + in-guest artifacts in serial logs on rebuilt ISO).
