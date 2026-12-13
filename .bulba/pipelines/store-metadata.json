@@ -1,0 +1,29 @@
+{
+  "task": "store-metadata",
+  "stages": [
+    {
+      "name": "implement",
+      "parallel": false,
+      "agents": [
+        {
+          "id": "i1",
+          "angle": "store metadata schema center display"
+        }
+      ]
+    },
+    {
+      "name": "verify",
+      "parallel": true,
+      "agents": [
+        {
+          "id": "v1",
+          "angle": "claims against code tests tampering"
+        },
+        {
+          "id": "v2",
+          "angle": "behaviour under old index partial unsafe values"
+        }
+      ]
+    }
+  ]
+}

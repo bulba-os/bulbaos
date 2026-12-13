@@ -247,12 +247,22 @@ struct SearchLine {
     version: String,
     description: String,
     installed: bool,
+    /// Store metadata appended by newer `bulb search` output; all optional.
+    icon: Option<String>,
+    summary: Option<String>,
+    license: Option<String>,
+    size: Option<u64>,
 }
 
 /// Parse one `bulb search` line: `[●] name version trust repo desc`.
 /// Returns None for blank/header/malformed (fewer than name+version) lines.
+///
+/// Newer output appends store metadata as tab-separated `key=value` fields
+/// (`icon=`, `summary=`, `license=`, `size=`). Lines without tabs are the old
+/// format and parse unchanged; unknown keys and bad values are ignored.
 fn parse_search_line(line: &str) -> Option<SearchLine> {
-    let trimmed = line.trim();
+    let mut fields = line.split('\t');
+    let trimmed = fields.next()?.trim();
     let installed = trimmed.starts_with('●');
     let rest = if installed {
         trimmed.trim_start_matches('●').trim_start()
@@ -270,21 +280,71 @@ fn parse_search_line(line: &str) -> Option<SearchLine> {
     } else {
         String::new()
     };
-    Some(SearchLine {
+    let mut hit = SearchLine {
         name: name.to_string(),
         version: version.to_string(),
         description,
         installed,
-    })
+        icon: None,
+        summary: None,
+        license: None,
+        size: None,
+    };
+    for field in fields {
+        let Some((key, value)) = field.split_once('=') else {
+            continue;
+        };
+        let value = value.trim();
+        if value.is_empty() {
+            continue;
+        }
+        match key.trim() {
+            "icon" => hit.icon = Some(value.to_string()),
+            "summary" => hit.summary = Some(value.to_string()),
+            "license" => hit.license = Some(value.to_string()),
+            "size" => hit.size = value.parse().ok(),
+            _ => {}
+        }
+    }
+    Some(hit)
 }
 
-/// Clean row subtitle: version plus parsed description, never the raw bulb
-/// line (no package name repeat, no `●` glyph, no trust/repo columns).
+/// Clean row subtitle: version plus the long summary (or short description),
+/// then license and size when the index knows them.
 fn subtitle_for(hit: &SearchLine) -> String {
-    if hit.description.is_empty() {
+    let text = hit
+        .summary
+        .as_deref()
+        .filter(|s| !s.is_empty())
+        .unwrap_or(&hit.description);
+    let mut subtitle = if text.is_empty() {
         format!("Version {}", hit.version)
     } else {
-        format!("Version {} · {}", hit.version, hit.description)
+        format!("Version {} · {}", hit.version, text)
+    };
+    if let Some(license) = hit.license.as_deref().filter(|l| !l.is_empty()) {
+        subtitle.push_str(" · ");
+        subtitle.push_str(license);
+    }
+    if let Some(size) = hit.size {
+        subtitle.push_str(" · ");
+        subtitle.push_str(&fmt_size(size));
+    }
+    subtitle
+}
+
+/// Human-readable byte size, same binary units as `bulb`'s util::fmt_size.
+fn fmt_size(n: u64) -> String {
+    const K: f64 = 1024.0;
+    let n = n as f64;
+    if n >= K * K * K {
+        format!("{:.1} GiB", n / K / K / K)
+    } else if n >= K * K {
+        format!("{:.1} MiB", n / K / K)
+    } else if n >= K {
+        format!("{:.1} KiB", n / K)
+    } else {
+        format!("{n:.0} B")
     }
 }
 
@@ -731,13 +791,16 @@ fn store_page(overlay: &adw::ToastOverlay) -> gtk::Box {
                         .title(hit.name.as_str())
                         .subtitle(&subtitle)
                         .build();
-                    let icon_name = prefix_icon(&hit.name);
-                    let icon =
-                        if icon_name.contains('/') && std::path::Path::new(&icon_name).exists() {
+                    let icon_name = hit.icon.clone().unwrap_or_else(|| prefix_icon(&hit.name));
+                    let icon = if icon_name.contains('/') {
+                        if std::path::Path::new(&icon_name).exists() {
                             gtk::Image::from_file(&icon_name)
                         } else {
-                            gtk::Image::from_icon_name(&icon_name)
-                        };
+                            gtk::Image::from_icon_name(GENERIC_ICON)
+                        }
+                    } else {
+                        gtk::Image::from_icon_name(&icon_name)
+                    };
                     icon.set_pixel_size(32);
                     row.add_prefix(&icon);
 
@@ -825,6 +888,43 @@ mod tests {
         assert_eq!(hit.version, "130.0");
         assert_eq!(hit.description, "Web browser");
         assert!(hit.installed);
+        assert_eq!(hit.icon, None);
+        assert_eq!(hit.summary, None);
+        assert_eq!(hit.license, None);
+        assert_eq!(hit.size, None);
+    }
+
+    #[test]
+    fn extended_metadata_is_parsed_and_old_lines_stay_compatible() {
+        let old = "firefox 130.0 trusted repo Web browser";
+        let hit = parse_search_line(old).unwrap();
+        assert_eq!(hit.summary, None);
+        assert_eq!(subtitle_for(&hit), "Version 130.0 · Web browser");
+
+        let extended = "● firefox 130.0 trusted repo Web browser\
+            \ticon=/usr/share/icons/firefox.png\tsummary=Fast, private browsing\
+            \tlicense=MPL-2.0\tsize=1572864\thomepage=https://mozilla.org";
+        let hit = parse_search_line(extended).unwrap();
+        assert_eq!(hit.description, "Web browser");
+        assert_eq!(hit.icon.as_deref(), Some("/usr/share/icons/firefox.png"));
+        assert_eq!(hit.summary.as_deref(), Some("Fast, private browsing"));
+        assert_eq!(hit.license.as_deref(), Some("MPL-2.0"));
+        assert_eq!(hit.size, Some(1_572_864));
+
+        // Unknown keys, empty values and a bad size are ignored.
+        let partial = parse_search_line("foo 1.0 r x d\ticon=\tbogus\tsize=huge");
+        let partial = partial.unwrap();
+        assert_eq!(partial.icon, None);
+        assert_eq!(partial.size, None);
+    }
+
+    #[test]
+    fn size_is_human_readable() {
+        assert_eq!(fmt_size(0), "0 B");
+        assert_eq!(fmt_size(512), "512 B");
+        assert_eq!(fmt_size(1536), "1.5 KiB");
+        assert_eq!(fmt_size(12 * 1024 * 1024), "12.0 MiB");
+        assert_eq!(fmt_size(3 * 1024 * 1024 * 1024), "3.0 GiB");
     }
 
     #[test]
@@ -855,6 +955,20 @@ mod tests {
         assert!(!subtitle_for(&hit).contains("firefox"));
         let bare = parse_search_line("firefox 130.0 trusted repo").unwrap();
         assert_eq!(subtitle_for(&bare), "Version 130.0");
+    }
+
+    #[test]
+    fn subtitle_prefers_summary_and_appends_license_and_size() {
+        let hit = parse_search_line(
+            "foo 1.0 r x short desc\tsummary=Long summary\tlicense=MIT\tsize=2048",
+        )
+        .unwrap();
+        assert_eq!(
+            subtitle_for(&hit),
+            "Version 1.0 · Long summary · MIT · 2.0 KiB"
+        );
+        let desc_only = parse_search_line("foo 1.0 r x short desc\tsize=1").unwrap();
+        assert_eq!(subtitle_for(&desc_only), "Version 1.0 · short desc · 1 B");
     }
 
     #[test]

@@ -162,6 +162,7 @@ fn deb(path: &Path, stage: &Path) -> Result<Meta> {
             ',',
         ),
         scripts,
+        ..Default::default()
     })
 }
 
@@ -219,6 +220,7 @@ fn parse_kv(text: &str) -> Meta {
         provides,
         conflicts,
         scripts: BTreeMap::new(),
+        ..Default::default()
     }
 }
 

@@ -1,4 +1,6 @@
-use crate::model::{Meta, RecipeCatalog, RecipeEntry, RepoEntry, RepoIndex, RepoKind, RepoTrust};
+use crate::model::{
+    Meta, RecipeCatalog, RecipeEntry, RepoEntry, RepoIndex, RepoKind, RepoTrust, StoreMeta,
+};
 use crate::pkg;
 use crate::util::{atomic_write, safe_file_name, sha256_file};
 use anyhow::{Context, Result};
@@ -306,9 +308,42 @@ fn verify_signature(repo: &Repo, file: &str, bytes: &[u8]) -> Result<()> {
         .with_context(|| format!("{} signature mismatch", repo.name))
 }
 
+/// Store metadata comes from remote indexes, so bound it to what the store UI
+/// can safely consume: a plain icon path/name, single-line text, http(s) links.
+fn validate_store_meta(store: &StoreMeta) -> Result<()> {
+    let text = store
+        .icon
+        .iter()
+        .chain(store.license.iter())
+        .chain(store.homepage.iter())
+        .chain(store.summary.iter())
+        .chain(store.upstream_version.iter())
+        .chain(store.screenshots.iter());
+    for value in text {
+        if value.chars().any(char::is_control) {
+            anyhow::bail!("store metadata contains control characters: {value:?}");
+        }
+    }
+    if let Some(icon) = &store.icon {
+        if icon.is_empty()
+            || (icon.contains('/') && !icon.starts_with('/'))
+            || icon.split('/').any(|part| part == "..")
+        {
+            anyhow::bail!("invalid store icon: {icon:?}");
+        }
+    }
+    for url in store.homepage.iter().chain(store.screenshots.iter()) {
+        if !(url.starts_with("https://") || url.starts_with("http://")) {
+            anyhow::bail!("store metadata URL is not http(s): {url}");
+        }
+    }
+    Ok(())
+}
+
 fn validate_package_entry(entry: &RepoEntry) -> Result<()> {
     safe_file_name(&entry.file)?;
     pkg::validate_meta(&entry.meta)?;
+    validate_store_meta(&entry.meta.store)?;
     if entry.meta.arch.is_empty() {
         anyhow::bail!("{} has no architecture", entry.file);
     }
@@ -322,6 +357,7 @@ fn validate_recipe_entry(entry: &RecipeEntry) -> Result<()> {
     safe_file_name(&entry.file)?;
     safe_file_name(&entry.name)?;
     safe_file_name(&entry.version)?;
+    validate_store_meta(&entry.store)?;
     if !pkg::valid_blake3(&entry.blake3) {
         anyhow::bail!("{} has an invalid BLAKE3 hash", entry.file);
     }
@@ -636,6 +672,10 @@ pub fn recipe_add(dir: &Path, key_path: &Path, recipes: &[PathBuf]) -> Result<us
         }
         let mut hasher = blake3::Hasher::new();
         let size = std::io::copy(&mut fs::File::open(path)?, &mut hasher)?;
+        let store = StoreMeta {
+            license: Some(recipe.package.license.clone()).filter(|l| !l.is_empty()),
+            ..Default::default()
+        };
         let entry = RecipeEntry {
             name: recipe.package.name,
             version: recipe.package.version,
@@ -644,6 +684,7 @@ pub fn recipe_add(dir: &Path, key_path: &Path, recipes: &[PathBuf]) -> Result<us
             file: file.clone(),
             size,
             blake3: hasher.finalize().to_hex().to_string(),
+            store,
             repo: String::new(),
             trust: None,
         };
@@ -908,6 +949,12 @@ mod tests {
                 name: "foo".into(),
                 version: "1.0".into(),
                 arch: "x86_64".into(),
+                store: StoreMeta {
+                    icon: Some("foo".into()),
+                    license: Some("MIT".into()),
+                    size: Some(99),
+                    ..Default::default()
+                },
                 ..Default::default()
             },
             file: "foo.bulb".into(),
@@ -936,6 +983,34 @@ mod tests {
         let (_, entries) = all(tmp.path(), false).unwrap();
         assert_eq!(entries[0].repo, "bur");
         assert_eq!(entries[0].trust, Some(RepoTrust::Community));
+        // New optional fields survive the signed index roundtrip.
+        assert_eq!(entries[0].meta.store.icon.as_deref(), Some("foo"));
+        assert_eq!(entries[0].meta.store.license.as_deref(), Some("MIT"));
+        assert_eq!(entries[0].meta.store.size, Some(99));
+    }
+
+    #[test]
+    fn store_metadata_validation_rejects_unsafe_values() {
+        let mut store = StoreMeta {
+            icon: Some("firefox".into()),
+            ..Default::default()
+        };
+        assert!(validate_store_meta(&store).is_ok());
+        store.icon = Some("/usr/share/icons/hicolor/128x128/apps/firefox.png".into());
+        store.homepage = Some("https://mozilla.org".into());
+        store.screenshots = vec!["https://mozilla.org/shot.png".into()];
+        assert!(validate_store_meta(&store).is_ok());
+
+        for bad in ["", "../escape.png", "relative/path.png", "ico\nn"] {
+            store.icon = Some(bad.into());
+            assert!(validate_store_meta(&store).is_err(), "{bad:?}");
+        }
+        store.icon = None;
+        store.homepage = Some("javascript:alert(1)".into());
+        assert!(validate_store_meta(&store).is_err());
+        store.homepage = None;
+        store.screenshots = vec!["file:///etc/passwd".into()];
+        assert!(validate_store_meta(&store).is_err());
     }
 
     #[test]
@@ -957,7 +1032,11 @@ mod tests {
         let public = keygen(&key).unwrap();
         let dir = tmp.path().join("repo");
         let recipe = tmp.path().join("hello.toml");
-        fs::write(&recipe, "[package]\nname = \"hello\"\nversion = \"1.0\"\n").unwrap();
+        fs::write(
+            &recipe,
+            "[package]\nname = \"hello\"\nversion = \"1.0\"\nlicense = \"MIT\"\n",
+        )
+        .unwrap();
         recipe_add(&dir, &key, &[recipe]).unwrap();
         let mut c = config("recipes", RepoTrust::Official);
         c.kind = RepoKind::Recipe;
@@ -966,6 +1045,7 @@ mod tests {
         save_configs(tmp.path(), &[c]).unwrap();
         let (_, entries) = recipes(tmp.path(), false).unwrap();
         assert_eq!(entries[0].name, "hello");
+        assert_eq!(entries[0].store.license.as_deref(), Some("MIT"));
 
         let mut bytes = fs::read(dir.join("recipes.json")).unwrap();
         bytes.push(b' ');

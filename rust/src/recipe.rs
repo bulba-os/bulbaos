@@ -278,6 +278,7 @@ pub fn build_recipe(
             provides: Vec::new(),
             conflicts: Vec::new(),
             scripts: BTreeMap::new(),
+            ..Default::default()
         };
         outputs.push(emit_package(
             &sub_stage,
@@ -298,6 +299,7 @@ pub fn build_recipe(
         provides: pkg.provides.clone(),
         conflicts: pkg.conflicts.clone(),
         scripts: BTreeMap::new(),
+        ..Default::default()
     };
     outputs.push(emit_package(
         &stage,
