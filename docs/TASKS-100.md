@@ -8,18 +8,18 @@ Evidence base: wave-0 research reports r1–r6 (`.bulba/reports/`) plus the r7�
 deep dives. Hardware-only gates are marked (HW) and never claimed from QEMU.
 
 ## A. Boot chain, UKI, Secure Boot (B01–B15)
-- [ ] B01 UKI-first installer: copy signed `bulba.efi` to `/EFI/Linux/bulbaos.efi`, both loaders boot it, no raw kernel/initrd lines. Files: `installer/bulba-install.sh:199-250,373-378`, `scripts/build-uki.sh:57`. Gate: `test/uefi-install.py` PASS systemd-boot **and** refind.
+- [x] B01 UKI-first installer: copy signed `bulba.efi` to `/EFI/Linux/bulbaos.efi`, both loaders boot it, no raw kernel/initrd lines. Files: `installer/bulba-install.sh:199-250,373-378`, `scripts/build-uki.sh:57`. Gate: `test/uefi-install.py` PASS systemd-boot **and** refind.
 - [ ] B02 Align UKI cmdline with installer (`subvol=@root`, swap resume). Files: `scripts/build-uki.sh:57`, `bulba-install.sh:213`. Gate: installed `/proc/cmdline` equals intended options in test.
-- [ ] B03 UKI initramfs freshness: embedded `.initrd` == installer-generated image. Files: `build-uki.sh:42,69`, `mkiso.sh:59`, `bulba-install.sh:194-197`. Gate: section hash equals installed file hash.
-- [ ] B04 Sign `bulba-boot.efi` (currently no signature table). Files: `scripts/sign-secureboot.sh:404-417`. Gate: `sbverify` OK, exactly 1 signature.
+- [x] B03 UKI initramfs freshness: embedded `.initrd` == installer-generated image. Files: `build-uki.sh:42,69`, `mkiso.sh:59`, `bulba-install.sh:194-197`. Gate: section hash equals installed file hash.
+- [x] B04 Sign `bulba-boot.efi` (currently no signature table). Files: `scripts/sign-secureboot.sh:404-417`. Gate: `sbverify` OK, exactly 1 signature.
 - [ ] B05 Kill silent-unsigned fallback in `mkiso-uefi.sh:30-35` (fail when keys exist but signing skipped; release mode requires keys).
-- [ ] B06 Recovery UKI producer (`bulbaos-recovery.efi`, rescue cmdline). Files: `build-uki.sh`, `mkiso-uefi.sh:39-43`, `mkiso.sh`. Gate: `sbverify` OK + QEMU recovery boot to shell.
-- [ ] B07 Recovery boot entry in installer (systemd-boot entry + bulba-boot selection). Files: `bulba-install.sh:217-249`. Gate: test boots recovery entry, default entry unchanged.
+- [x] B06 Recovery UKI producer (`bulbaos-recovery.efi`, rescue cmdline). Files: `build-uki.sh`, `mkiso-uefi.sh:39-43`, `mkiso.sh`. Gate: `sbverify` OK + QEMU recovery boot to shell.
+- [x] B07 Recovery boot entry in installer (systemd-boot entry + bulba-boot selection). Files: `bulba-install.sh:217-249`. Gate: test boots recovery entry, default entry unchanged.
 - [ ] B08 Secure Boot enrollment tool (PK→KEK→db via efivar/mokutil in QEMU idempotent). Files: new `overlay/usr/bin/bulba-secureboot-enroll`, `bulba-install.sh:208-210`. Gate (local): `test/secureboot.sh` + QEMU enroll run. Firmware acceptance (HW).
-- [ ] B09 Hide or warn rEFInd choice until B01 passes (Advanced text currently presents a known-broken path). Files: `de/bulba-installer/src/main.rs:287-310`.
-- [ ] B10 `bulba-boot` installer option + NVRAM entry, or formally defer with doc note. Files: `bulba-install.sh` new branch, `boot/bulba-boot/README.md:9` (fix 5s vs 1200ms drift). Gate: 8/8 cargo tests + QEMU live boot.
+- [x] B09 Hide or warn rEFInd choice until B01 passes (Advanced text currently presents a known-broken path). Files: `de/bulba-installer/src/main.rs:287-310`.
+- [x] B10 `bulba-boot` installer option + NVRAM entry, or formally defer with doc note. Files: `bulba-install.sh` new branch, `boot/bulba-boot/README.md:9` (fix 5s vs 1200ms drift). Gate: 8/8 cargo tests + QEMU live boot.
 - [ ] B11 No-black boot: logo frame from firmware handoff to desktop, splash handoff to compositor with no text lines. Files: `de/bulba-splash`, kernel cmdline, `bulba-boot`. Gate: frame captures 0–10s show logo/bar only (QEMU shows the black-gap limit; final proof HW).
-- [ ] B12 Boot counting + automatic fallback to previous/UKI slot after failed boots. Files: loader entries, `bulba-boot` logic. Gate: test with broken default entry boots fallback.
+- [x] B12 Boot counting + automatic fallback to previous/UKI slot after failed boots. Files: loader entries, `bulba-boot` logic. Gate: test with broken default entry boots fallback.
 - [ ] B13 Measured-boot readiness: TPM PCR policy documented, no claim until HW. Files: docs + UKI sections. Gate: doc + `ukify inspect` output recorded.
 - [ ] B14 `mkiso-uefi.sh` uses shared `build-uki.sh` (stop reinventing ukify: stub/splash/os-release pins). Files: `scripts/mkiso-uefi.sh:24-35`.
 - [ ] B15 ESP layout audit: recovery UKI, `.auth` certs, fallback `BOOTX64.EFI` all present and signed in test assertions. Files: `test/uefi-install.py` ESP checks.
@@ -46,7 +46,7 @@ deep dives. Hardware-only gates are marked (HW) and never claimed from QEMU.
 
 ## C. Compositor and shell (C01–C20)
 - [ ] C01 Deterministic DRM-master takeover replacing blind 30×0.5s retry. Files: `overlay/usr/bin/bulba-session:24-53`, `de/bulba-comp/src/udev.rs:400-405`. Gate: 20/20 cold boots to socket, attempts logged (HW final).
-- [ ] C02 Primary-device panic → typed error + retry path (secondary GPUs already skip gracefully, `udev.rs:408-419`).
+- [x] C02 Primary-device panic → typed error + retry path (secondary GPUs already skip gracefully, `udev.rs:408-419`).
 - [ ] C03 Layer-shell migration for the shell (drop fullscreen/sticky hacks). Files: `de/bulba-shell/src/main.rs:1568-1576`, `de/bulba-comp/src/render.rs:169-190`, `xdg.rs:57`. Gate: shell not fullscreen; workspace switch without reset_buffers storm; screenshot.
 - [ ] C04 Remove sticky app_id special-case once C03 lands (`xdg.rs:57,82-89`, `workspace.rs:64-67`).
 - [ ] C05 Control Center resync on open (Lazy cache staleness, `main.rs:861-915,756-806`). Gate: external Wi-Fi toggle reflected next open.
@@ -86,11 +86,11 @@ deep dives. Hardware-only gates are marked (HW) and never claimed from QEMU.
 
 ## E. bulb, recipes, atomic updates (E01–E20)
 - [ ] E01 Journal durability: `sync_all` file+parent dir on persist (reuse `util::atomic_write`). Files: `rust/src/pkg.rs:304-312,351-357`. Gate: VM poweroff mid-transaction test.
-- [ ] E02 Journal `saved_dir_modes` persisted for crash recovery. Files: `pkg.rs:239,368-372`.
-- [ ] E03 Corrupt journal bails loudly instead of `unwrap_or_default` silent drop (`pkg.rs:500,523`). Gate: corrupt-journal unit test.
-- [ ] E04 Fix `db::save` before `tx.commit` divergence window (`install.rs:440/446`, same in `remove()` 503-546): phase marker, recovery reconciles state before trust.
+- [x] E02 Journal `saved_dir_modes` persisted for crash recovery. Files: `pkg.rs:239,368-372`.
+- [x] E03 Corrupt journal bails loudly instead of `unwrap_or_default` silent drop (`pkg.rs:500,523`). Gate: corrupt-journal unit test.
+- [x] E04 Fix `db::save` before `tx.commit` divergence window (`install.rs:440/446`, same in `remove()` 503-546): phase marker, recovery reconciles state before trust.
 - [ ] E05 Power-cut test `test/os-update.sh`: cut at each phase → boots previous state, `bulb verify` 0 bad. Gate: 10/10 cuts in QEMU.
-- [ ] E06 `load_index` requires pubkey unless `--insecure` (mirror recipe catalog, `repo.rs:242-250,290-292`).
+- [x] E06 `load_index` requires pubkey unless `--insecure` (mirror recipe catalog, `repo.rs:242-250,290-292`).
 - [ ] E07 Ship `/etc/bulb/repos.json` (official URL+pubkey+fingerprint) in image; migrate empty `repos.conf`. Files: `scripts/post-build.sh:20-21`, `bulba-install.sh:363-364`. Gate: fresh install `bulb sync` works against test repo.
 - [ ] E08 Recipe signatures (signed recipe.toml verification before build). Files: `rust/src/recipe.rs`, `bulb-dev`. Gate: unsigned recipe refuses without explicit flag.
 - [ ] E09 SBOM license field real data (today hardcoded empty, `recipe.rs:604`); SPDX validation in test.
@@ -263,7 +263,7 @@ the first in-repo frame onward is ours and measured.
 - [ ] M05 Remove Plymouth and dumb-buffer splash from the critical path (both proven black on QEMU, r11). Keep Plymouth only as non-blocking fallback or drop the `splash` flag. Gate: boot screendump series has no Plymouth black segment.
 - [ ] M06 Real progress only: progress source = systemd jobs / `/run/bulba-splash-progress` file from units, monotonic, 100% exactly at first desktop frame. Gate: progress vs time plot in harness output; fake elapsed/6s (`de/bulba-splash/src/main.rs:252`) deleted.
 - [ ] M07 Splash exits on first *presented* desktop frame, never on socket-appears. Files: splash mode in comp, `bulba-session`. Gate: zero frames between splash exit and desktop frame in capture series.
-- [ ] M08 Boot timeline harness in `test/`: screendump every 250ms power→desktop+2s, serial anchors (loader entry, kernel start, fbcon, splash start, first frame, shell), per-frame black-fraction/orange-count/text heuristic. Gate: report prints worst continuous pure-black gap; **fail if >0.5s QEMU / >1.0s HW** between first logo and desktop.
+- [x] M08 Boot timeline harness in `test/`: screendump every 250ms power→desktop+2s, serial anchors (loader entry, kernel start, fbcon, splash start, first frame, shell), per-frame black-fraction/orange-count/text heuristic. Gate: report prints worst continuous pure-black gap; **fail if >0.5s QEMU / >1.0s HW** between first logo and desktop.
 - [ ] M09 Boot budgets enforced: first logo <1.0s after loader entry; live interactive ≤5s; installed desktop ≤3s (memory #981). Gate: M08 numbers recorded per ISO in verify.md, regressions fail release gate.
 - [ ] M10 Parallel loader: kernel+initrd load overlaps logo display (no dead wait before chainload; bulba-boot scan+timeout restructured). Files: `boot/bulba-boot/src/main.rs:26,121-135,226`. Gate: power→kernel-start delta in anchors shrinks vs baseline recorded in harness.
 - [ ] M11 systemd critical-chain trim to budget: `systemd-analyze blame/critical-chain` pass, wait-units off critical path (network-wait-online class), session starts at earliest safe point. Files: units + `scripts/measure-boot.sh`. Gate: userspace breakdown in M08 report, graphical.target ≤ budget.
@@ -353,7 +353,7 @@ chat. Binary hosting answer up front: GitHub Releases carries the ISOs; `.bulb`
 packages live on our own static repo server (signed index over HTTPS); recipes
 live in git. Never LFS for binaries.
 
-- [ ] Q01 Binary-hosting decision doc with measured limits/costs: GitHub release asset limits and fair-use, LFS quotas, self-hosted static repo cost, S3+CDN threshold. File: `docs/HOSTING.md`. Gate: r22 evidence cited (opened official pages), decision recorded, no invented numbers.
+- [x] Q01 Binary-hosting decision doc with measured limits/costs: GitHub release asset limits and fair-use, LFS quotas, self-hosted static repo cost, S3+CDN threshold. File: `docs/HOSTING.md`. Gate: r22 evidence cited (opened official pages), decision recorded, no invented numbers.
 - [ ] Q02 Repo server: static HTTPS hosting for `.bulb` + signed `index.json` per channel (official/community), directory layout `repo/<channel>/<arch>/`, immutable files (content = BLAKE3 name or versioned). Gate: `bulb repo add` + `bulb sync` + install from clean VM against the real URL.
 - [ ] Q03 Publishing pipeline CI→repo: merged recipes build on self-hosted runner, artifacts + index signed (keys in secrets, fail-closed per H04 pattern), uploaded atomically (tmp+rename), previous index kept on failure. Gate: broken build does not corrupt live index (test with deliberately failing recipe).
 - [ ] Q04 GitHub policy fixed: ISOs + SHA256SUMS on Releases only (2 GiB/file asset limit leaves headroom at 1.6–1.8 GiB; watch size budget I05), no `.bulb` in git/LFS ever. Gate: `.gitignore` + CI check reject >100MB binary blobs in repo.
@@ -415,5 +415,25 @@ flash (M14). Every number per model, HW-proven, never QEMU-claimed.
 - [ ] F22 Resume path optimisation: compositor VT/CRTC restore without blank frame (M14), GPU context restore (NVIDIA preserve allocations already default), PipeWire stream resume click-free, NetworkManager reconnect prioritised. Files: comp resume path, pipewire suspend hooks, NM dispatcher. Gate (HW): lid-open→frame <1s, audio/network usable <2s, frame series shows no pure-black segment.
 - [ ] F23 Inhibitor transparency: `systemd-inhibit --list` surfaced in Control Center/Power settings ("what's keeping it awake" list in plain words, P02 copy), caffeine toggle already real. Gate: block a suspend from a test app → UI names it correctly.
 - [ ] F24 Sleep regression harness `scripts/measure-sleep.sh`: scripted rtcwake cycles (bulba-sleep-test exists), drain/resume log parsing, per-model report file. Gate: one full cycle run recorded (QEMU smoke + HW real numbers), wired into release evidence (I12).
-- [ ] F25 Fix sleep delay override chain (r26 finding): rename hook drop-in `99-bulba-local.conf` → `zz-bulba-local.conf` (lexicographic: shipped `99-bulba.conf` HibernateDelaySec=3h currently wins over quirk/low-battery delays); `bulba-sleep status` must report the effective merged value, not only the local file; evaluate battery <20% at suspend entry in the `99-bulba` hook (rewrite local drop-in pre-suspend), not only at boot-time apply. Files: `overlay/usr/bin/bulba-sleep`, `overlay/usr/lib/systemd/system-sleep/99-bulba`, `overlay/etc/systemd/sleep.conf.d/`. Gate: fixture test simulating systemd last-sorted-wins for the shipped+local pair; battery 15% at suspend-entry writes effective 20m.
-- [ ] F26 Fix `bulba-sleep-test` drain math (r26/r27 finding): pct = dWh/fullWh·100, pct/h = pct/((t1−t0)/3600000) — current formula double-counts planned seconds and never divides by energy_full; add charge_now·voltage_now fallback for charge-only gauges; episodes <1h flagged indicative-only. Files: `overlay/usr/bin/bulba-sleep-test`, `99-bulba` hook (shared quantity helper). Gate: synthetic log fixtures assert exact Wh/%/h outputs; part of F18 measurement chain.
+- [x] F25 Fix sleep delay override chain (r26 finding): rename hook drop-in `99-bulba-local.conf` → `zz-bulba-local.conf` (lexicographic: shipped `99-bulba.conf` HibernateDelaySec=3h currently wins over quirk/low-battery delays); `bulba-sleep status` must report the effective merged value, not only the local file; evaluate battery <20% at suspend entry in the `99-bulba` hook (rewrite local drop-in pre-suspend), not only at boot-time apply. Files: `overlay/usr/bin/bulba-sleep`, `overlay/usr/lib/systemd/system-sleep/99-bulba`, `overlay/etc/systemd/sleep.conf.d/`. Gate: fixture test simulating systemd last-sorted-wins for the shipped+local pair; battery 15% at suspend-entry writes effective 20m.
+- [x] F26 Fix `bulba-sleep-test` drain math (r26/r27 finding): pct = dWh/fullWh·100, pct/h = pct/((t1−t0)/3600000) — current formula double-counts planned seconds and never divides by energy_full; add charge_now·voltage_now fallback for charge-only gauges; episodes <1h flagged indicative-only. Files: `overlay/usr/bin/bulba-sleep-test`, `99-bulba` hook (shared quantity helper). Gate: synthetic log fixtures assert exact Wh/%/h outputs; part of F18 measurement chain.
+
+## Completed evidence index
+
+- B01 — uki-first-installer — `65f60fd` feat(boot): UKI-first install for systemd-boot and rEFInd (B01)
+- B03 — uki-freshness — `a75d66c` feat(boot): UKI initramfs freshness gate with embedded extraction (B03)
+- B04 — sign-boot — `9650872` fix(boot): sign bulba-boot and fail closed on signing errors
+- B06 — recovery-uki — `61da4de` feat(boot): signed recovery UKI producer with quarantine-on-failure (B06); QEMU shell proof recovery-environment — `a1db50f` feat(boot): password-gated recovery shell via wheel credential (recovery-environment)
+- B07 — recovery-boot-entry — `4f76fe0` feat(boot): recovery boot entry on installed ESP (B07)
+- B09 — installer-refind-warning — `837234b` feat(installer): warn rEFInd is experimental in Advanced options
+- B10 — bulba-boot-option — `9a8f0c4` feat(boot): bulba-boot installer option with fail-closed prereq (B10)
+- B12 — boot-counting — `7c0f0ae` feat(boot): systemd-boot counting with uncounted recovery fallback (B12)
+- C02 — comp-primary-panic — `077ac20` fix(comp): log primary DRM failure instead of panicking
+- E02 — bulb-journal — `6363492` fix(bulb): durable transaction journal with dir sync and corrupt bail
+- E03 — bulb-journal — `6363492` fix(bulb): durable transaction journal with dir sync and corrupt bail
+- E04 — bulb-db-window — `b7bbc17` fix(bulb): cut-safe db commit window with pending-state reconcile (E04)
+- E06 — bulb-index-pubkey — `15c10aa` feat(bulb): fail closed on keyless package indexes
+- F25 — sleep-delay-fix — `04fc708` fix(sleep): zz drop-in wins and delay recomputed at suspend entry (F25)
+- F26 — sleep-test-math — `5c516c7` fix(sleep): correct drain math, charge-gauge fallback, indicative flag (F26)
+- M08 — boot-timeline — `8ee7049` test(boot): 250ms timeline harness with verdict algebra and Makefile gate (M08)
+- Q01 — hosting-doc — `4b0ca0a` created docs/HOSTING.md; `3d82a94` docs(hosting): drop volatile download-count claim
