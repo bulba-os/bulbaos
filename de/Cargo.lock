@@ -205,6 +205,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "bulba-hello"
+version = "0.1.0"
+dependencies = [
+ "glib",
+ "gtk4",
+ "libadwaita",
+]
+
+[[package]]
 name = "bulba-i18n"
 version = "0.1.0"
 
@@ -256,6 +265,7 @@ version = "0.1.0"
 dependencies = [
  "glib",
  "gtk4",
+ "libadwaita",
 ]
 
 [[package]]

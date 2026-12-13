@@ -3,7 +3,7 @@ use std::ffi::OsString;
 use std::fs;
 use std::io::{Read, Write};
 use std::os::unix::net::UnixStream;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::rc::Rc;
 use std::time::Duration;
@@ -12,211 +12,101 @@ use glib::prelude::ToValue;
 use gtk::prelude::*;
 use gtk::{gdk, glib};
 use gtk4 as gtk;
+use libadwaita as adw;
 
-const DARK_CSS: &str = r#"
+// Single Adwaita named-color stylesheet for light and dark. Surface and
+// accent colors come from the @define-color values injected by
+// css_with_palette() (palette file) or from the libadwaita stylesheet
+// selected through StyleManager; no raw hex or alpha literals here.
+// Panels are opaque: backdrop blur is a compositor feature, not a CSS
+// alpha swap, so there is no blur claim to honor.
+const SHELL_CSS: &str = r#"
 * { font-family: "Cantarell", "Inter", "DejaVu Sans", sans-serif; }
-window, .root { background: transparent; color: #ffffff; }
+window, .root { background: transparent; color: @window_fg_color; }
 .topbar {
     margin: 10px 12px 0 12px;
     padding: 6px 12px;
-    background: rgba(10,10,10,0.88);
-    border: 1px solid #2a2a2a;
+    background: @headerbar_bg_color;
+    color: @headerbar_fg_color;
+    border: 1px solid @borders;
     border-radius: 14px;
     min-height: 30px;
 }
-.brand { color: #ffa62b; font-weight: 800; font-size: 14px; letter-spacing: 0.4px; }
-.metric { color: #b8b8b8; font-size: 12px; padding: 2px 8px; }
-.clock { color: #ffffff; font-weight: 600; font-size: 13px; }
-.pill {
-    background: #0d0d0d;
-    border: 1px solid #2a2a2a;
-    border-radius: 999px;
-    padding: 5px 10px;
-}
-.activities { background: transparent; border: none; color: #d8d8d8; font-size: 12px; padding: 3px 8px; border-radius: 8px; }
 .logo-button { background: transparent; border: none; padding: 1px 4px; border-radius: 8px; }
 .bulba-button { background: transparent; border: none; padding: 2px 4px; border-radius: 8px; }
 .clock-button { background: transparent; border: none; padding: 2px 8px; border-radius: 9px; }
-.clock-button:hover { background: rgba(128,128,128,0.18); }
+.clock-button:hover { background: alpha(@headerbar_fg_color, 0.18); }
 @keyframes cc-in { from { opacity: 0; transform: scale(0.97); } to { opacity: 1; transform: scale(1); } }
 .volume-button { background: transparent; border: none; padding: 3px 4px; border-radius: 8px; min-width: 24px; }
-.control-center { background: #0d0d0d; border: 1px solid #333333; border-radius: 16px; animation: cc-in 160ms ease-out; }
-.control-center .cc-sidebar { background: #080808; border-right: 1px solid #222222; border-radius: 16px 0 0 16px; padding: 8px 6px; }
-.control-center .cc-tab { background: transparent; border: none; border-radius: 8px; padding: 5px 3px; color: #888888; }
-.control-center .cc-tab:checked { background: #1d1d1d; color: #ffa62b; }
-.control-center .cc-tab-label { font-size: 8px; }
-.control-center .cc-content { padding: 8px; }
-.control-center .cc-brand { color: #ffa62b; font-weight: 800; font-size: 14px; }
+.volume-button:hover { background: alpha(@headerbar_fg_color, 0.18); }
+.control-center { background: @card_bg_color; color: @card_fg_color; border: 1px solid @borders; border-radius: 16px; animation: cc-in 160ms ease-out; }
+.control-center .cc-sidebar { background: @sidebar_bg_color; color: @sidebar_fg_color; border-right: 1px solid @borders; border-radius: 16px 0 0 16px; padding: 8px 6px; min-width: 76px; }
+.control-center .cc-tab { background: transparent; border: none; border-radius: 8px; padding: 5px 3px; color: @sidebar_fg_color; }
+.control-center .cc-tab:checked { background: @accent_bg_color; color: @accent_fg_color; }
+.control-center .cc-content { padding: 8px; min-width: 280px; }
+.control-center .cc-brand { color: @accent_color; font-weight: 800; }
 .control-center .cc-page { padding: 4px; }
-.control-center .cc-mono { font-family: "DejaVu Sans Mono", monospace; font-size: 11px; color: #b8b8b8; }
-.calendar-panel { background: #0d0d0d; border: 1px solid #333333; border-radius: 16px; padding: 10px; animation: cc-in 160ms ease-out; }
-.control-center .cc-title { color: #ffffff; font-size: 15px; font-weight: 700; }
-.control-center .cc-row { background: #151515; border-radius: 8px; padding: 6px 8px; color: #e8e8e8; font-size: 12px; }
-.control-center .cc-sub { color: #888888; font-size: 11px; }
-.control-center .cc-icon { background: transparent; border: none; color: #b0b0b0; padding: 4px; border-radius: 7px; }
-.control-center .cc-icon:hover { background: #252525; color: #ffffff; }
-.control-center .cc-user-card { background: linear-gradient(140deg, #182335, #0b0d13 70%); border-radius: 10px; padding: 7px 10px; }
-.control-center .cc-user-name { color: #ffffff; font-size: 16px; font-weight: 750; }
-.control-center .cc-media { background: #151515; border-radius: 12px; padding: 10px; color: #ffffff; }
+.control-center .cc-mono { font-family: "DejaVu Sans Mono", monospace; color: @card_fg_color; }
+.calendar-panel { background: @card_bg_color; color: @card_fg_color; border: 1px solid @borders; border-radius: 16px; padding: 10px; animation: cc-in 160ms ease-out; }
+.control-center .cc-row { background: @view_bg_color; color: @view_fg_color; border-radius: 8px; padding: 6px 8px; }
+.control-center .cc-icon { background: transparent; border: none; color: @card_fg_color; padding: 4px; border-radius: 7px; }
+.control-center .cc-icon:hover { background: alpha(@card_fg_color, 0.14); }
+.control-center .cc-user-card { background: @headerbar_bg_color; color: @headerbar_fg_color; border: 1px solid @borders; border-radius: 10px; padding: 7px 10px; }
 .control-center image, .dock image { -gtk-icon-style: symbolic; }
-.control-center .cc-toggle { background: #151515; border: 1px solid #252525; border-radius: 8px; padding: 4px; color: #d8d8d8; }
-.control-center .cc-toggle:hover { border-color: #555555; }
-.control-center .cc-toggle:checked { background: #2b1d08; border-color: #ffa62b; color: #ffffff; }
-.control-center .cc-toggle-label { font-size: 9px; }
-.control-center .cc-clock { color: #ffa62b; font-size: 18px; font-weight: 700; padding-top: 2px; }
-.volume-button:hover { background: rgba(128,128,128,0.18); }
-.ws-dot { background: transparent; border: none; padding: 0 1px; font-size: 10px; color: #4a4a4a; }
-.ws-dot.active { color: #e2a44a; }
-.ws-dot:hover { color: #d0d0d0; }
-.activities:hover { background: #1a1a1a; color: #ffffff; }
+.control-center .cc-toggle { background: @view_bg_color; border: 1px solid @borders; border-radius: 8px; padding: 4px; color: @view_fg_color; }
+.control-center .cc-toggle:hover { border-color: @accent_bg_color; }
+.control-center .cc-toggle:checked { background: @accent_bg_color; border-color: @accent_bg_color; color: @accent_fg_color; }
+.ws-dot { background: transparent; border: none; padding: 4px 3px; }
+.ws-dot .ws-pill { min-width: 8px; min-height: 8px; border-radius: 999px; background: alpha(@window_fg_color, 0.35); }
+.ws-dot.active .ws-pill { background: @accent_bg_color; }
+.ws-dot:hover .ws-pill { background: @accent_color; }
 .dock {
     margin: 0 16px 10px 16px;
     padding: 4px 6px;
-    background: rgba(10,10,10,0.42);
-    border: 1px solid rgba(255,255,255,0.10);
+    background: @card_bg_color;
+    color: @card_fg_color;
+    border: 1px solid @borders;
     border-radius: 14px;
 }
 .dock button, .dock button.dock-icon {
-    min-width: 30px; min-height: 30px; padding: 3px;
-    background: #0d0d0d;
-    border: 1px solid #2a2a2a;
-    border-radius: 16px;
-    padding: 8px 14px;
-    color: #e8e8e8;
-    font-size: 12px;
+    min-width: 30px; min-height: 30px; padding: 6px;
+    background: @view_bg_color;
+    border: 1px solid @borders;
+    border-radius: 12px;
+    color: @view_fg_color;
 }
-.dock button:hover { background: #171717; border-color: #555555; color: #ffffff; }
+.dock button:hover { background: alpha(@view_fg_color, 0.12); border-color: @accent_bg_color; }
 .spotlight {
-    background: rgba(8,8,8,0.98);
-    border: 1px solid #303030;
+    background: @popover_bg_color;
+    color: @popover_fg_color;
+    border: 1px solid @borders;
     border-radius: 22px;
     padding: 14px;
-    margin: 120px 200px;
-    box-shadow: 0 24px 80px rgba(0,0,0,0.85);
-}
-.spotlight entry {
-    background: #111111;
-    color: #ffffff;
-    border: 1px solid #ffa62b;
-    border-radius: 14px;
-    padding: 10px 14px;
-    font-size: 16px;
+    min-width: 320px;
+    box-shadow: 0 24px 80px alpha(@popover_fg_color, 0.25);
 }
 .result {
     background: transparent;
     border: none;
     border-radius: 10px;
     padding: 8px 10px;
-    color: #d8d8d8;
+    color: @popover_fg_color;
 }
-.result:hover { background: #1a1a1a; color: #ffffff; }
-.hint { color: #777777; font-size: 11px; }
-"#;
-
-const LIGHT_CSS: &str = r#"
-* { font-family: "Cantarell", "Inter", "DejaVu Sans", sans-serif; }
-window, .root { background: transparent; color: #000000; }
-.topbar {
-    margin: 10px 12px 0 12px;
-    padding: 6px 12px;
-    background: rgba(250,248,243,0.90);
-    border: 1px solid #ddd8cc;
-    border-radius: 14px;
-    min-height: 30px;
-}
-.brand { color: #ff8a00; font-weight: 800; font-size: 14px; letter-spacing: 0.4px; }
-.metric { color: #555555; font-size: 12px; padding: 2px 8px; }
-.clock { color: #000000; font-weight: 600; font-size: 13px; }
-.pill {
-    background: #ffffff;
-    border: 1px solid #ddd8cc;
-    border-radius: 999px;
-    padding: 5px 10px;
-}
-.activities { background: transparent; border: none; color: #333333; font-size: 12px; padding: 3px 8px; border-radius: 8px; }
-.logo-button { background: transparent; border: none; padding: 1px 4px; border-radius: 8px; }
-.bulba-button { background: transparent; border: none; padding: 2px 4px; border-radius: 8px; }
-.clock-button { background: transparent; border: none; padding: 2px 8px; border-radius: 9px; }
-.clock-button:hover { background: rgba(128,128,128,0.18); }
-@keyframes cc-in { from { opacity: 0; transform: scale(0.97); } to { opacity: 1; transform: scale(1); } }
-.volume-button { background: transparent; border: none; padding: 3px 4px; border-radius: 8px; min-width: 24px; }
-.control-center { background: #0d0d0d; border: 1px solid #333333; border-radius: 16px; animation: cc-in 160ms ease-out; }
-.control-center .cc-sidebar { background: #080808; border-right: 1px solid #222222; border-radius: 16px 0 0 16px; padding: 8px 6px; }
-.control-center .cc-tab { background: transparent; border: none; border-radius: 8px; padding: 5px 3px; color: #888888; }
-.control-center .cc-tab:checked { background: #1d1d1d; color: #ffa62b; }
-.control-center .cc-tab-label { font-size: 8px; }
-.control-center .cc-content { padding: 8px; }
-.control-center .cc-brand { color: #ffa62b; font-weight: 800; font-size: 14px; }
-.control-center .cc-page { padding: 4px; }
-.control-center .cc-mono { font-family: "DejaVu Sans Mono", monospace; font-size: 11px; color: #b8b8b8; }
-.calendar-panel { background: #0d0d0d; border: 1px solid #333333; border-radius: 16px; padding: 10px; animation: cc-in 160ms ease-out; }
-.control-center .cc-title { color: #ffffff; font-size: 15px; font-weight: 700; }
-.control-center .cc-row { background: #151515; border-radius: 8px; padding: 6px 8px; color: #e8e8e8; font-size: 12px; }
-.control-center .cc-sub { color: #888888; font-size: 11px; }
-.control-center .cc-icon { background: transparent; border: none; color: #b0b0b0; padding: 4px; border-radius: 7px; }
-.control-center .cc-icon:hover { background: #252525; color: #ffffff; }
-.control-center .cc-user-card { background: linear-gradient(140deg, #182335, #0b0d13 70%); border-radius: 10px; padding: 7px 10px; }
-.control-center .cc-user-name { color: #ffffff; font-size: 16px; font-weight: 750; }
-.control-center .cc-media { background: #151515; border-radius: 12px; padding: 10px; color: #ffffff; }
-.control-center image, .dock image { -gtk-icon-style: symbolic; }
-.control-center .cc-toggle { background: #151515; border: 1px solid #252525; border-radius: 8px; padding: 4px; color: #d8d8d8; }
-.control-center .cc-toggle:hover { border-color: #555555; }
-.control-center .cc-toggle:checked { background: #2b1d08; border-color: #ffa62b; color: #ffffff; }
-.control-center .cc-toggle-label { font-size: 9px; }
-.control-center .cc-clock { color: #ffa62b; font-size: 18px; font-weight: 700; padding-top: 2px; }
-.volume-button:hover { background: rgba(128,128,128,0.18); }
-.ws-dot { background: transparent; border: none; padding: 0 1px; font-size: 10px; color: #4a4a4a; }
-.ws-dot.active { color: #e2a44a; }
-.ws-dot:hover { color: #d0d0d0; }
-.activities:hover { background: #f0eade; color: #000000; }
-.dock {
-    margin: 0 16px 10px 16px;
-    padding: 4px 6px;
-    background: rgba(255,255,255,0.42);
-    border: 1px solid rgba(0,0,0,0.10);
-    border-radius: 14px;
-}
-.dock button, .dock button.dock-icon {
-    min-width: 30px; min-height: 30px; padding: 3px;
-    background: #ffffff;
-    border: 1px solid #ddd8cc;
-    border-radius: 16px;
-    padding: 8px 14px;
-    color: #222222;
-    font-size: 12px;
-}
-.dock button:hover { background: #f1ece2; border-color: #b9b3a6; }
-.spotlight {
-    background: #ffffff;
-    border: 1px solid #ddd8cc;
-    border-radius: 22px;
-    padding: 14px;
-    margin: 120px 200px;
-    box-shadow: 0 24px 80px rgba(0,0,0,0.18);
-}
-.spotlight entry {
-    background: #faf8f3;
-    color: #000000;
-    border: 1px solid #ff8a00;
-    border-radius: 14px;
-    padding: 10px 14px;
-    font-size: 16px;
-}
-.result {
-    background: transparent;
-    border: none;
-    border-radius: 10px;
-    padding: 8px 10px;
-    color: #333333;
-}
-.result:hover { background: #f4efe5; color: #000000; }
-.hint { color: #777777; font-size: 11px; }
+.result:hover { background: alpha(@popover_fg_color, 0.12); }
+.result:selected { background: @accent_bg_color; color: @accent_fg_color; }
+.overview { background: @window_bg_color; color: @window_fg_color; padding: 24px; }
+.ws-card { background: @card_bg_color; color: @card_fg_color; border: 1px solid @borders; border-radius: 14px; padding: 12px; min-width: 280px; min-height: 160px; }
+.ws-card:hover { border-color: @accent_bg_color; }
+.ws-card.selected { background: @view_bg_color; border-color: @accent_bg_color; }
+.ws-title { color: @accent_color; }
+.pinned-row { margin-top: 18px; padding: 10px; background: @card_bg_color; color: @card_fg_color; border: 1px solid @borders; border-radius: 14px; }
 "#;
 
 #[derive(Clone)]
 struct AppEntry {
     name: String,
     exec: String,
+    icon: Option<String>,
 }
 
 fn parse_app(text: &str) -> Option<AppEntry> {
@@ -225,6 +115,7 @@ fn parse_app(text: &str) -> Option<AppEntry> {
     let mut exec = None;
     let mut app_type = None;
     let mut hidden = false;
+    let mut icon = None;
     for line in text.lines().map(str::trim) {
         if line.starts_with('[') {
             in_entry = line == "[Desktop Entry]";
@@ -237,6 +128,10 @@ fn parse_app(text: &str) -> Option<AppEntry> {
             name.get_or_insert_with(|| value.to_string());
         } else if let Some(value) = line.strip_prefix("Exec=") {
             exec.get_or_insert_with(|| value.to_string());
+        } else if let Some(value) = line.strip_prefix("Icon=") {
+            if !value.is_empty() {
+                icon.get_or_insert_with(|| value.to_string());
+            }
         } else if let Some(value) = line.strip_prefix("Type=") {
             app_type = Some(value);
         } else if matches!(line, "Hidden=true" | "NoDisplay=true") {
@@ -249,6 +144,7 @@ fn parse_app(text: &str) -> Option<AppEntry> {
     Some(AppEntry {
         name: name?,
         exec: exec?,
+        icon,
     })
 }
 
@@ -384,12 +280,6 @@ fn config_value(name: &str, environment: &str) -> Option<String> {
     std::env::var(environment)
         .ok()
         .or_else(|| user_config(name))
-}
-
-fn blur_enabled() -> bool {
-    config_value("blur", "BULBA_BLUR")
-        .map(|value| !matches!(value.as_str(), "0" | "off"))
-        .unwrap_or(true)
 }
 
 fn topbar_enabled() -> bool {
@@ -556,7 +446,7 @@ fn build_volume() -> gtk::Button {
 fn page_header(title: &str) -> gtk::Box {
     let h = gtk::Box::new(gtk::Orientation::Horizontal, 8);
     let t = gtk::Label::new(Some(title));
-    t.add_css_class("cc-title");
+    t.add_css_class("title-2");
     t.set_halign(gtk::Align::Start);
     h.append(&t);
     h
@@ -565,7 +455,6 @@ fn page_header(title: &str) -> gtk::Box {
 fn build_control_center() -> gtk::Box {
     let panel = gtk::Box::new(gtk::Orientation::Horizontal, 0);
     panel.add_css_class("control-center");
-    panel.set_size_request(356, -1);
     panel.set_halign(gtk::Align::Center);
     panel.set_valign(gtk::Align::Start);
     panel.set_hexpand(false);
@@ -574,14 +463,10 @@ fn build_control_center() -> gtk::Box {
 
     let sidebar = gtk::Box::new(gtk::Orientation::Vertical, 2);
     sidebar.add_css_class("cc-sidebar");
-    sidebar.set_size_request(58, -1);
-    let logo = gtk::Image::from_icon_name("application-x-executable-symbolic");
-    logo.set_pixel_size(22);
     let stack = gtk::Stack::new();
     stack.set_hexpand(false);
     stack.set_vexpand(true);
-    stack.set_size_request(286, -1);
-    let close = gtk::Button::with_label("✕");
+    let close = gtk::Button::from_icon_name("window-close-symbolic");
     close.add_css_class("cc-icon");
     let panel_for_close = panel.clone();
     close.connect_clicked(move |_| panel_for_close.set_visible(false));
@@ -620,7 +505,7 @@ fn build_control_center() -> gtk::Box {
         img.set_pixel_size(16);
         box_.append(&img);
         let l = gtk::Label::new(Some(label));
-        l.add_css_class("cc-tab-label");
+        l.add_css_class("caption");
         box_.append(&l);
         b.set_child(Some(&box_));
         let stack_for_tab = stack.clone();
@@ -642,11 +527,11 @@ fn build_control_center() -> gtk::Box {
     }
     let content = gtk::Box::new(gtk::Orientation::Vertical, 8);
     content.add_css_class("cc-content");
-    content.set_size_request(298, -1);
     content.set_hexpand(false);
     let head = gtk::Box::new(gtk::Orientation::Horizontal, 8);
     let logo_label = gtk::Label::new(Some("BulbaOS"));
     logo_label.add_css_class("cc-brand");
+    logo_label.add_css_class("title-3");
     head.append(&logo_label);
     let sp = gtk::Box::new(gtk::Orientation::Horizontal, 0);
     sp.set_hexpand(true);
@@ -718,13 +603,13 @@ fn build_cc_home() -> gtk::Widget {
         .to_string();
     let card = gtk::Box::new(gtk::Orientation::Vertical, 2);
     card.add_css_class("cc-user-card");
-    card.set_size_request(286, 62);
     let name = gtk::Label::new(Some(&user));
-    name.add_css_class("cc-user-name");
+    name.add_css_class("title-3");
     name.set_halign(gtk::Align::Start);
     card.append(&name);
     let hostline = gtk::Label::new(Some(&format!("{user}@{host} · BulbaOS 0.1")));
-    hostline.add_css_class("cc-sub");
+    hostline.add_css_class("caption");
+    hostline.add_css_class("dim-label");
     hostline.set_halign(gtk::Align::Start);
     card.append(&hostline);
     page.append(&card);
@@ -748,7 +633,7 @@ fn build_cc_home() -> gtk::Widget {
         img.set_pixel_size(16);
         box_.append(&img);
         let l = gtk::Label::new(Some(label));
-        l.add_css_class("cc-toggle-label");
+        l.add_css_class("caption");
         box_.append(&l);
         b.set_child(Some(&box_));
         match *label {
@@ -806,6 +691,7 @@ fn build_cc_perf() -> gtk::Widget {
     let text = format!("Load: {uptime}\n\n{mem}");
     let l = gtk::Label::new(Some(&text));
     l.add_css_class("cc-mono");
+    l.add_css_class("caption");
     l.set_halign(gtk::Align::Start);
     l.set_valign(gtk::Align::Start);
     l.set_wrap(true);
@@ -839,7 +725,7 @@ fn build_cc_settings() -> gtk::Widget {
     page.add_css_class("cc-page");
     page.append(&page_header("Settings"));
     let b = gtk::Button::with_label("Open BulbaOS Settings…");
-    b.add_css_class("cc-action");
+    b.add_css_class("suggested-action");
     b.connect_clicked(|_| run_command("bulba-settings"));
     page.append(&b);
     page.upcast()
@@ -851,7 +737,6 @@ fn build_calendar() -> gtk::Box {
     panel.set_halign(gtk::Align::Center);
     panel.set_valign(gtk::Align::Start);
     panel.set_margin_top(56);
-    panel.set_size_request(300, -1);
     panel.set_visible(false);
     let cal = gtk::Calendar::new();
     panel.append(&cal);
@@ -973,18 +858,18 @@ fn build_topbar(
     let logo = gtk::Button::new();
     logo.add_css_class("logo-button");
     logo.set_tooltip_text(Some("Overview"));
-    logo.set_child(Some(&image_icon(
-        "logo",
-        "application-x-executable-symbolic",
-    )));
+    logo.set_child(Some(&symbolic_icon("view-grid-symbolic", 24)));
     let panels_for_click = panels.clone();
     logo.connect_clicked(move |_| panels_for_click.toggle(Panel::Overview));
     let left = gtk::Box::new(gtk::Orientation::Horizontal, 8);
     left.append(&logo);
     let workspace_dots = gtk::Box::new(gtk::Orientation::Horizontal, 4);
     for index in 0..4 {
-        let dot = gtk::Button::with_label("●");
+        let dot = gtk::Button::new();
         dot.add_css_class("ws-dot");
+        let pill = gtk::Box::new(gtk::Orientation::Vertical, 0);
+        pill.add_css_class("ws-pill");
+        dot.set_child(Some(&pill));
         dot.set_tooltip_text(Some(&format!("Workspace {}", index + 1)));
         if index == active.get() {
             dot.add_css_class("active");
@@ -997,7 +882,7 @@ fn build_topbar(
     }
     left.append(&workspace_dots);
 
-    clock.add_css_class("clock");
+    clock.add_css_class("heading");
     let clock_button = gtk::Button::new();
     clock_button.add_css_class("clock-button");
     clock_button.set_child(Some(clock));
@@ -1012,10 +897,7 @@ fn build_topbar(
     let bulba = gtk::Button::new();
     bulba.add_css_class("bulba-button");
     bulba.set_tooltip_text(Some("Control Center"));
-    bulba.set_child(Some(&image_icon(
-        "logo",
-        "application-x-executable-symbolic",
-    )));
+    bulba.set_child(Some(&symbolic_icon("preferences-system-symbolic", 24)));
     let panels_for_bulba = panels.clone();
     bulba.connect_clicked(move |_| panels_for_bulba.toggle(Panel::Control));
     right.append(&bulba);
@@ -1027,33 +909,67 @@ fn build_topbar(
     bar
 }
 
-fn image_icon(name: &str, fallback: &str) -> gtk::Image {
-    let bytes: Option<&[u8]> = match name {
-        "terminal" => Some(include_bytes!("../../assets/icons/terminal.png")),
-        "files" => Some(include_bytes!("../../assets/icons/files.png")),
-        "settings" => Some(include_bytes!("../../assets/icons/settings.png")),
-        "spotlight" => Some(include_bytes!("../../assets/icons/spotlight.png")),
-        "overview" => Some(include_bytes!("../../assets/icons/overview.png")),
-        "logo" => Some(include_bytes!("../../assets/icons/logo.png")),
-        "app" => Some(include_bytes!("../../assets/icons/app.png")),
-        _ => None,
-    };
-    if let Some(bytes) = bytes {
-        if let Ok(pixbuf) = gtk::gdk_pixbuf::Pixbuf::from_read(std::io::Cursor::new(bytes)) {
-            let texture = gdk::Texture::for_pixbuf(&pixbuf);
-            let img = gtk::Image::from_paintable(Some(&texture));
-            img.set_pixel_size(24);
-            return img;
-        }
-    }
-    let img = gtk::Image::from_icon_name(fallback);
-    img.set_pixel_size(24);
+fn symbolic_icon(name: &str, size: i32) -> gtk::Image {
+    let img = gtk::Image::from_icon_name(name);
+    img.set_pixel_size(size);
     img
 }
 
-fn symbolic_icon(name: &str) -> gtk::Image {
-    let img = gtk::Image::from_icon_name(name);
-    img.set_pixel_size(22);
+#[derive(Debug, PartialEq, Eq)]
+enum IconChoice {
+    File(String),
+    Themed(String),
+    Symbolic,
+}
+
+fn icon_choice<F, H>(
+    abs_path: Option<&str>,
+    themed: Option<&str>,
+    file_ok: F,
+    has_icon: H,
+) -> IconChoice
+where
+    F: Fn(&str) -> bool,
+    H: Fn(&str) -> bool,
+{
+    if let Some(path) = abs_path {
+        if file_ok(path) {
+            return IconChoice::File(path.to_string());
+        }
+    }
+    if let Some(name) = themed {
+        if has_icon(name) {
+            return IconChoice::Themed(name.to_string());
+        }
+    }
+    IconChoice::Symbolic
+}
+
+fn app_icon(app: &AppEntry, size: i32) -> gtk::Image {
+    let (abs_path, themed) = match app.icon.as_deref() {
+        Some(icon) if icon.starts_with('/') => (Some(icon), None),
+        Some(icon) => (None, Some(icon)),
+        None => (None, None),
+    };
+    let img = match icon_choice(
+        abs_path,
+        themed,
+        |p| {
+            let path = Path::new(p);
+            path.is_file() && gdk::Texture::from_filename(path).is_ok()
+        },
+        |name| {
+            gdk::Display::default()
+                .is_some_and(|display| gtk::IconTheme::for_display(&display).has_icon(name))
+        },
+    ) {
+        IconChoice::File(path) => gtk::Image::from_file(path),
+        IconChoice::Themed(name) => gtk::Image::from_icon_name(&name),
+        IconChoice::Symbolic => {
+            return symbolic_icon("application-x-executable-symbolic", size);
+        }
+    };
+    img.set_pixel_size(size);
     img
 }
 
@@ -1071,16 +987,20 @@ fn build_dock(panels: &Panels) -> gtk::Box {
     dock.add_css_class("dock");
     dock.set_halign(gtk::Align::Center);
     let apps = [
-        ("Terminal", "foot", "terminal"),
-        ("Files", "foot -e sh -c 'ls -la; exec sh'", "files"),
-        ("Settings", "bulba-settings", "settings"),
-        ("Spotlight", "", "spotlight"),
+        ("Terminal", "foot", "utilities-terminal-symbolic"),
+        (
+            "Files",
+            "foot -e sh -c 'ls -la; exec sh'",
+            "folder-symbolic",
+        ),
+        ("Settings", "bulba-settings", "preferences-system-symbolic"),
+        ("Spotlight", "", "system-search-symbolic"),
     ];
     for (tooltip, command, icon) in apps {
         let button = gtk::Button::new();
         button.add_css_class("dock-icon");
         button.set_tooltip_text(Some(tooltip));
-        button.set_child(Some(&image_icon(icon, "application-x-executable-symbolic")));
+        button.set_child(Some(&symbolic_icon(icon, 24)));
         let panels = panels.clone();
         button.connect_clicked(move |_| {
             if command.is_empty() {
@@ -1094,30 +1014,38 @@ fn build_dock(panels: &Panels) -> gtk::Box {
     dock
 }
 
-fn build_spotlight(apps: Rc<Vec<AppEntry>>) -> gtk::Box {
+fn build_spotlight(
+    apps: Rc<Vec<AppEntry>>,
+    entry_slot: &Rc<RefCell<Option<gtk::SearchEntry>>>,
+) -> gtk::Box {
     let panel = gtk::Box::new(gtk::Orientation::Vertical, 8);
     panel.add_css_class("spotlight");
+    panel.set_halign(gtk::Align::Center);
     panel.set_valign(gtk::Align::Start);
+    panel.set_margin_top(56);
     panel.set_visible(false);
 
-    let entry = gtk::Entry::new();
+    let entry = gtk::SearchEntry::new();
     entry.set_placeholder_text(Some("Spotlight — search applications"));
+    entry.set_hexpand(true);
     panel.append(&entry);
+    *entry_slot.borrow_mut() = Some(entry.clone());
 
     let list = gtk::ListBox::new();
-    list.set_selection_mode(gtk::SelectionMode::None);
-    list.add_css_class("results");
+    list.set_selection_mode(gtk::SelectionMode::Single);
     panel.append(&list);
 
     let hint = gtk::Label::new(Some("Type to search · Enter to launch · Esc to close"));
-    hint.add_css_class("hint");
+    hint.add_css_class("caption");
+    hint.add_css_class("dim-label");
+    hint.set_halign(gtk::Align::Start);
     panel.append(&hint);
 
     let apps_for_search = apps.clone();
     let list_for_search = list.clone();
     let list_for_activate = list.clone();
     let panel_for_key = panel.clone();
-    entry.connect_changed(move |entry| {
+    entry.connect_search_changed(move |entry| {
         while let Some(row) = list_for_search.first_child() {
             list_for_search.remove(&row);
         }
@@ -1126,25 +1054,38 @@ fn build_spotlight(apps: Rc<Vec<AppEntry>>) -> gtk::Box {
             return;
         }
         let mut shown = 0;
+        let mut first: Option<gtk::ListBoxRow> = None;
         for app in apps_for_search.iter() {
             if shown >= 8 {
                 break;
             }
             if app.name.to_lowercase().contains(&query) {
                 let row = gtk::ListBoxRow::new();
+                row.add_css_class("result");
+                let line = gtk::Box::new(gtk::Orientation::Horizontal, 8);
+                line.append(&app_icon(app, 16));
                 let label = gtk::Label::new(Some(&app.name));
                 label.set_halign(gtk::Align::Start);
-                label.add_css_class("result");
-                row.set_child(Some(&label));
+                line.append(&label);
+                row.set_child(Some(&line));
                 let exec = app.exec.clone();
                 row.connect_activate(move |_| launch_exec(&exec));
+                if first.is_none() {
+                    first = Some(row.clone());
+                }
                 list_for_search.append(&row);
                 shown += 1;
             }
         }
+        if let Some(row) = first {
+            list_for_search.select_row(Some(&row));
+        }
     });
     entry.connect_activate(move |_| {
-        if let Some(row) = list_for_activate.row_at_index(0) {
+        let row = list_for_activate
+            .selected_row()
+            .or_else(|| list_for_activate.row_at_index(0));
+        if let Some(row) = row {
             row.activate();
             panel_for_key.set_visible(false);
         }
@@ -1188,9 +1129,9 @@ fn build_overview(
     ) -> gtk::Box {
         let card = gtk::Box::new(gtk::Orientation::Vertical, 6);
         card.add_css_class("ws-card");
-        card.set_size_request(320, 330);
         let title = gtk::Label::new(Some(&format!("Workspace {}", index + 1)));
         title.add_css_class("ws-title");
+        title.add_css_class("heading");
         title.set_halign(gtk::Align::Start);
         card.append(&title);
         if index == active.get() {
@@ -1256,7 +1197,7 @@ fn build_overview(
         let button = gtk::Button::new();
         button.add_css_class("dock-icon");
         button.set_tooltip_text(Some(&format!("{} — drag to a workspace", app.name)));
-        button.set_child(Some(&symbolic_icon("application-x-executable-symbolic")));
+        button.set_child(Some(&app_icon(app, 24)));
 
         let drag = gtk::DragSource::new();
         drag.set_actions(gdk::DragAction::COPY);
@@ -1282,35 +1223,12 @@ fn build_overview(
     let hint = gtk::Label::new(Some(
         "Click a workspace to switch · drag an app onto a workspace to launch it there",
     ));
-    hint.add_css_class("hint");
+    hint.add_css_class("caption");
+    hint.add_css_class("dim-label");
     hint.set_halign(gtk::Align::Center);
     panel.append(&hint);
     panel
 }
-
-const OVERVIEW_DARK: &str = r#"
-.overview { background: rgba(0,0,0,0.80); padding: 24px; }
-.overview-title { color: #ffffff; font-size: 26px; font-weight: 750; }
-.ws-card { background: rgba(13,13,13,0.96); border: 1px solid #262626; border-radius: 14px; padding: 12px; min-width: 300px; min-height: 150px; }
-.ws-card:hover { border-color: #ffa62b; }
-.ws-card.selected { background: #171717; border-color: #3d3d3d; }
-.ws-title { color: #ffa62b; font-weight: 700; font-size: 12px; }
-.window-chip { background: #171717; border-radius: 8px; padding: 6px 8px; color: #d0d0d0; font-size: 11px; }
-.pinned-row { margin-top: 18px; padding: 10px; background: rgba(10,10,10,0.92); border: 1px solid #262626; border-radius: 14px; }
-.pinned-title { color: #888888; font-size: 11px; }
-"#;
-
-const OVERVIEW_LIGHT: &str = r#"
-.overview { background: rgba(255,255,255,0.82); padding: 24px; }
-.overview-title { color: #000000; font-size: 26px; font-weight: 750; }
-.ws-card { background: rgba(255,255,255,0.97); border: 1px solid #ddd8cc; border-radius: 14px; padding: 12px; min-width: 300px; min-height: 150px; }
-.ws-card:hover { border-color: #ff8a00; }
-.ws-card.selected { background: #fffdf8; border-color: #b9b3a6; }
-.ws-title { color: #ff8a00; font-weight: 700; font-size: 12px; }
-.window-chip { background: #f4efe5; border-radius: 8px; padding: 6px 8px; color: #333333; font-size: 11px; }
-.pinned-row { margin-top: 18px; padding: 10px; background: rgba(250,248,243,0.96); border: 1px solid #ddd8cc; border-radius: 14px; }
-.pinned-title { color: #777777; font-size: 11px; }
-"#;
 
 #[derive(Clone)]
 struct Palette {
@@ -1407,90 +1325,63 @@ fn load_palette(light: bool) -> Palette {
     fallback_palette(light)
 }
 
-fn replace_hex_colors(css: &str, pairs: Vec<(&str, String)>) -> String {
-    let mut output = String::with_capacity(css.len());
-    let mut remaining = css;
-    while let Some(start) = remaining.find('#') {
-        output.push_str(&remaining[..start]);
-        let tail = &remaining[start..];
-        if let Some(color) = tail.get(..7) {
-            if !color.as_bytes()[1..]
-                .iter()
-                .all(|byte| byte.is_ascii_hexdigit())
-            {
-                output.push('#');
-                remaining = &tail[1..];
-                continue;
-            }
-            if let Some((_, replacement)) = pairs.iter().find(|(from, _)| *from == color) {
-                output.push('#');
-                output.push_str(replacement);
-            } else {
-                output.push_str(color);
-            }
-            remaining = &tail[7..];
-        } else {
-            output.push('#');
-            remaining = &tail[1..];
-        }
+fn accent_fg_color(accent: &str) -> &'static str {
+    let rgb = |start: usize| u8::from_str_radix(accent.get(start..start + 2)?, 16).ok();
+    let (Some(r), Some(g), Some(b)) = (rgb(0), rgb(2), rgb(4)) else {
+        return "000000";
+    };
+    let luminance = 0.2126 * f64::from(r) + 0.7152 * f64::from(g) + 0.0722 * f64::from(b);
+    if luminance > 165.0 {
+        "000000"
+    } else {
+        "ffffff"
     }
-    output.push_str(remaining);
-    output
 }
 
+fn apply_color_scheme(light: bool) {
+    adw::StyleManager::default().set_color_scheme(if light {
+        adw::ColorScheme::ForceLight
+    } else {
+        adw::ColorScheme::ForceDark
+    });
+}
+
+// Palette contract (bulba-palette output, /etc/bulba/palette or
+// ~/.config/bulba/palette): [dark]/[light] sections with 6-hex
+// bg/panel/panel2/border/fg/muted/accent values. The values are
+// injected once as @define-color overrides of the Adwaita named
+// colors; SHELL_CSS itself contains no hex literals. Accent fg is
+// derived from accent luminance so selected rows stay readable.
 fn css_with_palette(light: bool) -> String {
     let p = load_palette(light);
-    let base = if light { LIGHT_CSS } else { DARK_CSS };
-    let overview = if light { OVERVIEW_LIGHT } else { OVERVIEW_DARK };
-    let mut css = format!("{base}{overview}");
-    let pairs: Vec<(&str, String)> = if light {
-        vec![
-            ("#ffffff", p.bg.clone()),
-            ("#faf8f3", p.panel.clone()),
-            ("#f4f1ea", p.panel.clone()),
-            ("#f4efe5", p.panel2.clone()),
-            ("#ece8df", p.panel2.clone()),
-            ("#fffdf8", p.bg.clone()),
-            ("#ddd8cc", p.border.clone()),
-            ("#d7d1c5", p.border.clone()),
-            ("#000000", p.fg.clone()),
-            ("#666666", p.muted.clone()),
-            ("#777777", p.muted.clone()),
-            ("#8a8a8a", p.muted.clone()),
-            ("#ff8a00", p.accent.clone()),
-        ]
-    } else {
-        vec![
-            ("#000000", p.bg.clone()),
-            ("#0d0d0d", p.panel.clone()),
-            ("#070707", p.panel2.clone()),
-            ("#171717", p.panel2.clone()),
-            ("#1a1a1a", p.panel2.clone()),
-            ("#2a2a2a", p.border.clone()),
-            ("#3d3d3d", p.border.clone()),
-            ("#4a4a4a", p.border.clone()),
-            ("#ffffff", p.fg.clone()),
-            ("#9a9a9a", p.muted.clone()),
-            ("#ffa62b", p.accent.clone()),
-            ("#e2a44a", p.accent.clone()),
-        ]
-    };
-    css = replace_hex_colors(&css, pairs);
-    if !blur_enabled() {
-        if light {
-            css = css.replace("rgba(250,248,243,0.90)", &format!("#{}", p.panel));
-            css = css.replace("rgba(250,248,243,0.96)", &format!("#{}", p.panel));
-            css = css.replace("rgba(255,255,255,0.82)", &format!("#{}", p.panel));
-            css = css.replace("rgba(255,255,255,0.42)", &format!("#{}", p.panel));
-        } else {
-            css = css.replace("rgba(10,10,10,0.88)", &format!("#{}", p.panel));
-            css = css.replace("rgba(10,10,10,0.94)", &format!("#{}", p.panel));
-            css = css.replace("rgba(8,8,8,0.98)", &format!("#{}", p.panel));
-            css = css.replace("rgba(0,0,0,0.80)", &format!("#{}", p.panel));
-            css = css.replace("rgba(10,10,10,0.42)", &format!("#{}", p.panel));
-        }
-    }
-    css
+    format!(
+        "@define-color window_bg_color #{bg};\n\
+         @define-color window_fg_color #{fg};\n\
+         @define-color view_bg_color #{panel2};\n\
+         @define-color view_fg_color #{fg};\n\
+         @define-color card_bg_color #{panel};\n\
+         @define-color card_fg_color #{fg};\n\
+         @define-color headerbar_bg_color #{panel};\n\
+         @define-color headerbar_fg_color #{fg};\n\
+         @define-color sidebar_bg_color #{panel2};\n\
+         @define-color sidebar_fg_color #{fg};\n\
+         @define-color popover_bg_color #{panel};\n\
+         @define-color popover_fg_color #{fg};\n\
+         @define-color borders #{border};\n\
+         @define-color accent_color #{accent};\n\
+         @define-color accent_bg_color #{accent};\n\
+         @define-color accent_fg_color #{accent_fg};\n\
+         @define-color theme_selected_bg_color @accent_bg_color;\n\
+         @define-color theme_selected_fg_color @accent_fg_color;\n\
+         {SHELL_CSS}",
+        bg = p.bg,
+        fg = p.fg,
+        panel = p.panel,
+        panel2 = p.panel2,
+        border = p.border,
+        accent = p.accent,
+        accent_fg = accent_fg_color(&p.accent),
+    )
 }
 
 fn watch_config(
@@ -1507,7 +1398,9 @@ fn watch_config(
     let mode = mode.clone();
     let overview = overview.clone();
     let reload: Rc<dyn Fn()> = Rc::new(move || {
-        provider.load_from_data(&css_with_palette(theme_is_light()));
+        let light = theme_is_light();
+        apply_color_scheme(light);
+        provider.load_from_data(&css_with_palette(light));
         topbar.set_reveal_child(topbar_enabled());
         let current = dock_mode();
         dock.set_reveal_child(current == "always" || overview.is_visible());
@@ -1554,6 +1447,7 @@ fn main() -> glib::ExitCode {
 }
 
 fn run_shell() -> glib::ExitCode {
+    adw::init().expect("libadwaita init");
     let app = gtk::Application::builder()
         .application_id("org.bulbaos.Shell")
         .build();
@@ -1575,8 +1469,10 @@ fn run_shell() -> glib::ExitCode {
         window.set_decorated(false);
         window.fullscreen();
 
+        let light = theme_is_light();
+        apply_color_scheme(light);
         let provider = gtk::CssProvider::new();
-        provider.load_from_data(&css_with_palette(theme_is_light()));
+        provider.load_from_data(&css_with_palette(light));
         gtk::style_context_add_provider_for_display(
             &gdk::Display::default().expect("display"),
             &provider,
@@ -1597,9 +1493,21 @@ fn run_shell() -> glib::ExitCode {
         });
         let control = Lazy::new(&root, build_control_center);
         let calendar = Lazy::new(&root, build_calendar);
+        let spotlight_entry: Rc<RefCell<Option<gtk::SearchEntry>>> = Rc::new(RefCell::new(None));
         let spotlight = Lazy::new(&root, {
             let apps = apps.clone();
-            move || build_spotlight(apps.clone())
+            let entry_slot = spotlight_entry.clone();
+            move || build_spotlight(apps.clone(), &entry_slot)
+        })
+        .on_show({
+            let entry_slot = spotlight_entry.clone();
+            move |open| {
+                if open {
+                    if let Some(entry) = entry_slot.borrow().as_ref() {
+                        entry.grab_focus();
+                    }
+                }
+            }
         });
 
         let dock_revealer = gtk::Revealer::new();
@@ -1763,6 +1671,10 @@ mod tests {
         let entry = entry.unwrap();
         assert_eq!(entry.name, "Files");
         assert_eq!(entry.exec, "foot %U");
+        assert_eq!(entry.icon, None);
+        let icon_entry =
+            parse_app("[Desktop Entry]\nName=Files\nExec=foot\nIcon=folder-symbolic\n").unwrap();
+        assert_eq!(icon_entry.icon.as_deref(), Some("folder-symbolic"));
         assert!(
             parse_app("[Desktop Entry]\nType=Application\nHidden=true\nName=X\nExec=x\n").is_none()
         );
@@ -1790,17 +1702,71 @@ mod tests {
     }
 
     #[test]
-    fn palette_replacement_does_not_recurse() {
-        let css = replace_hex_colors(
-            ".a { color: #ffffff; background: #000000; }",
-            vec![("#ffffff", "000000".into()), ("#000000", "ffffff".into())],
-        );
-        assert_eq!(css, ".a { color: #000000; background: #ffffff; }");
+    fn palette_css_defines_named_colors_without_raw_sizes() {
+        let css = css_with_palette(false);
+        assert!(css.contains("@define-color accent_bg_color #ffa62b"));
+        assert!(css.contains("@define-color window_bg_color"));
+        assert!(css.contains("@card_bg_color"));
+        assert!(!css.contains("font-size"));
+        assert!(!css.contains("letter-spacing"));
+        assert!(!css.contains("rgba("));
+        assert_eq!(css.matches("font-size").count(), 0);
+    }
+
+    #[test]
+    fn accent_fg_follows_luminance() {
+        assert_eq!(accent_fg_color("ffa62b"), "000000");
+        assert_eq!(accent_fg_color("000000"), "ffffff");
+        assert_eq!(accent_fg_color("not-hex"), "000000");
     }
 
     #[test]
     fn invalid_palette_values_are_rejected() {
         assert!(parse_palette("[dark]\naccent=red\n", "dark").is_none());
         assert!(parse_palette("[dark]\naccent=ffa62b\n", "dark").is_some());
+    }
+
+    #[test]
+    fn icon_choice_fallback_chain() {
+        // Absent Icon= → symbolic.
+        assert_eq!(
+            icon_choice(None, None, |_| true, |_| true),
+            IconChoice::Symbolic
+        );
+        // Absolute path passing the probe → file wins over themed.
+        assert_eq!(
+            icon_choice(
+                Some("/usr/share/pixmaps/foot.png"),
+                Some("foot"),
+                |_| true,
+                |_| true
+            ),
+            IconChoice::File("/usr/share/pixmaps/foot.png".into())
+        );
+        // Absolute path missing → themed.
+        assert_eq!(
+            icon_choice(Some("/missing.png"), Some("foot"), |_| false, |_| true),
+            IconChoice::Themed("foot".into())
+        );
+        // Absolute path corrupt (probe fail) → themed.
+        assert_eq!(
+            icon_choice(Some("/corrupt.png"), Some("foot"), |_| false, |_| true),
+            IconChoice::Themed("foot".into())
+        );
+        // Absolute path missing + themed unknown → symbolic.
+        assert_eq!(
+            icon_choice(Some("/missing.png"), Some("nope"), |_| false, |_| false),
+            IconChoice::Symbolic
+        );
+        // Themed unknown → symbolic.
+        assert_eq!(
+            icon_choice(None, Some("nope"), |_| false, |_| false),
+            IconChoice::Symbolic
+        );
+        // Themed known → themed.
+        assert_eq!(
+            icon_choice(None, Some("foot"), |_| false, |_| true),
+            IconChoice::Themed("foot".into())
+        );
     }
 }
