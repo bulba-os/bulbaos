@@ -1,0 +1,9 @@
+[Unit]
+Description=BulbaOS btrfs scrub of / (weekly, timer-activated)
+After=local-fs.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/bulba-scrub start /
+TimeoutStartSec=infinity
+IOSchedulingClass=idle

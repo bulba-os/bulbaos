@@ -1,0 +1,153 @@
+#!/bin/sh
+# BulbaOS btrfs scrub helper: status/start/cancel with battery + lock guards.
+# `start` is the timer/service path (foreground via `btrfs scrub start -B`);
+# --force overrides only the low-battery guard. Every `start` failure path
+# writes a reason marker to $FAILED; success removes it; skips never do.
+set -u
+
+SYSFS=${BULBA_SCRUB_SYSFS:-/sys/class/power_supply}
+LOCK=${BULBA_SCRUB_LOCK:-/run/bulba-scrub.lock}
+FAILED=${BULBA_SCRUB_FAILED:-/run/bulba-scrub-failed}
+MIN_CAP=${BULBA_SCRUB_MIN_CAPACITY:-30}
+BTRFS_BIN=${BTRFS_BIN:-$(command -v btrfs 2>/dev/null || echo /usr/sbin/btrfs)}
+
+log() { echo "bulba-scrub: $*"; }
+err() { echo "bulba-scrub: $*" >&2; }
+mark_failed() { # $1=reason $2=rc; best effort, never masks the real rc
+	printf '%s rc=%s\n' "$1" "$2" >"$FAILED" 2>/dev/null || true
+}
+
+need_btrfs() { # rc 1 (no exit) so `start` can mark the failure; status/cancel exit plain
+	[ -x "$BTRFS_BIN" ] || [ "$(command -v "$BTRFS_BIN" 2>/dev/null)" ] || {
+		err "btrfs not found (tried $BTRFS_BIN)"; return 1; }
+}
+
+scrub_running() { # $1=path; prints status text
+	# rc: 0=running, 1=recognized idle, 2=status command failed,
+	#     3=unparseable output (caller must fail safe, never start)
+	out=$("$BTRFS_BIN" scrub status "$1" 2>/dev/null) || return 2
+	printf '%s\n' "$out"
+	printf '%s\n' "$out" | grep -qiE 'scrub status:[[:space:]]*running|Status:[[:space:]]*running|in progress:[[:space:]]*yes' && return 0
+	printf '%s\n' "$out" | grep -qiE 'no stats available|not running|no scrub running|in progress:[[:space:]]*no|Status:[[:space:]]*(finished|idle)|scrub status:[[:space:]]*(finished|idle)|Error summary:|Total to scrub:|Scrub started:' && return 1
+	return 3
+}
+
+on_low_battery() { # rc 0 iff skip for low battery. Design table:
+	#   no battery / no capacity                       -> proceed
+	#   on AC (online=1, or BAT status Charging/Full)  -> proceed, even when
+	#     the battery also reports Discharging (transient flag must not veto AC)
+	#   not on AC and capacity >= MIN_CAP              -> proceed
+	#   not on AC and capacity <  MIN_CAP              -> skip: discharging, or
+	#     AC seen offline, or no AC report at all (cap alone suffices, no fail-open)
+	ac_seen=0; ac_online=0; ac_power=0; discharging=0; have_bat=0; cap=""
+	for d in "$SYSFS"/*; do
+		[ -d "$d" ] || continue
+		if [ -e "$d/online" ]; then
+			ac_seen=1
+			[ "$(cat "$d/online" 2>/dev/null)" = 1 ] && { ac_online=1; ac_power=1; }
+		fi
+		case "$(basename "$d")" in
+		BAT*)
+			have_bat=1
+			case "$(cat "$d/status" 2>/dev/null)" in
+			Charging|Full) ac_power=1 ;;
+			Discharging) discharging=1 ;;
+			esac
+			c=$(cat "$d/capacity" 2>/dev/null || echo "")
+			case "$c" in ''|*[!0-9]*) ;; *) [ -z "$cap" ] || [ "$c" -lt "$cap" ] && cap=$c ;; esac
+			;;
+		esac
+	done
+	[ "$have_bat" = 1 ] || return 1
+	[ -n "$cap" ] || return 1
+	[ "$ac_power" = 1 ] && return 1
+	[ "$cap" -lt "$MIN_CAP" ] || return 1
+	if [ "$discharging" = 1 ] || [ "$ac_seen" = 0 ] || { [ "$ac_seen" = 1 ] && [ "$ac_online" = 0 ]; }; then
+		return 0
+	fi
+	return 1
+}
+
+cmd_status() {
+	need_btrfs || exit 1
+	"$BTRFS_BIN" scrub status "${1:-/}"
+}
+
+cmd_start() {
+	path=/; force=0
+	for a in "$@"; do
+		case "$a" in
+		--force) force=1 ;;
+		-*) err "unknown option: $a"; exit 2 ;;
+		*) path=$a ;;
+		esac
+	done
+	need_btrfs || { mark_failed "btrfs not found: $BTRFS_BIN" 1; exit 1; }
+
+	if [ "$force" != 1 ] && on_low_battery; then
+		log "skipped: on battery below ${MIN_CAP}%"
+		exit 0
+	fi
+
+	# Extra guard against a manual scrub outside this helper. Fail safe:
+	# only a recognized running/idle status may skip or proceed; a failed
+	# status command or unparseable output is a marked failure, never a start
+	# (do not rely on `btrfs scrub start` refusing a duplicate).
+	_=$(scrub_running "$path"); rc=$? # status text captured/discarded in start path
+	case "$rc" in
+	0) log "skipped: scrub already running on $path"; exit 0 ;;
+	1) ;; # recognized idle: fall through to start
+	2)
+		err "scrub status failed for $path (not a btrfs mount?)"
+		mark_failed "scrub status failed for $path" 1; exit 1 ;;
+	*)
+		err "unrecognized scrub status for $path"
+		mark_failed "unrecognized scrub status for $path" 1; exit 1 ;;
+	esac
+
+	# One helper at a time (also covers two timers/manual starts racing).
+	# Stderr is saved to fd 3 and restored right after opening fd 9: a bare
+	# `exec 9>"$LOCK" 2>/dev/null` permanently redirects the shell's stderr
+	# to /dev/null, swallowing the start-failure message below and any
+	# later diagnostics. The subshell pre-check reports an unwritable lock
+	# (with marker) even in shells where a failed exec redirection exits
+	# before any `||` handler can run.
+	if command -v flock >/dev/null 2>&1; then
+		( : >>"$LOCK" ) 2>/dev/null || {
+			err "cannot open lock $LOCK"
+			mark_failed "cannot open lock $LOCK" 1; exit 1; }
+		exec 3>&2
+		exec 9>"$LOCK" 2>/dev/null || {
+			exec 2>&3; exec 3>&-
+			err "cannot open lock $LOCK"
+			mark_failed "cannot open lock $LOCK" 1; exit 1; }
+		exec 2>&3
+		exec 3>&-
+		flock -n 9 || { log "skipped: another bulba-scrub holds $LOCK"; exit 0; }
+	fi
+
+	log "starting scrub of $path"
+	"$BTRFS_BIN" scrub start -B "$path"
+	rc=$?
+	if [ "$rc" != 0 ]; then
+		err "scrub of $path failed rc=$rc"
+		mark_failed "scrub of $path failed" "$rc"
+		exit "$rc"
+	fi
+	rm -f "$FAILED" 2>/dev/null || true
+	log "scrub of $path finished"
+}
+
+cmd_cancel() {
+	need_btrfs || exit 1
+	"$BTRFS_BIN" scrub cancel "${1:-/}"
+}
+
+case "${1:-}" in
+status) shift; cmd_status "$@" ;;
+start) shift; cmd_start "$@" ;;
+cancel) shift; cmd_cancel "$@" ;;
+*)
+	echo "usage: bulba-scrub {status|start [--force]|cancel} [path]" >&2
+	exit 2 ;;
+esac
