@@ -1,0 +1,28 @@
+===== stage 1 'fix' - agent f1 (1 of 1) =====
+Dispatch as: bulba-implementer (fresh context)
+Task fix-plymouth-patch - stage 1 'fix' (serial) - agent f1 (1 of 1)
+
+ANGLE: Makefile patch loop ceiling skipped guard pristine proof
+You own only this angle. Other agents cover different angles; do not duplicate them.
+
+RULES
+- Exactly one task, smallest diff. No git commit, push, reset, or checkout.
+- Test-first where practical; run the task's tests and read the real output.
+- Do not tick the plan. Report files, commands, counts, risks.
+- If blocked, stop and name the missing fact.
+
+PREVIOUS STAGE REPORTS (inputs; do not re-derive them)
+### i1 - regenerate plymouth patch vs upstream apply reverse configure
+# fix-plymouth-patch i1 (general) — implementer report
+
+Agent: i1
+Status: PASS
+Evidence: Pristine /tmp copy buildroot-2026.08.2 (local dl/buildroot-2026.08.2.tar.xz): git apply --check rc0 git apply rc0 (4 files clean) diff -r vs tree buildroot/package/plymouth identical (sha256 1c6fe55…/0bbf75b…/0333785… match tree) git apply --reverse --check rc0 git apply --reverse rc0 package/plymouth gone package/Config.in byte-identical upstream. Current tree (repo-discovery disabled GIT_CEILING_DIRECTORIES=/home/sehaxe/bulbaos git -C buildroot apply --reverse --check <abs0005>): rc0 "Hunk #1 succeeded at 1811". Exact Makefile command (no ceiling): rc0 prints "Skipped patch" all4 files. make configure rc0 (BR2_PACKAGE_PLYMOUTH=y after). make -C buildroot plymouth rc0 (already built .stamp_built present). git status only M patches/buildroot/0005-plymouth.patch (1 file +26/-19). No git ops.
+Report: Upstream 2026.08.2 NO plymouth package (tar listing grep rc1) patch correctly CREATES files. Old0005 defects a/buildroot/package/... prefixes (all other patches a/package/... strip -p1 relative buildroot/) duplicate source "package/plymouth/Config.in" line (context already contained) missing tree hand-edit -Dboot-tty=/dev/tty7→/dev/tty1. Regenerated temp git repo (upstream package/Config.in→+plymouth line after pixman + byte-copied tree plymouth/{Config.in,plymouth.mk,plymouth.hash}) tty1 folded patch paths uniformly a/package/.... Risk/mechanism pre-existing outside partition root Makefile:19 git -C buildroot apply discovers parent repo every patch (0003 verified too) "Skipped" rc0 configure loop no-op tree state hand-applied 0005 now correct proper apply semantics but make iso pristine buildroot still not apply any patch until Makefile loop gains --directory/GIT_CEILING/patch -p1 handling → MANAGER QUEUE fix-makefile-patch-loop task.
+
+Reply: report first (facts, commands, counts), then exactly:
+Agent: f1
+Status: PASS | incomplete
+Evidence: <commands and pass/fail/skip counts, or sources>
+Report: <findings, files, risks>
+
