@@ -1,0 +1,12 @@
+{
+  "task": "settings-bluetooth",
+  "stages": [
+    {"name": "implement", "parallel": false, "agents": [
+      {"id": "i1", "angle": "settings Bluetooth page real bluetoothctl power scan list"}
+    ]},
+    {"name": "verify", "parallel": true, "agents": [
+      {"id": "v1", "angle": "claims against code tests tampering"},
+      {"id": "v2", "angle": "behaviour under bluetooth absent adapter off scan timeout"}
+    ]}
+  ]
+}

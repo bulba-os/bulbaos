@@ -1,0 +1,12 @@
+{
+  "task": "t0-boot-picker",
+  "stages": [
+    {"name": "implement", "parallel": false, "agents": [
+      {"id": "i1", "angle": "boot hotplug max-refresh picker interlaced-aware log source"}
+    ]},
+    {"name": "verify", "parallel": true, "agents": [
+      {"id": "v1", "angle": "claims against code tests tampering"},
+      {"id": "v2", "angle": "behaviour under preferred current saved precedence fixtures"}
+    ]}
+  ]
+}

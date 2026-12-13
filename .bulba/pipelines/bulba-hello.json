@@ -1,0 +1,12 @@
+{
+  "task": "bulba-hello-app",
+  "stages": [
+    {"name": "implement", "parallel": false, "agents": [
+      {"id": "i1", "angle": "bulba-hello novice welcome GTK Adwaita app desktop file"}
+    ]},
+    {"name": "verify", "parallel": true, "agents": [
+      {"id": "v1", "angle": "claims against code tests tampering"},
+      {"id": "v2", "angle": "behaviour under missing links first-run only close"}
+    ]}
+  ]
+}

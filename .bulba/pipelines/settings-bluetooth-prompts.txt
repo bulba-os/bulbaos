@@ -1,0 +1,22 @@
+===== stage 0 'implement' - agent i1 (1 of 1) =====
+Dispatch as: bulba-implementer (fresh context)
+Task settings-bluetooth - stage 0 'implement' (serial) - agent i1 (1 of 1)
+
+ANGLE: settings Bluetooth page real bluetoothctl power scan list
+You own only this angle. Other agents cover different angles; do not duplicate them.
+
+RULES
+- Exactly one task, smallest diff. No git commit, push, reset, or checkout.
+- Test-first where practical; run the task's tests and read the real output.
+- Do not tick the plan. Report files, commands, counts, risks.
+- If blocked, stop and name the missing fact.
+
+PREVIOUS STAGE REPORTS (inputs; do not re-derive them)
+none (first stage)
+
+Reply: report first (facts, commands, counts), then exactly:
+Agent: i1
+Status: PASS | incomplete
+Evidence: <commands and pass/fail/skip counts, or sources>
+Report: <findings, files, risks>
+
