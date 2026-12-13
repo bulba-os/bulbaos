@@ -1,0 +1,8 @@
+# m06-splash-cleanup i1 (general) — implementer report
+
+Facts only de/bulba-splash/src/main.rs changed (+100/-2) no README exists crate (Cargo.toml src/ only) Fake (started.elapsed().as_secs_f32()/6.0) deleted progress now merged_progress(progress, read_progress()) polling /run/bulba/splash-progress each50ms loop iteration parse_progress copied bulba-comp splash.rs:87-97 (trim finite clamp0..=100) monotonic via merged_progress Missing/garbage/lower→no regression never-valid→None→static0-fill bar no fabricated % Hard-cap20s started.elapsed()<duration retained (exit only not progress) Top doc comment retired fallback comp splash owns critical path stages10->30->60->90->100 contract plot deferred Dumb-buffer renderer otherwise untouched Branch develop no git ops df /home45G avail /tmp tmpfs100% full (sccache/file-write ENOSPC worked around no-write missing-file test RUSTC_WRAPPER=).
+
+Agent: i1
+Status: PASS
+Evidence: cargo test -p bulba-splash (RUSTC_WRAPPER=)4 passed0 failed0 ignored (1 existing+3 new parse clamp/garbage monotonic+missing-indeterminate missing-file-reads-None) cargo check -p bulba-splash ok (2 pre-existing forget-Copy warnings) grep 6.0|as_secs_f32|/ 6 main.rs=no matches grep splash-progress|parse_progress|merged_progress present main.rs:37,213,231,302.
+Report Contract main.rs:1-23,37,213-238,298-306 Deferred plot task (exact separate outside partition) add series extraction to test/boot-timeline.py sampling /run/bulba/splash-progress stages against boot time emit progress-vs-time plot harness output this crate writes no series data Risks /tmp tmpfs full host (env affects sccache/new tmp files not code) polling re-reads file every loop iteration like comp polls per render.
