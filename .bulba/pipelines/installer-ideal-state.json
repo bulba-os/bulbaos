@@ -21,6 +21,11 @@
       "status": "done",
       "verdict": "PASS",
       "report": ".bulba/pipelines/installer-ideal-f1.md"
+    },
+    "f2": {
+      "status": "pending",
+      "verdict": "",
+      "report": ""
     }
   }
 }
