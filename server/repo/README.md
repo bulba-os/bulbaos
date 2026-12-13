@@ -42,14 +42,15 @@ BULBA_REPO_KEY=/srv/keys/community.key \
 server/repo/publish.sh --dry-run /srv/bulba-repo official x86_64 ./out-packages
 ```
 
-- Positional form: `publish.sh [--dry-run] <repo-root> <channel> <arch>
-  <incoming>...`, where each `<incoming>` is a directory of `.bulb`
+- Positional form: `publish.sh [--dry-run] [--break-lock] <repo-root>
+  <channel> <arch> <incoming>...`, where each `<incoming>` is a directory of `.bulb`
   files or a single `.bulb` file. Packages already live in the channel
   dir are carried forward; every publish regenerates the full index.
 - `BULBA_REPO_KEY` (required unless `--dry-run`): path to the 32-byte
   Ed25519 seed as 64 hex chars, written by `bulb-dev keygen`. Never
   hardcoded, never committed, and a key path inside `<repo-root>` is
-  refused. Missing/bad key exits nonzero before anything is staged.
+  refused. Missing/bad key exits nonzero before anything is written
+  (not even an empty `<channel>/` dir).
 - `BULBA_DEV` (optional): bulb-dev path. Default `$PATH`, then
   `../../build/bulb-dev`, then `rust/target/{release,debug}/bulb-dev`
   relative to this script.
@@ -64,7 +65,11 @@ server/repo/publish.sh --dry-run /srv/bulba-repo official x86_64 ./out-packages
    exist and are non-empty, key present and 64-hex, bulb-dev found.
    Any failure exits nonzero with the live dir untouched.
 2. Lock: create `<repo-root>/<channel>/.<arch>.publish.lock`
-   (atomic `mkdir`); a second concurrent publisher is refused.
+   (atomic `mkdir`) and record the owner pid in `<lock>/pid`; a second
+   concurrent publisher is refused. If the lock already exists, the
+   holder pid and lock age are reported: a live pid means a publisher
+   is running; a dead pid (SIGKILL/power loss) is reported as stale
+   with exact recovery commands (see below).
 3. Stage: `mktemp -d` a `<channel>/.<arch>.tmp.XXXXXX` dir on the same
    filesystem as the live dir. Copy all live files, then incoming
    `.bulb` files under their existing names. Same name + same bytes =
@@ -105,18 +110,31 @@ server/repo/publish.sh --dry-run /srv/bulba-repo official x86_64 ./out-packages
 | Same file name, different bytes (vs live or within batch) | staging copy |
 | Same `name+version+arch`, different BLAKE3 (vs live index or in batch) | step 5 |
 | Corrupt `.bulb` (unreadable meta) | `bulb-dev repo-add` |
-| Another publisher holds the lock; leftover `.old` from a killed swap | lock/swap |
+| Another publisher holds the lock (stale lock: use `--break-lock`); leftover `.old` from a killed swap | lock/swap |
 | Live dir contains a subdir or symlink | preflight |
 
 ### Recovery after SIGKILL / power loss mid-publish
 
 `cleanup` (trap) removes staging + lock on normal errors and on
 SIGINT/SIGTERM. SIGKILL and power loss cannot run the trap, so
-leftovers are possible; none of them is ever served:
+leftovers are possible; none of them is ever served. The next publish
+detects them and refuses with the holder pid, the lock age, and exact
+recovery commands:
 
-- Killed before the swap: live dir is intact. Leftover
-  `.<arch>.tmp.XXXXXX` staging and the `.publish.lock` dir are inert —
-  after confirming no publisher is running, delete both and republish.
+- Preferred: rerun the same command with `--break-lock`. It removes
+  the lock and any leftover `.<arch>.tmp.*` staging dirs, but only
+  after re-checking that the recorded holder pid is not running. It
+  refuses while that pid is alive (stop the publisher first) and when
+  the lock has no recorded pid (confirm with `ps`, then remove it
+  manually).
+- Manual: after confirming no publisher is running,
+  `rm -rf <channel>/.<arch>.publish.lock <channel>/.<arch>.tmp.*` and
+  republish.
+
+Leftover-specific notes:
+
+- Killed before the swap: live dir is intact; the staging + lock
+  leftovers are inert.
 - Killed between the two swap renames: `<arch>` is missing and
   `.<arch>.old.$$` holds the previous complete dir. Restore with
   `mv <channel>/.<arch>.old.$$ <channel>/<arch>`, remove the lock and
@@ -124,7 +142,8 @@ leftovers are possible; none of them is ever served:
   dir contains a complete `index.json` + `index.json.sig`, it can be
   renamed into place instead — but restoring `.old` is the safe path.)
 - A leftover `.<arch>.old.*` blocks new publishes until removed or
-  restored, by design.
+  restored, by design; `--break-lock` never touches it because it may
+  hold the only complete copy of the channel.
 
 ## Serving
 

@@ -11,7 +11,7 @@ set -euo pipefail
 usage() {
     cat <<'EOF'
 usage:
-  publish.sh [--dry-run] <repo-root> <channel> <arch> <incoming>...
+  publish.sh [--dry-run] [--break-lock] <repo-root> <channel> <arch> <incoming>...
 
   <repo-root>   static tree root; live dir is <repo-root>/<channel>/<arch>/
   <channel>     official | community
@@ -30,6 +30,9 @@ environment:
                   ../../rust/target/{release,debug}/bulb-dev.
 
   --dry-run     print the publish plan; performs zero writes.
+  --break-lock  if the publish lock is stale (its recorded holder pid is
+                not running), remove it and leftover staging dirs, then
+                publish. Refuses while the holder pid is alive.
 
 example:
   BULBA_REPO_KEY=/srv/keys/official.key \
@@ -71,12 +74,14 @@ find_bulb_dev() {
 }
 
 dry_run=0
+break_lock=0
 positional=()
 seen_dd=0
 for arg in "$@"; do
     if [ "$seen_dd" -eq 0 ]; then
         case "$arg" in
             --dry-run) dry_run=1 ;;
+            --break-lock) break_lock=1 ;;
             -h | --help) usage; exit 0 ;;
             --) seen_dd=1 ;;
             -*) die "unknown option: $arg (see --help)" ;;
@@ -196,7 +201,7 @@ if [ "$dry_run" -eq 1 ]; then
 fi
 
 # --- preflight (read-only; failures here leave everything untouched) ------
-for cmd in python3 sha256sum sync; do
+for cmd in python3 sha256sum sync realpath; do
     command -v "$cmd" >/dev/null 2>&1 || die "required command not found: $cmd"
 done
 
@@ -210,15 +215,16 @@ key_hex=$(tr -d '[:space:]' <"$BULBA_REPO_KEY")
 if [ -e "$repo_root" ] && [ ! -d "$repo_root" ]; then
     die "repo-root exists and is not a directory: $repo_root"
 fi
-mkdir -p -- "$parent" || die "cannot create $parent"
 
-# The signing key must never live inside the tree being served.
-repo_abs=$(CDPATH='' cd -- "$repo_root" && pwd -P)
-key_dir=$(CDPATH='' cd -- "$(dirname -- "$BULBA_REPO_KEY")" && pwd -P)
-key_abs="$key_dir/$(basename -- "$BULBA_REPO_KEY")"
+# The signing key must never live inside the tree being served. Resolved
+# and checked before any mkdir so a key error performs zero writes.
+repo_abs=$(realpath -m -- "$repo_root") || die "cannot resolve repo-root: $repo_root"
+key_abs=$(realpath -m -- "$BULBA_REPO_KEY") || die "cannot resolve signing key: $BULBA_REPO_KEY"
 case "$key_abs" in
     "$repo_abs"/*) die "signing key is inside repo-root (refused): $key_abs" ;;
 esac
+
+mkdir -p -- "$parent" || die "cannot create $parent"
 
 if [ -d "$live" ]; then
     stray=$(find "$live" -mindepth 1 ! -type f -print -quit)
@@ -233,6 +239,7 @@ cleanup() {
         rm -rf -- "$STAGING" 2>/dev/null || true
     fi
     if [ -n "$LOCK_DIR" ] && [ -d "$LOCK_DIR" ]; then
+        rm -f -- "$LOCK_DIR/pid" 2>/dev/null || true
         rmdir -- "$LOCK_DIR" 2>/dev/null || true
     fi
 }
@@ -241,10 +248,71 @@ trap 'exit 130' INT
 trap 'exit 143' TERM
 
 lock_path="$parent/.${arch}.publish.lock"
-mkdir -- "$lock_path" 2>/dev/null || die "publish lock exists: $lock_path (another publisher running, or stale after SIGKILL/power loss - see README recovery)"
+lock_age_seconds() {
+    local mtime
+    mtime=$(stat -c %Y -- "$lock_path" 2>/dev/null) || mtime=0
+    if [ "$mtime" -gt 0 ]; then
+        printf '%s' $(( $(date +%s) - mtime ))
+    else
+        printf '0'
+    fi
+}
+lock_pid_of() {
+    [ -f "$lock_path/pid" ] || return 0
+    tr -dc '0-9' <"$lock_path/pid" 2>/dev/null || true
+}
+
+if ! mkdir -- "$lock_path" 2>/dev/null; then
+    [ -d "$lock_path" ] || die "cannot create lock dir: $lock_path"
+    held_pid=$(lock_pid_of)
+    held_age=$(lock_age_seconds)
+    held_alive=0
+    if [ -n "$held_pid" ] && kill -0 "$held_pid" 2>/dev/null; then
+        held_alive=1
+    fi
+    # nullglob is on: no staging leftovers -> empty array.
+    leftover_dirs=("$parent"/."$arch".tmp.*)
+    if [ "$held_alive" -eq 1 ]; then
+        die "publish lock held by running pid $held_pid (age ${held_age}s): $lock_path
+  another publisher is running; if it is hung, stop it first (kill $held_pid), then rerun with --break-lock
+  (--break-lock never removes a lock whose holder pid is still running)"
+    fi
+    if [ -z "$held_pid" ]; then
+        holder="no holder pid recorded"
+    else
+        holder="holder pid $held_pid is not running"
+    fi
+    if [ "$break_lock" -eq 1 ]; then
+        [ -n "$held_pid" ] || die "--break-lock refused: lock has no holder pid: $lock_path (if no publisher runs, remove it manually: rm -rf -- $lock_path)"
+        # Re-check right before removing: never break a lock that just came alive.
+        now_pid=$(lock_pid_of)
+        if [ "$now_pid" != "$held_pid" ] || kill -0 "$now_pid" 2>/dev/null; then
+            die "--break-lock aborted: lock changed while checking; retry when no publisher is running"
+        fi
+        rm -rf -- "$lock_path" || die "cannot remove stale lock: $lock_path"
+        for d in "${leftover_dirs[@]}"; do
+            rm -rf -- "$d" || die "cannot remove stale staging dir: $d"
+            printf 'removed stale staging dir: %s\n' "$d"
+        done
+        printf 'removed stale publish lock: %s (%s, age %ss)\n' "$lock_path" "$holder" "$held_age"
+        mkdir -- "$lock_path" 2>/dev/null || die "cannot create lock dir after --break-lock: $lock_path"
+    else
+        printf 'publish.sh: stale publish lock: %s (%s, age %ss)\n' "$lock_path" "$holder" "$held_age" >&2
+        printf 'publish.sh: if no publisher is running, recover with one of:\n' >&2
+        printf 'publish.sh:   publish.sh --break-lock <same arguments>\n' >&2
+        printf 'publish.sh:   rm -rf -- %q' "$lock_path" >&2
+        if [ "${#leftover_dirs[@]}" -gt 0 ]; then
+            printf ' %q' "${leftover_dirs[@]}" >&2
+        fi
+        printf '\n' >&2
+        die "refusing to publish while the lock exists: $lock_path"
+    fi
+fi
+
 # Only record ownership after a successful mkdir: cleanup must never
 # remove a lock held by another publisher.
 LOCK_DIR=$lock_path
+printf '%s\n' "$$" >"$lock_path/pid" || die "cannot record lock owner pid in $lock_path"
 
 for old_candidate in "$parent"/."$arch".old.*; do
     [ -e "$old_candidate" ] && die "leftover old dir from an interrupted swap: $old_candidate (see README recovery)"
