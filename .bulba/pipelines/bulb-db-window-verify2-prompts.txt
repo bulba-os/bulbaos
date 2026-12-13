@@ -1,0 +1,66 @@
+===== stage 2 'verify' - agent v1 (1 of 2) =====
+Dispatch as: bulba-reviewer (fresh context, read-only)
+Task bulb-db-window - stage 2 'verify' (parallel) - agent v1 (1 of 2)
+
+ANGLE: claims against code tests tampering
+You own only this angle. Other agents cover different angles; do not duplicate them.
+
+RULES
+- Read-only: never edit, fix, or commit.
+- Run every command yourself. No claim counts without fresh output in your reply.
+- Do not weaken, skip, delete, or xfail a test or fixture.
+- A missing acceptance check is ISSUES. If evidence is unavailable, return incomplete.
+- incomplete does not count as a pass; the stage stays open.
+
+PREVIOUS STAGE REPORTS (claims to verify, not truth)
+### f1 - reconcile ordering dir sync commit result load reconcile
+# bulb-db-window fix f1 — implementer report
+
+Files changed (partition only): rust/src/install.rs, rust/src/pkg.rs, rust/src/bin/bulb.rs, rust/src/tui.rs. No git ops. Disk 71G avail before/after.
+Fixes: (1) reconcile_startup journal branch removes pending (synced) before pkg::recover(). (2) finish_transaction syncs state.json parent after db::save before pending removal. (3) write-pending error path removes pending (checked) before rollback; removal failure leaks tx via mem::forget so Drop cannot clear journal over surviving pending. (4) Transaction::commit() -> Result<()>: clears journal before dropping backups; clear failure mem::forget(self) keeps backup tempdirs on disk returns Err context; install finish_transaction + pkg extract_package propagate ?. (5) reconcile_startup pub; called before db::load bin/bulb.rs catch-all + tui.rs run/pick. (6) Panic-unwind residual documented write_pending_state (release panic=abort mitigates; no Drop redesign).
+Ordering proof per cut: reconcile cut after pending removal before/during recover journal still present pending gone next startup re-runs recover old DB wins. Normal finish cut after db save + parent sync before pending removal journal absent + pending present promotion idempotent new DB wins. Write-pending failure pending gone before rollback clears journal or journal preserved removal fails. Commit clear failure journal present backups intact pending retained caller next startup journal branch discards pending then recovers backups. Never journal-absent+pending+rolled-back across startups.
+
+Agent: f1
+Status: PASS
+Evidence: Red cargo test --release reconcile_removes_pending_before_recover_attempt FAILED (0 passed 1 failed "pending must be removed before recover"). Green cargo test --release install:: 23 passed pkg:: 11 passed. Full cd rust && cargo test --release lib67 passed bulb bin0 bulb-dev3 passed doc0 total70 passed 0 failed 0 ignored (baseline67+3 new) EXIT=0. cargo fmt -- --check 4 touched files FMT_EXIT=0 (included 2 pre-existing formatting hunks bin/bulb.rs install.rs formatting only).
+Report: New tests reconcile_removes_pending_before_recover_attempt (corrupt journal makes recover fail asserts pending already gone journal preserved) pkg commit_clears_journal_and_drops_backups pkg commit_clear_failure_keeps_backups_and_returns_err (readonly tx dir 0o500 forces clear failure asserts Err journal present new file not rolled back backup content intact). Risks deliberately left commit failure leaks Transaction struct by design until process exit/recovery panic-unwind window non-release builds documented pending write not fixed partition cross-process locking unchanged.
+
+Reply: findings first (path:line, what breaks, why), then exactly:
+Agent: v1
+Status: PASS | ISSUES | incomplete
+Evidence: <commands and pass/fail/skip counts>
+Issues: <numbered list, or none>
+
+===== stage 2 'verify' - agent v2 (2 of 2) =====
+Dispatch as: bulba-verifier (fresh context, read-only)
+Task bulb-db-window - stage 2 'verify' (parallel) - agent v2 (2 of 2)
+
+ANGLE: behaviour under power cut between commit db save
+You own only this angle. Other agents cover different angles; do not duplicate them.
+
+RULES
+- Read-only: never edit, fix, or commit.
+- Run every command yourself. No claim counts without fresh output in your reply.
+- Do not weaken, skip, delete, or xfail a test or fixture.
+- A missing acceptance check is ISSUES. If evidence is unavailable, return incomplete.
+- incomplete does not count as a pass; the stage stays open.
+
+PREVIOUS STAGE REPORTS (claims to verify, not truth)
+### f1 - reconcile ordering dir sync commit result load reconcile
+# bulb-db-window fix f1 — implementer report
+
+Files changed (partition only): rust/src/install.rs, rust/src/pkg.rs, rust/src/bin/bulb.rs, rust/src/tui.rs. No git ops. Disk 71G avail before/after.
+Fixes: (1) reconcile_startup journal branch removes pending (synced) before pkg::recover(). (2) finish_transaction syncs state.json parent after db::save before pending removal. (3) write-pending error path removes pending (checked) before rollback; removal failure leaks tx via mem::forget so Drop cannot clear journal over surviving pending. (4) Transaction::commit() -> Result<()>: clears journal before dropping backups; clear failure mem::forget(self) keeps backup tempdirs on disk returns Err context; install finish_transaction + pkg extract_package propagate ?. (5) reconcile_startup pub; called before db::load bin/bulb.rs catch-all + tui.rs run/pick. (6) Panic-unwind residual documented write_pending_state (release panic=abort mitigates; no Drop redesign).
+Ordering proof per cut: reconcile cut after pending removal before/during recover journal still present pending gone next startup re-runs recover old DB wins. Normal finish cut after db save + parent sync before pending removal journal absent + pending present promotion idempotent new DB wins. Write-pending failure pending gone before rollback clears journal or journal preserved removal fails. Commit clear failure journal present backups intact pending retained caller next startup journal branch discards pending then recovers backups. Never journal-absent+pending+rolled-back across startups.
+
+Agent: f1
+Status: PASS
+Evidence: Red cargo test --release reconcile_removes_pending_before_recover_attempt FAILED (0 passed 1 failed "pending must be removed before recover"). Green cargo test --release install:: 23 passed pkg:: 11 passed. Full cd rust && cargo test --release lib67 passed bulb bin0 bulb-dev3 passed doc0 total70 passed 0 failed 0 ignored (baseline67+3 new) EXIT=0. cargo fmt -- --check 4 touched files FMT_EXIT=0 (included 2 pre-existing formatting hunks bin/bulb.rs install.rs formatting only).
+Report: New tests reconcile_removes_pending_before_recover_attempt (corrupt journal makes recover fail asserts pending already gone journal preserved) pkg commit_clears_journal_and_drops_backups pkg commit_clear_failure_keeps_backups_and_returns_err (readonly tx dir 0o500 forces clear failure asserts Err journal present new file not rolled back backup content intact). Risks deliberately left commit failure leaks Transaction struct by design until process exit/recovery panic-unwind window non-release builds documented pending write not fixed partition cross-process locking unchanged.
+
+Reply: findings first (path:line, what breaks, why), then exactly:
+Agent: v2
+Status: PASS | ISSUES | incomplete
+Evidence: <commands and pass/fail/skip counts>
+Issues: <numbered list, or none>
+
