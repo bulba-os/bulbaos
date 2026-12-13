@@ -38,7 +38,6 @@ impl Bootloader {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Page {
     Welcome,
-    Disk,
     Confirm,
 }
 
@@ -46,7 +45,6 @@ impl Page {
     fn name(self) -> &'static str {
         match self {
             Self::Welcome => "welcome",
-            Self::Disk => "disk",
             Self::Confirm => "confirm",
         }
     }
@@ -54,8 +52,21 @@ impl Page {
     fn title(self) -> &'static str {
         match self {
             Self::Welcome => "Welcome",
-            Self::Disk => "Disk",
             Self::Confirm => "Confirm",
+        }
+    }
+
+    fn next(self) -> Self {
+        match self {
+            Self::Welcome => Self::Confirm,
+            Self::Confirm => Self::Confirm,
+        }
+    }
+
+    fn previous(self) -> Self {
+        match self {
+            Self::Welcome => Self::Welcome,
+            Self::Confirm => Self::Welcome,
         }
     }
 }
@@ -120,6 +131,34 @@ fn is_vm() -> bool {
                 .any(|name| product.contains(name))
         })
         .unwrap_or(false)
+}
+
+/// The disk row to preselect. Exactly one physical disk is the only case
+/// where the choice is unambiguous, so Continue works with zero input.
+/// Several disks stay an explicit choice; none disables Continue.
+fn preselect_disk(found: &[Disk]) -> Option<usize> {
+    (found.len() == 1).then_some(0)
+}
+
+#[cfg(test)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Click {
+    SelectDisk,
+    Continue,
+    Install,
+}
+
+/// Pointer clicks from launch to the install starting, one entry per click.
+/// A sole disk is already selected, so it costs no click; several disks need
+/// one explicit choice first. Zero disks cannot start. No step takes typed
+/// text, so the flow always needs zero typed characters.
+#[cfg(test)]
+fn clicks_to_install(disk_count: usize) -> Vec<Click> {
+    match disk_count {
+        0 => Vec::new(),
+        1 => vec![Click::Continue, Click::Install],
+        _ => vec![Click::SelectDisk, Click::Continue, Click::Install],
+    }
 }
 
 fn installer_command(disk: &str, bootloader: Bootloader) -> Command {
@@ -230,34 +269,36 @@ fn accent_fg(accent: &str) -> &'static str {
     if luminance > 0.55 { "black" } else { "white" }
 }
 
-fn primary_action(
-    page: Page,
-    has_disk: bool,
-    understood: bool,
-    complete: bool,
-) -> (&'static str, bool) {
+fn primary_action(page: Page, has_disk: bool, complete: bool) -> (&'static str, bool) {
     if complete {
         return ("Close", true);
     }
     match page {
-        Page::Confirm => ("Install", has_disk && understood),
-        Page::Disk => ("Continue", has_disk),
-        Page::Welcome => ("Continue", true),
+        Page::Confirm => ("Erase & Install", has_disk),
+        Page::Welcome => ("Continue", has_disk),
     }
 }
 
 fn update_footer(
     page: Page,
     has_disk: bool,
-    understood: bool,
     complete: bool,
     back: &gtk::Button,
     primary: &gtk::Button,
 ) {
     back.set_visible(page != Page::Welcome && !complete);
-    let (label, sensitive) = primary_action(page, has_disk, understood, complete);
+    let (label, sensitive) = primary_action(page, has_disk, complete);
     primary.set_label(label);
     primary.set_sensitive(sensitive);
+}
+
+/// Maps BULBA_INSTALLER_PAGE to a page. 1 was the old Disk page, now merged
+/// into Welcome, so 0 and 1 land on Welcome and 2+ on Confirm.
+fn page_from_env(value: Option<&str>) -> Page {
+    match value.and_then(|value| value.parse::<usize>().ok()).unwrap_or(0) {
+        2.. => Page::Confirm,
+        _ => Page::Welcome,
+    }
 }
 
 fn main() -> glib::ExitCode {
@@ -280,10 +321,11 @@ fn main() -> glib::ExitCode {
         }
         // Surfaces and buttons keep Adwaita defaults (@window_bg_color,
         // @card_bg_color, @headerbar_bg_color); only accent/error are themed.
+        // The focus rules keep keyboard focus visible on buttons and rows.
         let accent = load_palette_accent(theme_mode.trim() == "light");
         let css = gtk::CssProvider::new();
         css.load_from_data(&format!(
-            "@define-color accent_bg_color {};\n@define-color accent_color @accent_bg_color;\n@define-color accent_fg_color {};\n.error {{ color: @error_color; }}\n.bulba-warning > revealer > widget {{ background-color: @error_bg_color; color: @error_fg_color; }}\n",
+            "@define-color accent_bg_color {};\n@define-color accent_color @accent_bg_color;\n@define-color accent_fg_color {};\n.error {{ color: @error_color; }}\n.bulba-warning > revealer > widget {{ background-color: @error_bg_color; color: @error_fg_color; }}\nbutton:focus, row:focus {{ outline-color: @accent_bg_color; outline-style: solid; outline-width: 2px; outline-offset: -2px; }}\n",
             accent,
             accent_fg(&accent)
         ));
@@ -311,36 +353,10 @@ fn main() -> glib::ExitCode {
         stack.set_vexpand(true);
         toolbar.set_content(Some(&stack));
 
-        let welcome = gtk::Box::new(gtk::Orientation::Vertical, 18);
-        welcome.set_halign(gtk::Align::Center);
-        welcome.set_valign(gtk::Align::Center);
-        welcome.set_margin_start(40);
-        welcome.set_margin_end(40);
-        let welcome_title = gtk::Label::new(Some("Welcome to BulbaOS"));
-        welcome_title.add_css_class("title-1");
-        let welcome_text = gtk::Label::new(Some(
-            "Choose a disk to install BulbaOS, then finish setup on first boot.",
-        ));
-        welcome_text.add_css_class("dim-label");
-        welcome_text.set_wrap(true);
-        welcome_text.set_max_width_chars(48);
-        welcome_text.set_justify(gtk::Justification::Center);
-        welcome.append(&logo());
-        welcome.append(&welcome_title);
-        welcome.append(&welcome_text);
-        if is_vm() {
-            let vm = gtk::Label::new(Some("Virtual machine detected. Try BulbaOS on real hardware, too."));
-            vm.add_css_class("dim-label");
-            vm.set_wrap(true);
-            vm.set_max_width_chars(48);
-            vm.set_justify(gtk::Justification::Center);
-            welcome.append(&vm);
-        }
-        stack.add_titled(&welcome, Some("welcome"), "Welcome");
-
         let selected = Rc::new(RefCell::new(None::<Disk>));
         let page = Rc::new(Cell::new(Page::Welcome));
         let complete = Rc::new(Cell::new(false));
+        let busy = Rc::new(Cell::new(false));
         let advanced_window = adw::PreferencesWindow::builder()
             .title("Advanced")
             .default_width(520)
@@ -373,18 +389,18 @@ fn main() -> glib::ExitCode {
             advanced_window.set_transient_for(Some(&advanced_parent));
             advanced_window.present();
         });
-        // Consent keeps the original CheckButton state/gating; the
-        // ActionRow is its activatable widget, so row clicks toggle it.
-        let understood_box = gtk::CheckButton::new();
-        let consent_row = adw::ActionRow::builder()
-            .title("I understand")
-            .activatable_widget(&understood_box)
-            .build();
-        consent_row.add_suffix(&understood_box);
+
+        // The confirmation page names the disk and is the only consent: its
+        // single Erase & Install button is the destructive action itself.
         let confirm_group = adw::PreferencesGroup::new();
         confirm_group.set_title("Confirm installation");
         confirm_group.set_description(Some("Go back and choose a disk to continue."));
-        confirm_group.add(&consent_row);
+        let whole_disk_row = adw::ActionRow::builder()
+            .title("Whole disk only")
+            .subtitle("BulbaOS cannot shrink a disk or install next to another OS. The entire disk is erased.")
+            .build();
+        whole_disk_row.add_prefix(&gtk::Image::from_icon_name("dialog-warning-symbolic"));
+        confirm_group.add(&whole_disk_row);
         let error_label = gtk::Label::new(None);
         error_label.add_css_class("error");
         error_label.set_wrap(true);
@@ -396,10 +412,11 @@ fn main() -> glib::ExitCode {
         let primary = gtk::Button::with_label("Continue");
         primary.add_css_class("suggested-action");
 
-        let disk_page = adw::PreferencesPage::new();
         let disk_group = adw::PreferencesGroup::new();
         disk_group.set_title("Choose a disk");
-        disk_group.set_description(Some("The selected disk will be erased. Other disks stay untouched."));
+        disk_group.set_description(Some(
+            "BulbaOS installs on one whole disk. The selected disk will be erased; other disks stay untouched.",
+        ));
         let found = Rc::new(disks());
         let disk_list = Rc::new(RefCell::new(None::<gtk::ListBox>));
         if found.is_empty() {
@@ -423,7 +440,6 @@ fn main() -> glib::ExitCode {
             let selected_row = selected.clone();
             let found_row = found.clone();
             let confirm_group_row = confirm_group.clone();
-            let understood_row = understood_box.clone();
             let back_row = back.clone();
             let primary_row = primary.clone();
             let page_row = page.clone();
@@ -432,34 +448,76 @@ fn main() -> glib::ExitCode {
             list.connect_row_activated(move |_, _| primary_activate.emit_clicked());
             list.connect_row_selected(move |_, row| {
                 let Some(row) = row else {
+                    *selected_row.borrow_mut() = None;
+                    update_footer(
+                        page_row.get(),
+                        false,
+                        complete_row.get(),
+                        &back_row,
+                        &primary_row,
+                    );
                     return;
                 };
                 let Some(disk) = found_row.get(row.index() as usize).cloned() else {
                     return;
                 };
-                confirm_group_row.set_title(&format!("Erase {}?", disk.model));
+                confirm_group_row.set_title(&format!("Erase {}?", disk.device));
                 confirm_group_row.set_description(Some(&format!(
-                    "All data on {} ({}) will be permanently erased.",
-                    disk.device, disk.size
+                    "{} · {}. This erases the entire disk, including any other operating system and all personal files on it.",
+                    disk.model, disk.size
                 )));
                 *selected_row.borrow_mut() = Some(disk);
-                understood_row.set_active(false);
                 update_footer(
                     page_row.get(),
                     true,
-                    false,
                     complete_row.get(),
                     &back_row,
                     &primary_row,
                 );
             });
+            if let Some(index) = preselect_disk(&found) {
+                list.select_row(list.row_at_index(index as i32).as_ref());
+            }
             disk_group.add(&list);
         }
-        disk_page.add(&disk_group);
-        stack.add_titled(&disk_page, Some("disk"), "Disk");
+
+        let welcome = gtk::Box::new(gtk::Orientation::Vertical, 18);
+        welcome.set_valign(gtk::Align::Center);
+        welcome.set_margin_start(24);
+        welcome.set_margin_end(24);
+        welcome.set_margin_top(24);
+        welcome.set_margin_bottom(24);
+        let hero = gtk::Box::new(gtk::Orientation::Vertical, 6);
+        hero.set_halign(gtk::Align::Center);
+        let welcome_title = gtk::Label::new(Some("Welcome to BulbaOS"));
+        welcome_title.add_css_class("title-1");
+        let welcome_text = gtk::Label::new(Some(
+            "Pick the disk to install on, then confirm the erase. Setup continues on first boot.",
+        ));
+        welcome_text.add_css_class("dim-label");
+        welcome_text.set_wrap(true);
+        welcome_text.set_max_width_chars(48);
+        welcome_text.set_justify(gtk::Justification::Center);
+        hero.append(&logo());
+        hero.append(&welcome_title);
+        hero.append(&welcome_text);
+        if is_vm() {
+            let vm = gtk::Label::new(Some("Virtual machine detected. Try BulbaOS on real hardware, too."));
+            vm.add_css_class("dim-label");
+            vm.set_wrap(true);
+            vm.set_max_width_chars(48);
+            vm.set_justify(gtk::Justification::Center);
+            hero.append(&vm);
+        }
+        welcome.append(&hero);
+        let disk_clamp = adw::Clamp::new();
+        disk_clamp.set_maximum_size(560);
+        disk_clamp.set_child(Some(&disk_group));
+        welcome.append(&disk_clamp);
+        stack.add_titled(&welcome, Some("welcome"), "Welcome");
 
         let warning = adw::Banner::new(
-            "The entire disk will be erased. Back up your files before continuing.",
+            "The entire disk will be erased, including any other operating system and all personal files. This cannot be undone.",
         );
         warning.add_css_class("bulba-warning");
         warning.set_revealed(true);
@@ -529,74 +587,74 @@ fn main() -> glib::ExitCode {
         footer.append(&buttons);
         toolbar.add_bottom_bar(&footer);
         window.set_content(Some(&toolbar));
+        // Enter activates the visible default action on every page.
+        window.set_default_widget(Some(&primary));
 
-        let understood = understood_box.clone();
-        let selected_footer = selected.clone();
-        let page_footer = page.clone();
-        let complete_footer = complete.clone();
-        let back_footer = back.clone();
-        let primary_footer = primary.clone();
-        understood_box.connect_toggled(move |checkbox| {
-            update_footer(
-                page_footer.get(),
-                selected_footer.borrow().is_some(),
-                checkbox.is_active(),
-                complete_footer.get(),
-                &back_footer,
-                &primary_footer,
-            );
-            if checkbox.is_active() && page_footer.get() == Page::Confirm {
-                primary_footer.grab_focus();
-            }
-        });
-
-        let back_page = page.clone();
-        let back_stack = stack.clone();
-        let back_title = window_title.clone();
-        let back_selected = selected.clone();
-        let back_understood = understood.clone();
-        let back_complete = complete.clone();
-        let back_button = back.clone();
-        let back_primary = primary.clone();
-        let back_disk_list = disk_list.clone();
-        back.connect_clicked(move |_| {
-            let previous = match back_page.get() {
-                Page::Confirm => Page::Disk,
-                Page::Disk => Page::Welcome,
-                Page::Welcome => Page::Welcome,
-            };
-            back_page.set(previous);
-            back_stack.set_visible_child_name(previous.name());
-            back_title.set_subtitle(previous.title());
-            update_footer(
-                previous,
-                back_selected.borrow().is_some(),
-                back_understood.is_active(),
-                back_complete.get(),
-                &back_button,
-                &back_primary,
-            );
-            match previous {
-                Page::Welcome => {
-                    back_primary.grab_focus();
+        let go_back: Rc<dyn Fn()> = Rc::new({
+            let back_page = page.clone();
+            let back_stack = stack.clone();
+            let back_title = window_title.clone();
+            let back_selected = selected.clone();
+            let back_complete = complete.clone();
+            let back_button = back.clone();
+            let back_primary = primary.clone();
+            let back_disk_list = disk_list.clone();
+            move || {
+                if back_page.get() == Page::Welcome {
+                    return;
                 }
-                Page::Disk => {
-                    if let Some(list) = back_disk_list.borrow().as_ref() {
+                let previous = back_page.get().previous();
+                back_page.set(previous);
+                back_stack.set_visible_child_name(previous.name());
+                back_title.set_subtitle(previous.title());
+                update_footer(
+                    previous,
+                    back_selected.borrow().is_some(),
+                    back_complete.get(),
+                    &back_button,
+                    &back_primary,
+                );
+                match (back_disk_list.borrow().as_ref(), back_selected.borrow().is_some()) {
+                    (Some(list), false) => {
                         list.grab_focus();
                     }
-                }
-                Page::Confirm => {
-                    back_understood.grab_focus();
+                    _ => {
+                        back_primary.grab_focus();
+                    }
                 }
             }
         });
+        let back_click = go_back.clone();
+        back.connect_clicked(move |_| back_click());
+
+        let escape = gtk::EventControllerKey::new();
+        let escape_page = page.clone();
+        let escape_complete = complete.clone();
+        let escape_busy = busy.clone();
+        let escape_back = go_back.clone();
+        let escape_window = window.clone();
+        escape.connect_key_pressed(move |_, key, _, _| {
+            if key != gtk::gdk::Key::Escape {
+                return glib::Propagation::Proceed;
+            }
+            if escape_busy.get() {
+                return glib::Propagation::Stop;
+            }
+            if escape_complete.get() || escape_page.get() == Page::Welcome {
+                escape_window.close();
+            } else {
+                escape_back();
+            }
+            glib::Propagation::Stop
+        });
+        window.add_controller(escape);
 
         let primary_page = page.clone();
         let primary_stack = stack.clone();
         let primary_title = window_title.clone();
         let primary_selected = selected.clone();
-        let primary_understood = understood.clone();
         let primary_complete = complete.clone();
+        let primary_busy = busy.clone();
         let primary_confirm_stack = confirm_stack.clone();
         let primary_spinner = spinner.clone();
         let primary_progress_log = progress_log.clone();
@@ -605,54 +663,40 @@ fn main() -> glib::ExitCode {
         let primary_back = back.clone();
         let primary_button = primary.clone();
         let primary_window = window.clone();
-        let primary_disk_list = disk_list.clone();
         let primary_bootloader = bootloader.clone();
         primary.connect_clicked(move |_| {
+            if primary_complete.get() {
+                primary_window.close();
+                return;
+            }
             match primary_page.get() {
                 Page::Welcome => {
-                    primary_page.set(Page::Disk);
-                    primary_stack.set_visible_child_name(Page::Disk.name());
-                    primary_title.set_subtitle(Page::Disk.title());
-                    update_footer(
-                        Page::Disk,
-                        primary_selected.borrow().is_some(),
-                        primary_understood.is_active(),
-                        primary_complete.get(),
-                        &primary_back,
-                        &primary_button,
-                    );
-                    if let Some(list) = primary_disk_list.borrow().as_ref() {
-                        list.grab_focus();
-                    }
-                }
-                Page::Disk => {
                     if primary_selected.borrow().is_none() {
                         return;
                     }
-                    primary_page.set(Page::Confirm);
-                    primary_stack.set_visible_child_name(Page::Confirm.name());
-                    primary_title.set_subtitle(Page::Confirm.title());
+                    let next = primary_page.get().next();
+                    primary_page.set(next);
+                    primary_stack.set_visible_child_name(next.name());
+                    primary_title.set_subtitle(next.title());
                     update_footer(
-                        Page::Confirm,
-                        primary_selected.borrow().is_some(),
-                        primary_understood.is_active(),
+                        next,
+                        true,
                         primary_complete.get(),
                         &primary_back,
                         &primary_button,
                     );
-                    primary_understood.grab_focus();
+                    // The stack switch re-runs the page focus chain, so grab
+                    // focus once it has settled.
+                    let focus_button = primary_button.clone();
+                    glib::idle_add_local_once(move || {
+                        focus_button.grab_focus();
+                    });
                 }
                 Page::Confirm => {
-                    if primary_complete.get() {
-                        primary_window.close();
-                        return;
-                    }
                     let Some(disk) = primary_selected.borrow().clone() else {
                         return;
                     };
-                    if !primary_understood.is_active() {
-                        return;
-                    }
+                    primary_busy.set(true);
                     primary_error.set_visible(false);
                     primary_confirm_stack.set_visible_child_name("progress");
                     primary_spinner.start();
@@ -670,7 +714,7 @@ fn main() -> glib::ExitCode {
                     let result_finished_log = primary_finished_log.clone();
                     let result_error = primary_error.clone();
                     let result_complete = primary_complete.clone();
-                    let result_understood = primary_understood.clone();
+                    let result_busy = primary_busy.clone();
                     let result_selected = primary_selected.clone();
                     let result_page = primary_page.clone();
                     let result_back = primary_back.clone();
@@ -684,6 +728,7 @@ fn main() -> glib::ExitCode {
                                 output: "The installer stopped unexpectedly.".to_string(),
                             },
                         };
+                        result_busy.set(false);
                         result_spinner.stop();
                         result_progress_log.set_text(&result.output);
                         if result.succeeded {
@@ -698,30 +743,24 @@ fn main() -> glib::ExitCode {
                         update_footer(
                             result_page.get(),
                             result_selected.borrow().is_some(),
-                            result_understood.is_active(),
                             result_complete.get(),
                             &result_back,
                             &result_button,
                         );
+                        result_button.grab_focus();
                         glib::ControlFlow::Break
                     });
                 }
             }
         });
 
-        let initial = std::env::var("BULBA_INSTALLER_PAGE")
-            .ok()
-            .and_then(|value| value.parse::<usize>().ok())
-            .unwrap_or(0)
-            .min(2);
-        let initial_page = [Page::Welcome, Page::Disk, Page::Confirm][initial];
+        let initial_page = page_from_env(std::env::var("BULBA_INSTALLER_PAGE").ok().as_deref());
         page.set(initial_page);
         stack.set_visible_child_name(initial_page.name());
         window_title.set_subtitle(initial_page.title());
         update_footer(
             initial_page,
             selected.borrow().is_some(),
-            understood.is_active(),
             complete.get(),
             &back,
             &primary,
@@ -729,16 +768,16 @@ fn main() -> glib::ExitCode {
 
         window.present();
         match initial_page {
-            Page::Welcome => {
-                primary.grab_focus();
-            }
-            Page::Disk => {
-                if let Some(list) = disk_list.borrow().as_ref() {
+            Page::Welcome => match (disk_list.borrow().as_ref(), selected.borrow().is_some()) {
+                (Some(list), false) => {
                     list.grab_focus();
                 }
-            }
+                _ => {
+                    primary.grab_focus();
+                }
+            },
             Page::Confirm => {
-                understood.grab_focus();
+                primary.grab_focus();
             }
         }
     });
@@ -783,31 +822,67 @@ mod tests {
     }
 
     #[test]
-    fn install_requires_a_disk_and_acknowledgement() {
+    fn sole_physical_disk_is_preselected() {
+        let single = parse_disks("/dev/vda QEMU HARDDISK 20G disk\n");
+        assert_eq!(single.len(), 1);
+        assert_eq!(preselect_disk(&single), Some(0));
+
+        // zram, loop and optical devices are filtered, so nothing is left.
+        let virtual_only =
+            parse_disks("/dev/zram0 62.7G disk\n/dev/loop0 64G disk\n/dev/sr0 1024M disk\n");
+        assert!(virtual_only.is_empty());
+        assert_eq!(preselect_disk(&virtual_only), None);
+
+        let multiple = parse_disks("/dev/sda A 1T disk\n/dev/nvme0n1 B 2T disk\n");
+        assert_eq!(multiple.len(), 2);
+        assert_eq!(preselect_disk(&multiple), None);
+        assert_eq!(preselect_disk(&[]), None);
+    }
+
+    #[test]
+    fn single_disk_install_needs_two_clicks_and_no_typing() {
+        assert_eq!(clicks_to_install(1), vec![Click::Continue, Click::Install]);
+        assert!(clicks_to_install(1).len() <= 2);
+        // Several disks keep the explicit choice, so they cost one more.
         assert_eq!(
-            primary_action(Page::Confirm, true, false, false),
-            ("Install", false)
+            clicks_to_install(2),
+            vec![Click::SelectDisk, Click::Continue, Click::Install]
         );
+        assert!(clicks_to_install(0).is_empty());
+    }
+
+    #[test]
+    fn primary_action_gates_on_disk() {
         assert_eq!(
-            primary_action(Page::Confirm, false, true, false),
-            ("Install", false)
-        );
-        assert_eq!(
-            primary_action(Page::Confirm, true, true, false),
-            ("Install", true)
-        );
-        assert_eq!(
-            primary_action(Page::Disk, false, false, false),
+            primary_action(Page::Welcome, false, false),
             ("Continue", false)
         );
         assert_eq!(
-            primary_action(Page::Welcome, false, false, false),
+            primary_action(Page::Welcome, true, false),
             ("Continue", true)
         );
         assert_eq!(
-            primary_action(Page::Confirm, true, true, true),
-            ("Close", true)
+            primary_action(Page::Confirm, false, false),
+            ("Erase & Install", false)
         );
+        assert_eq!(
+            primary_action(Page::Confirm, true, false),
+            ("Erase & Install", true)
+        );
+        assert_eq!(primary_action(Page::Confirm, true, true), ("Close", true));
+    }
+
+    #[test]
+    fn wizard_goes_welcome_then_confirm() {
+        assert_eq!(Page::Welcome.next(), Page::Confirm);
+        assert_eq!(Page::Confirm.previous(), Page::Welcome);
+        assert_eq!(page_from_env(None), Page::Welcome);
+        assert_eq!(page_from_env(Some("0")), Page::Welcome);
+        // 1 used to be the Disk page, merged into Welcome.
+        assert_eq!(page_from_env(Some("1")), Page::Welcome);
+        assert_eq!(page_from_env(Some("2")), Page::Confirm);
+        assert_eq!(page_from_env(Some("9")), Page::Confirm);
+        assert_eq!(page_from_env(Some("junk")), Page::Welcome);
     }
 
     #[test]
