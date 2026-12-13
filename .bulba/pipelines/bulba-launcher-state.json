@@ -1,6 +1,6 @@
 {
   "task": "bulba-launcher",
-  "stage": 3,
+  "stage": 4,
   "agents": {
     "i1": {
       "status": "done",
@@ -13,9 +13,9 @@
       "report": ".bulba/pipelines/bulba-launcher-v1f.md"
     },
     "v2": {
-      "status": "pending",
-      "verdict": "",
-      "report": ""
+      "status": "done",
+      "verdict": "PASS",
+      "report": ".bulba/pipelines/bulba-launcher-v2f.md"
     },
     "f1": {
       "status": "done",
