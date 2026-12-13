@@ -19,3 +19,7 @@ Agent: r25
 Status: PASS
 Evidence: read-only defconfig kernel/{mkconfig,config,linux-7.3.6/arch/arm64/{configs,Kconfig.platforms}} bulba-boot/{Cargo,.cargo/config,main,README} rust model/repo/recipe+bin defaults scripts mkiso/mkiso-uefi/build-uki/sign-secureboot buildroot mesa/systemd/refind/nvidia Config/mk mesa-25.3.5 tarball listing 224 asahi; opened buildroot manual + mesa asahi docs; 0 builds/edits disk23G develop fefe6e3.
 Report: feasible spike Buildroot/systemd-boot/bulb arch-generic right places upstream 7.3.6 arm64 defconfig Apple basics AGX DRM downstream-only Mesa25.3.5 ships AGX/Honeykrisp sources lacking Buildroot options bulba-boot only target-triple build; refined R02/R03/R04/R06/R08 files/tests/gates m1n1-vs-EDK2 patchset size fw licensing QEMU-vs-HW named unknowns.
+
+## Correction (macbook verify v1 ISSUES, 2026-12-13)
+1. bulba-boot main.rs line refs: the earlier refs 497-536 and 570-576 were never valid (beyond EOF at both reported commits). Correct refs: at report commit fefe6e3 (490 lines) load_image:381, start_image:397, initrd_options:441; at HEAD f9377c9 (522 lines) load_image:413, start_image:429, initrd_options:473. The substance (LoadImage/StartImage + initrd sidecar behaviour, "LoadImage/StartImage+initrd sidecar" in Local evidence) was verified correct by the verifier; only the citations were wrong.
+2. Mesa tarball path: the earlier path `dl/mesa3d/mesa-25.3.5.tar.xz` is missing the `buildroot/` prefix. Actual path: `buildroot/dl/mesa3d/mesa-25.3.5.tar.xz` (224 src/asahi count reproduced by the verifier).
