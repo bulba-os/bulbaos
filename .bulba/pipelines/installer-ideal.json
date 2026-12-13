@@ -32,6 +32,16 @@
       ]
     },
     {
+      "name": "fix3",
+      "parallel": false,
+      "agents": [
+        {
+          "id": "f3",
+          "angle": "double-click consent guard startup focus down back race"
+        }
+      ]
+    },
+    {
       "name": "verify",
       "parallel": true,
       "agents": [

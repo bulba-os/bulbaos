@@ -8,9 +8,9 @@
       "report": ".bulba/pipelines/installer-ideal-i1.md"
     },
     "v1": {
-      "status": "done",
-      "verdict": "PASS",
-      "report": ".bulba/pipelines/installer-ideal-v1f.md"
+      "status": "pending",
+      "verdict": "",
+      "report": ""
     },
     "v2": {
       "status": "pending",
@@ -26,6 +26,11 @@
       "status": "done",
       "verdict": "PASS",
       "report": ".bulba/pipelines/installer-ideal-f2.md"
+    },
+    "f3": {
+      "status": "pending",
+      "verdict": "",
+      "report": ""
     }
   }
 }

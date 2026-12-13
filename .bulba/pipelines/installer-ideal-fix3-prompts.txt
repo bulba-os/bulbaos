@@ -1,0 +1,28 @@
+===== stage 3 'fix3' - agent f3 (1 of 1) =====
+Dispatch as: bulba-implementer (fresh context)
+Task installer-ideal - stage 3 'fix3' (serial) - agent f3 (1 of 1)
+
+ANGLE: double-click consent guard startup focus down back race
+You own only this angle. Other agents cover different angles; do not duplicate them.
+
+RULES
+- Exactly one task, smallest diff. No git commit, push, reset, or checkout.
+- Test-first where practical; run the task's tests and read the real output.
+- Do not tick the plan. Report files, commands, counts, risks.
+- If blocked, stop and name the missing fact.
+
+PREVIOUS STAGE REPORTS (inputs; do not re-derive them)
+### f2 - focus after Back suppression disarm stale error clear
+# installer-ideal fix2 f2 (general) — implementer report
+
+Agent: f2
+Status: PASS
+Evidence: cargo test -p bulba-installer8 passed0 failed0 ignored cargo fmt -p bulba-installer -- --check only pre-existing diffs main:212,252,264,295 changed regions clean Xvfb:73 1280x800 two-disk stub lsblk fresh binary accent-pixel+OCR probes page=2→Back no row selected Continue insensitive (accent2382 row focus ring only) (21-a-welcome-back) first click row0 after Back row selected Continue enabled (accent5255 incl footer560-600) (22-a-first-click) Continue reaches Confirm (23-a-continue) page=2→Back→Down row1 selected Continue enabled no Tab (30-b-down) page=2→Back→Space row0 selected Continue enabled no Tab (60-space-before2382→61-space-after5255) Esc out Confirm→Down works (32-b2-esc-down) regression fresh two-disk launch0 accent then Down5251 (40-c-launch,41-c-down) one-disk launch Continue enabled2865 (50-d-one-disk) stale error failed stub install "stub: cannot partition /dev/vda" (70-install-failed) Back (71-back) Continue re-entry no error text (72-confirm-reentry).
+Report de/bulba-installer/src/main.rs only Focus suppression now shared Rc<Cell> armed only around programmatic grab Back schedules idle grab focuses row0 (list with focus but no focused row ignores arrows) discards grab-caused selection then unselects next click/key user's Error label hidden Back and fresh Continue only new install attempt shows Risk idle grab assumes page mapped next idle if not suppression already disarmed first click still selects only keyboard needs Tab Measured path took focus every run.
+
+Reply: report first (facts, commands, counts), then exactly:
+Agent: f3
+Status: PASS | incomplete
+Evidence: <commands and pass/fail/skip counts, or sources>
+Report: <findings, files, risks>
+
