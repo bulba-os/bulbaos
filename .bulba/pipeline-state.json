@@ -33,9 +33,9 @@
       "report": ".bulba/reports/r6.md"
     },
     "v1": {
-      "status": "pending",
-      "verdict": "",
-      "report": ""
+      "status": "done",
+      "verdict": "PASS",
+      "report": ".bulba/reports/wave0-v1l.md"
     },
     "v2": {
       "status": "pending",
