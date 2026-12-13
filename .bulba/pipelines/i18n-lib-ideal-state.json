@@ -13,9 +13,14 @@
       "report": ""
     },
     "v2": {
-      "status": "done",
-      "verdict": "PASS",
-      "report": ".bulba/pipelines/i18n-lib-ideal-v2.md"
+      "status": "pending",
+      "verdict": "",
+      "report": ""
+    },
+    "f1": {
+      "status": "pending",
+      "verdict": "",
+      "report": ""
     }
   }
 }
