@@ -16,12 +16,22 @@ bulb:
 configure:
 	cp "$(ROOT)/config/bulba_defconfig" "$(ROOT)/buildroot/configs/bulba_defconfig"
 	@for p in $(wildcard $(CURDIR)/patches/buildroot/*.patch); do \
-		if git -C buildroot apply --check "$$p" 2>/dev/null; then \
-			git -C buildroot apply "$$p"; \
-		elif ! git -C buildroot apply --reverse --check "$$p" 2>/dev/null; then \
+		if GIT_CEILING_DIRECTORIES="$(CURDIR)" git -C buildroot apply --check "$$p" 2>/dev/null; then \
+			out=$$(GIT_CEILING_DIRECTORIES="$(CURDIR)" git -C buildroot apply --verbose "$$p" 2>&1) || { \
+				printf "%s\n" "$$out" >&2; \
+				echo "Failed to apply patch: $$p" >&2; \
+				exit 1; \
+			}; \
+		elif ! out=$$(GIT_CEILING_DIRECTORIES="$(CURDIR)" git -C buildroot apply --reverse --check --verbose "$$p" 2>&1); then \
 			echo "Cannot apply or verify already-applied patch: $$p" >&2; \
 			exit 1; \
 		fi; \
+		case "$$out" in \
+			*"Skipped patch"*) \
+				printf "%s\n" "$$out" >&2; \
+				echo "Patch was skipped, refusing hollow configure: $$p" >&2; \
+				exit 1 ;; \
+		esac; \
 	done
 	$(MAKE) -C "$(ROOT)/buildroot" bulba_defconfig
 

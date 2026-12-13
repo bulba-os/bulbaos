@@ -1,6 +1,6 @@
 {
   "task": "fix-plymouth-patch",
-  "stage": 1,
+  "stage": 2,
   "agents": {
     "i1": {
       "status": "done",
@@ -18,6 +18,11 @@
       "report": ""
     },
     "f1": {
+      "status": "done",
+      "verdict": "incomplete",
+      "report": ".bulba/pipelines/fix-plymouth-patch-f1.md"
+    },
+    "f2": {
       "status": "pending",
       "verdict": "",
       "report": ""
