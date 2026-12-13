@@ -581,7 +581,12 @@ fn main() -> Result<()> {
             }
         }
         "tui" => bulb_core::tui::run(&root, insecure)?,
-        "os" => bulb_core::os::run(&root, rest)?,
+        "os" => {
+            let code = bulb_core::os::run(&root, rest)?;
+            if code != 0 {
+                std::process::exit(code);
+            }
+        }
         _ => match index_need(cmd) {
             IndexNeed::Local => local_command(&root, cmd, rest, insecure)?,
             IndexNeed::Package => {

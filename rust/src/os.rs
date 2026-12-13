@@ -14,8 +14,27 @@
 //! root they are reported unavailable instead of leaking host devices.
 //! Unknowns are labelled, never guessed, and no path panics on external
 //! text: every lookup is checked instead of unwrapped.
+//!
+//! `bulb os plan-update` is the read-only first slice of the A/B update
+//! flow above (E15-full, which writes the inactive slot, comes later):
+//! it verifies a signed offline bundle and prints a numbered plan with
+//! a READY/BLOCKED verdict. It writes nothing anywhere.
+//!
+//! Bundle format (a directory, e.g. `bulba-update-<ver>.bundle/`):
+//! - `manifest.json`: `{"version", "target_slot": "A"|"B", "image",
+//!   "image_blake3", "image_size", "min_bulba_version"}` where `image`
+//!   is a bare file name inside the bundle (e.g. `rootfs.img.zst`; this
+//!   slice never decompresses it, updates later may wrap the directory).
+//! - `manifest.json.sig`: 128 hex chars, Ed25519 over the exact
+//!   `manifest.json` bytes (same format as the repo `index.json.sig`).
+//! - the image file named by `image`.
+//! The `--key` file holds the 32-byte Ed25519 public key as 64 hex chars
+//! (the `repo::parse_key` format). Exit codes: 0 READY, 1 BLOCKED with
+//! reasons printed, 2 usage/io/parse errors.
 
-use anyhow::{bail, Result};
+use anyhow::{bail, Context, Result};
+use serde::{Deserialize, Serialize};
+use std::io::Read as _;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
@@ -584,16 +603,458 @@ pub fn status_string(root: &Path) -> String {
     render_status(root, &input)
 }
 
-pub fn run(root: &Path, args: &[String]) -> Result<()> {
-    match args.first().map(String::as_str) {
-        None => println!("{}", status_string(root)),
-        Some("status") if args.len() == 1 => println!("{}", status_string(root)),
-        Some("--help" | "-h") => {
-            println!("usage: bulb os status\nRead-only A/B slot status (os alone = status).");
-        }
-        _ => bail!("usage: bulb os status"),
+pub const BUNDLE_MANIFEST_MAX: u64 = 1024 * 1024;
+const BUNDLE_FILE_MAX: u64 = 4096;
+pub const PLAN_READY: i32 = 0;
+pub const PLAN_BLOCKED: i32 = 1;
+pub const PLAN_USAGE: i32 = 2;
+pub const PLAN_UPDATE_USAGE: &str =
+    "usage: bulb os plan-update <bundle-dir> --key <pubkey-hex-file>\n\n\
+    Read-only: verifies the bundle and prints a plan, writes nothing.\n\
+    Bundle dir: manifest.json + manifest.json.sig (128-hex Ed25519 over\n\
+    the exact manifest bytes) + the image file named in the manifest.\n\
+    --key file: 64 hex chars, 32-byte Ed25519 pubkey (repo pubkey format).\n\
+    --key is required; without it the plan refuses (exit 2).\n\
+    Exit codes: 0 READY, 1 BLOCKED (reasons printed), 2 usage/io/parse.";
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub struct BundleManifest {
+    pub version: String,
+    pub target_slot: String,
+    pub image: String,
+    pub image_blake3: String,
+    pub image_size: u64,
+    pub min_bulba_version: String,
+}
+
+/// Parse `manifest.json` bytes. Schema/JSON errors are `Err` (exit 2);
+/// semantically wrong values are reported by `validate_manifest`.
+pub fn parse_manifest(bytes: &[u8]) -> Result<BundleManifest> {
+    serde_json::from_slice(bytes).context("parse bundle manifest.json")
+}
+
+fn validate_manifest(m: &BundleManifest) -> Vec<String> {
+    let mut reasons = Vec::new();
+    if m.version.trim().is_empty() || m.version.chars().any(|c| c.is_control()) {
+        reasons.push("manifest: version must be non-empty without control characters".to_string());
     }
-    Ok(())
+    if !matches!(m.target_slot.as_str(), "A" | "B") {
+        reasons.push(format!(
+            "target-slot: {:?} is invalid (want \"A\" or \"B\")",
+            m.target_slot
+        ));
+    }
+    if crate::util::safe_file_name(&m.image).is_err() {
+        reasons.push(format!("image: {:?} is not a bare file name", m.image));
+    } else if matches!(m.image.as_str(), "manifest.json" | "manifest.json.sig") {
+        reasons.push(format!(
+            "image: {:?} collides with bundle metadata",
+            m.image
+        ));
+    }
+    if !crate::pkg::valid_blake3(&m.image_blake3) {
+        reasons.push("image: image_blake3 must be 64 hex chars".to_string());
+    }
+    if m.image_size == 0 {
+        reasons.push("image: image_size must be > 0".to_string());
+    }
+    if m.min_bulba_version.trim().is_empty() {
+        reasons.push("min-bulba-version: must be non-empty".to_string());
+    }
+    reasons
+}
+
+pub fn slot_subvol(slot: char) -> Option<&'static str> {
+    match slot {
+        'A' => Some(SLOT_A_SUBVOL),
+        'B' => Some(SLOT_B_SUBVOL),
+        _ => None,
+    }
+}
+
+pub fn slot_label(slot: char) -> Option<&'static str> {
+    match slot {
+        'A' => Some(SLOT_A_LABEL),
+        'B' => Some(SLOT_B_LABEL),
+        _ => None,
+    }
+}
+
+fn slot_letter(subvol: &str) -> Option<char> {
+    match subvol {
+        SLOT_A_SUBVOL => Some('A'),
+        SLOT_B_SUBVOL => Some('B'),
+        _ => None,
+    }
+}
+
+/// Current slot from the kernel cmdline: `rootflags=subvol=` first,
+/// then the `root=LABEL=` value. `None` when neither identifies a slot.
+pub fn current_slot_from_cmdline(text: &str) -> Option<char> {
+    let cmd = parse_cmdline(text);
+    if let Some(slot) = cmd.subvol.as_deref().and_then(slot_letter) {
+        return Some(slot);
+    }
+    match cmd.root.as_deref().and_then(|r| r.strip_prefix("LABEL=")) {
+        Some(SLOT_A_LABEL) => Some('A'),
+        Some(SLOT_B_LABEL) => Some('B'),
+        _ => None,
+    }
+}
+
+/// Current slot from the `/` mount's `subvol=` option in `/proc/mounts`.
+pub fn current_slot_from_mounts(text: &str) -> Option<char> {
+    parse_mounts(text)
+        .iter()
+        .find(|m| m.mountpoint == "/")
+        .and_then(|m| m.options.iter().find_map(|o| o.strip_prefix("subvol=")))
+        .and_then(|v| slot_letter(normalize_subvol(v)))
+}
+
+#[derive(Debug, Clone)]
+pub struct PlanInput {
+    pub current_slot: Option<char>,
+    pub free_bytes: Option<u64>,
+    pub bulb_version: String,
+}
+
+impl Default for PlanInput {
+    fn default() -> Self {
+        Self {
+            current_slot: None,
+            free_bytes: None,
+            bulb_version: crate::VERSION.to_string(),
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlanOutcome {
+    pub text: String,
+    pub blocked_reasons: Vec<String>,
+    pub code: i32,
+}
+
+fn read_capped(path: &Path, max: u64, what: &str) -> Result<Vec<u8>> {
+    let mut f =
+        std::fs::File::open(path).with_context(|| format!("read {what} {}", path.display()))?;
+    let mut bytes = Vec::new();
+    f.by_ref()
+        .take(max.saturating_add(1))
+        .read_to_end(&mut bytes)
+        .with_context(|| format!("read {what} {}", path.display()))?;
+    if bytes.len() as u64 > max {
+        bail!(
+            "{what} {} exceeds the {max}-byte size limit",
+            path.display()
+        );
+    }
+    Ok(bytes)
+}
+
+// ponytail: minimal statvfs FFI (libc is not a dependency); glibc
+// 64-bit Linux struct statvfs prefix. Upgrade: add libc if other
+// platforms/32-bit targets matter.
+#[cfg(unix)]
+fn free_bytes_on(path: &Path) -> Option<u64> {
+    use std::ffi::CString;
+    use std::os::raw::{c_char, c_int, c_ulong};
+    use std::os::unix::ffi::OsStrExt;
+    #[repr(C)]
+    struct Statvfs {
+        f_bsize: c_ulong,
+        f_frsize: c_ulong,
+        f_blocks: c_ulong,
+        f_bfree: c_ulong,
+        f_bavail: c_ulong,
+        f_files: c_ulong,
+        f_ffree: c_ulong,
+        f_fsid: c_ulong,
+        f_flag: c_ulong,
+        f_namemax: c_ulong,
+        f_spare: [c_ulong; 6],
+    }
+    extern "C" {
+        fn statvfs(path: *const c_char, buf: *mut Statvfs) -> c_int;
+    }
+    let cpath = CString::new(path.as_os_str().as_bytes()).ok()?;
+    let mut st = Statvfs {
+        f_bsize: 0,
+        f_frsize: 0,
+        f_blocks: 0,
+        f_bfree: 0,
+        f_bavail: 0,
+        f_files: 0,
+        f_ffree: 0,
+        f_fsid: 0,
+        f_flag: 0,
+        f_namemax: 0,
+        f_spare: [0; 6],
+    };
+    if unsafe { statvfs(cpath.as_ptr(), &mut st) } != 0 {
+        return None;
+    }
+    (st.f_bavail as u64).checked_mul(st.f_frsize as u64)
+}
+
+#[cfg(not(unix))]
+fn free_bytes_on(_path: &Path) -> Option<u64> {
+    None
+}
+
+/// Verify `bundle` against `key_path` and render the plan. Reads only.
+/// `Err` means exit 2 (usage/io/parse); `Ok` carries exit 0 or 1.
+pub fn plan_update(bundle: &Path, key_path: &Path, input: &PlanInput) -> Result<PlanOutcome> {
+    if !bundle.is_dir() {
+        bail!("bundle is not a directory: {}", bundle.display());
+    }
+    let manifest_bytes = read_capped(
+        &bundle.join("manifest.json"),
+        BUNDLE_MANIFEST_MAX,
+        "manifest.json",
+    )?;
+    let manifest = parse_manifest(&manifest_bytes)?;
+    let key_bytes = read_capped(key_path, BUNDLE_FILE_MAX, "key file")?;
+    let key_text = String::from_utf8(key_bytes)
+        .with_context(|| format!("key file {} is not text", key_path.display()))?;
+    let pk = crate::repo::parse_key(key_text.trim())
+        .with_context(|| format!("key file {}", key_path.display()))?;
+
+    let mut reasons = validate_manifest(&manifest);
+
+    let sig_path = bundle.join("manifest.json.sig");
+    let sig_bytes = read_capped(&sig_path, BUNDLE_FILE_MAX, "manifest.json.sig")?;
+    match String::from_utf8(sig_bytes) {
+        Err(_) => reasons.push("signature: malformed (not text, want 128 hex chars)".to_string()),
+        Ok(text) => match hex::decode(text.trim()) {
+            Err(_) => {
+                reasons.push("signature: malformed (not hex, want 128 hex chars)".to_string())
+            }
+            Ok(sig) if sig.len() != 64 => reasons.push(format!(
+                "signature: malformed ({} bytes, want 64)",
+                sig.len()
+            )),
+            Ok(sig) => {
+                if crate::repo::verify_bytes(&pk, &manifest_bytes, &sig).is_err() {
+                    reasons.push(
+                        "signature: mismatch (manifest.json not signed by --key)".to_string(),
+                    );
+                }
+            }
+        },
+    }
+
+    if crate::util::safe_file_name(&manifest.image).is_ok()
+        && !matches!(
+            manifest.image.as_str(),
+            "manifest.json" | "manifest.json.sig"
+        )
+    {
+        let image_path = bundle.join(&manifest.image);
+        match crate::util::sha256_file(&image_path) {
+            Err(e) => reasons.push(format!("image: unreadable {}: {e:#}", image_path.display())),
+            Ok((hash, size)) => {
+                if size != manifest.image_size {
+                    reasons.push(format!(
+                        "image: size mismatch (manifest {} bytes, actual {size} bytes)",
+                        manifest.image_size
+                    ));
+                }
+                if crate::pkg::valid_blake3(&manifest.image_blake3)
+                    && !hash.eq_ignore_ascii_case(&manifest.image_blake3)
+                {
+                    reasons.push(format!(
+                        "image: BLAKE3 mismatch (manifest {}, actual {hash})",
+                        manifest.image_blake3
+                    ));
+                }
+            }
+        }
+    }
+
+    let target = match manifest.target_slot.as_str() {
+        "A" => Some('A'),
+        "B" => Some('B'),
+        _ => None,
+    };
+    match (target, input.current_slot) {
+        (Some(t), Some(c)) if t == c => reasons.push(format!(
+            "target-slot: {t} is the current slot (must update the inactive slot)"
+        )),
+        (Some(_), None) => {
+            reasons.push("current-slot: unknown (cannot prove target is inactive)".to_string())
+        }
+        _ => {}
+    }
+
+    match input.free_bytes {
+        None => reasons.push("free-space: unknown (statvfs failed on root filesystem)".to_string()),
+        Some(free) => {
+            if manifest.image_size > 0 && free < manifest.image_size {
+                reasons.push(format!(
+                    "free-space: {free} bytes available, image needs {} bytes",
+                    manifest.image_size
+                ));
+            }
+        }
+    }
+
+    if !manifest.min_bulba_version.trim().is_empty()
+        && crate::vercmp::vercmp(&input.bulb_version, &manifest.min_bulba_version)
+            == std::cmp::Ordering::Less
+    {
+        reasons.push(format!(
+            "min-bulba-version: bundle needs bulb >= {}, current {}",
+            manifest.min_bulba_version, input.bulb_version
+        ));
+    }
+
+    let ready = reasons.is_empty();
+    let target_desc = match target {
+        Some(slot) => format!(
+            "{} (subvol {}, label {})",
+            manifest.target_slot,
+            slot_subvol(slot).unwrap_or("?"),
+            slot_label(slot).unwrap_or("?")
+        ),
+        None => manifest.target_slot.clone(),
+    };
+    let current_desc = input
+        .current_slot
+        .map(|c| c.to_string())
+        .unwrap_or_else(|| "unknown".to_string());
+    let free_desc = input
+        .free_bytes
+        .map(|n| format!("{n} bytes"))
+        .unwrap_or_else(|| "unknown".to_string());
+    let mut lines = vec![
+        format!("os plan-update (bundle: {})", bundle.display()),
+        format!(
+            "bundle: version={} target-slot={} image={} image-size={} image-blake3={}",
+            manifest.version, target_desc, manifest.image, manifest.image_size, manifest.image_blake3
+        ),
+        format!("current-slot: {current_desc}"),
+        format!("free-space: {free_desc}"),
+        format!(
+            "bulb: current={} min-required={}",
+            input.bulb_version, manifest.min_bulba_version
+        ),
+        "plan:".to_string(),
+        "  1. verify manifest.json signature (Ed25519, --key)".to_string(),
+        "  2. verify image BLAKE3 and size against manifest".to_string(),
+        "  3. check target slot is the inactive slot".to_string(),
+        "  4. check free space on root filesystem >= image size".to_string(),
+        "  5. check bulb version >= min_bulba_version".to_string(),
+        "  6. apply (write inactive slot, boot switch, health check, rollback): NOT performed (read-only plan)".to_string(),
+    ];
+    if ready {
+        lines.push("verdict: READY".to_string());
+    } else {
+        lines.push("verdict: BLOCKED".to_string());
+        for reason in &reasons {
+            lines.push(format!("  - {reason}"));
+        }
+    }
+    Ok(PlanOutcome {
+        text: lines.join("\n"),
+        code: if ready { PLAN_READY } else { PLAN_BLOCKED },
+        blocked_reasons: reasons,
+    })
+}
+
+/// `plan_update` with inputs gathered from `root` (`proc/cmdline`,
+/// `proc/mounts`, free space via statvfs, running bulb version).
+pub fn plan_update_for_root(root: &Path, bundle: &Path, key_path: &Path) -> Result<PlanOutcome> {
+    let current_slot = std::fs::read_to_string(root.join("proc/cmdline"))
+        .ok()
+        .as_deref()
+        .and_then(current_slot_from_cmdline)
+        .or_else(|| {
+            std::fs::read_to_string(root.join("proc/mounts"))
+                .ok()
+                .as_deref()
+                .and_then(current_slot_from_mounts)
+        });
+    let input = PlanInput {
+        current_slot,
+        free_bytes: free_bytes_on(root),
+        bulb_version: crate::VERSION.to_string(),
+    };
+    plan_update(bundle, key_path, &input)
+}
+
+fn run_plan_update(root: &Path, args: &[String]) -> Result<i32> {
+    let mut bundle: Option<PathBuf> = None;
+    let mut key: Option<PathBuf> = None;
+    let mut i = 0;
+    while i < args.len() {
+        let arg = args[i].as_str();
+        match arg {
+            "--help" | "-h" => {
+                println!("{PLAN_UPDATE_USAGE}");
+                return Ok(PLAN_READY);
+            }
+            "--key" => {
+                i += 1;
+                let value = args
+                    .get(i)
+                    .ok_or_else(|| anyhow::anyhow!("--key needs a value"))?;
+                if key.is_some() {
+                    bail!("--key given twice");
+                }
+                key = Some(PathBuf::from(value));
+            }
+            _ if arg.starts_with("--key=") => {
+                if key.is_some() {
+                    bail!("--key given twice");
+                }
+                key = Some(PathBuf::from(&arg["--key=".len()..]));
+            }
+            _ if arg.starts_with('-') => bail!("unknown plan-update argument: {arg}"),
+            _ if bundle.is_none() => bundle = Some(PathBuf::from(arg)),
+            _ => bail!("unexpected plan-update argument: {arg}"),
+        }
+        i += 1;
+    }
+    let bundle = bundle.ok_or_else(|| anyhow::anyhow!("{PLAN_UPDATE_USAGE}"))?;
+    let key = key.ok_or_else(|| {
+        anyhow::anyhow!("--key is required: refusing to plan without signature verification")
+    })?;
+    let outcome = plan_update_for_root(root, &bundle, &key)?;
+    println!("{}", outcome.text);
+    Ok(outcome.code)
+}
+
+/// Returns the process exit code: 0 for status/READY/help, 1 BLOCKED,
+/// 2 usage/io/parse errors from `plan-update` (printed to stderr).
+pub fn run(root: &Path, args: &[String]) -> Result<i32> {
+    match args.first().map(String::as_str) {
+        None => {
+            println!("{}", status_string(root));
+            Ok(PLAN_READY)
+        }
+        Some("status") if args.len() == 1 => {
+            println!("{}", status_string(root));
+            Ok(PLAN_READY)
+        }
+        Some("plan-update") => match run_plan_update(root, &args[1..]) {
+            Ok(code) => Ok(code),
+            Err(e) => {
+                eprintln!("error: {e:#}");
+                Ok(PLAN_USAGE)
+            }
+        },
+        Some("--help" | "-h") => {
+            println!(
+                "usage: bulb os [status]\nRead-only A/B slot status (os alone = status).\n{PLAN_UPDATE_USAGE}"
+            );
+            Ok(PLAN_READY)
+        }
+        _ => bail!(
+            "usage: bulb os status | bulb os plan-update <bundle-dir> --key <pubkey-hex-file>"
+        ),
+    }
 }
 
 #[cfg(test)]
@@ -902,5 +1363,326 @@ mod tests {
             out.contains("secure-boot: unknown (not probed for non-host --root)"),
             "{out}"
         );
+    }
+
+    use ed25519_dalek::{Signer, SigningKey};
+
+    fn write_bundle(
+        mutate: impl FnOnce(&mut BundleManifest),
+        image: &[u8],
+    ) -> (tempfile::TempDir, PathBuf, PathBuf) {
+        let tmp = tempfile::tempdir().unwrap();
+        let bundle = tmp.path().join("bulba-update-0.3.0.bundle");
+        std::fs::create_dir_all(&bundle).unwrap();
+        let mut m = BundleManifest {
+            version: "0.3.0".to_string(),
+            target_slot: "B".to_string(),
+            image: "rootfs.img.zst".to_string(),
+            image_blake3: blake3::hash(image).to_hex().to_string(),
+            image_size: image.len() as u64,
+            min_bulba_version: "0.1.0".to_string(),
+        };
+        mutate(&mut m);
+        let bytes = serde_json::to_vec_pretty(&m).unwrap();
+        std::fs::write(bundle.join("manifest.json"), &bytes).unwrap();
+        if crate::util::safe_file_name(&m.image).is_ok()
+            && !matches!(m.image.as_str(), "manifest.json" | "manifest.json.sig")
+        {
+            std::fs::write(bundle.join(&m.image), image).unwrap();
+        }
+        let sk = SigningKey::from_bytes(&[7u8; 32]);
+        std::fs::write(
+            bundle.join("manifest.json.sig"),
+            hex::encode(sk.sign(&bytes).to_bytes()),
+        )
+        .unwrap();
+        let pubkey = tmp.path().join("pubkey.hex");
+        std::fs::write(&pubkey, hex::encode(sk.verifying_key().to_bytes())).unwrap();
+        (tmp, bundle, pubkey)
+    }
+
+    fn ready_input() -> PlanInput {
+        PlanInput {
+            current_slot: Some('A'),
+            free_bytes: Some(1 << 30),
+            bulb_version: "0.2.0".to_string(),
+        }
+    }
+
+    fn tree_hashes(root: &Path) -> Vec<(String, String)> {
+        fn walk(dir: &Path, base: &Path, out: &mut Vec<(String, String)>) {
+            let mut entries: Vec<_> = std::fs::read_dir(dir)
+                .unwrap()
+                .map(|e| e.unwrap().path())
+                .collect();
+            entries.sort();
+            for p in entries {
+                if p.is_dir() {
+                    walk(&p, base, out);
+                } else {
+                    let rel = p.strip_prefix(base).unwrap().display().to_string();
+                    out.push((rel, crate::util::sha256_file(&p).unwrap().0));
+                }
+            }
+        }
+        let mut out = Vec::new();
+        walk(root, root, &mut out);
+        out
+    }
+
+    #[test]
+    fn bundle_manifest_parse_variants() {
+        let m = parse_manifest(
+            br#"{"version":"0.3.0","target_slot":"B","image":"rootfs.img.zst","image_blake3":"0000000000000000000000000000000000000000000000000000000000000000","image_size":12,"min_bulba_version":"0.1.0"}"#,
+        )
+        .unwrap();
+        assert_eq!(m.version, "0.3.0");
+        assert_eq!(m.target_slot, "B");
+        assert!(parse_manifest(b"not json").is_err());
+        assert!(parse_manifest(br#"{"version":"0.3.0"}"#).is_err());
+        assert!(parse_manifest(
+            br#"{"version":"0.3.0","target_slot":"B","image":"x","image_blake3":"00","image_size":"12","min_bulba_version":"0.1.0"}"#
+        ).is_err());
+        assert!(parse_manifest(
+            br#"{"version":"0.3.0","target_slot":"B","image":"x","image_blake3":"00","image_size":1,"min_bulba_version":"0.1.0","extra":true}"#
+        ).is_err());
+    }
+
+    #[test]
+    fn current_slot_from_cmdline_and_mounts_variants() {
+        assert_eq!(current_slot_from_cmdline(CMDLINE_A), Some('A'));
+        assert_eq!(
+            current_slot_from_cmdline("root=LABEL=BULBAOS-B rootflags=subvol=@root-next"),
+            Some('B')
+        );
+        assert_eq!(
+            current_slot_from_cmdline("root=LABEL=BULBAOS-B rw"),
+            Some('B')
+        );
+        assert_eq!(current_slot_from_cmdline("root=UUID=x subvol=/@"), None);
+        assert_eq!(current_slot_from_cmdline(""), None);
+        assert_eq!(current_slot_from_mounts(MOUNTS_A), Some('A'));
+        assert_eq!(current_slot_from_mounts("garbage\n"), None);
+    }
+
+    #[test]
+    fn plan_ready_fixture_and_zero_write() {
+        let (tmp, bundle, pubkey) = write_bundle(|_| {}, b"rootfs-image-bytes");
+        let before = tree_hashes(tmp.path());
+        let out = plan_update(&bundle, &pubkey, &ready_input()).unwrap();
+        assert_eq!(out.code, PLAN_READY, "{}", out.text);
+        assert!(out.text.contains("verdict: READY"), "{}", out.text);
+        assert!(
+            out.text
+                .contains("target-slot=B (subvol @root-next, label BULBAOS-B)"),
+            "{}",
+            out.text
+        );
+        assert!(out.text.contains("current-slot: A"), "{}", out.text);
+        assert!(out.text.contains("  1. verify"), "{}", out.text);
+        assert!(out.text.contains("NOT performed"), "{}", out.text);
+        assert_eq!(tree_hashes(tmp.path()), before);
+    }
+
+    #[test]
+    fn plan_blake3_and_tampered_image_blocked() {
+        let (_tmp, bundle, pubkey) =
+            write_bundle(|m| m.image_blake3 = "0".repeat(64), b"rootfs-image-bytes");
+        let out = plan_update(&bundle, &pubkey, &ready_input()).unwrap();
+        assert_eq!(out.code, PLAN_BLOCKED);
+        assert!(out.text.contains("verdict: BLOCKED"), "{}", out.text);
+        assert!(
+            out.blocked_reasons
+                .iter()
+                .any(|r| r.contains("BLAKE3 mismatch")),
+            "{}",
+            out.text
+        );
+
+        let (_tmp2, bundle2, pubkey2) = write_bundle(|_| {}, b"rootfs-image-bytes");
+        std::fs::write(bundle2.join("rootfs.img.zst"), b"tampered").unwrap();
+        let out = plan_update(&bundle2, &pubkey2, &ready_input()).unwrap();
+        assert_eq!(out.code, PLAN_BLOCKED);
+        assert!(
+            out.blocked_reasons
+                .iter()
+                .any(|r| r.contains("BLAKE3 mismatch")),
+            "{}",
+            out.text
+        );
+        assert!(
+            out.blocked_reasons
+                .iter()
+                .any(|r| r.contains("size mismatch")),
+            "{}",
+            out.text
+        );
+    }
+
+    #[test]
+    fn plan_signature_mismatch_blocked() {
+        let (_tmp, bundle, pubkey) = write_bundle(|_| {}, b"img");
+        let manifest_path = bundle.join("manifest.json");
+        let mut m: BundleManifest =
+            serde_json::from_slice(&std::fs::read(&manifest_path).unwrap()).unwrap();
+        m.version = "9.9.9".to_string();
+        std::fs::write(&manifest_path, serde_json::to_vec_pretty(&m).unwrap()).unwrap();
+        let out = plan_update(&bundle, &pubkey, &ready_input()).unwrap();
+        assert_eq!(out.code, PLAN_BLOCKED);
+        assert!(
+            out.blocked_reasons
+                .iter()
+                .any(|r| r.contains("signature: mismatch")),
+            "{}",
+            out.text
+        );
+    }
+
+    #[test]
+    fn plan_wrong_slot_and_unknown_current_blocked() {
+        let (_tmp, bundle, pubkey) = write_bundle(|m| m.target_slot = "A".to_string(), b"img");
+        let out = plan_update(&bundle, &pubkey, &ready_input()).unwrap();
+        assert_eq!(out.code, PLAN_BLOCKED);
+        assert!(
+            out.blocked_reasons
+                .iter()
+                .any(|r| r.contains("current slot")),
+            "{}",
+            out.text
+        );
+
+        let (_tmp2, bundle2, pubkey2) = write_bundle(|_| {}, b"img");
+        let mut input = ready_input();
+        input.current_slot = None;
+        let out = plan_update(&bundle2, &pubkey2, &input).unwrap();
+        assert_eq!(out.code, PLAN_BLOCKED);
+        assert!(
+            out.blocked_reasons
+                .iter()
+                .any(|r| r.contains("current-slot: unknown")),
+            "{}",
+            out.text
+        );
+
+        let (_tmp3, bundle3, pubkey3) = write_bundle(|m| m.target_slot = "C".to_string(), b"img");
+        let out = plan_update(&bundle3, &pubkey3, &ready_input()).unwrap();
+        assert_eq!(out.code, PLAN_BLOCKED);
+        assert!(
+            out.blocked_reasons
+                .iter()
+                .any(|r| r.contains("target-slot")),
+            "{}",
+            out.text
+        );
+    }
+
+    #[test]
+    fn plan_space_and_min_version_blocked() {
+        let (_tmp, bundle, pubkey) = write_bundle(|_| {}, b"img");
+        let mut input = ready_input();
+        input.free_bytes = Some(1);
+        let out = plan_update(&bundle, &pubkey, &input).unwrap();
+        assert_eq!(out.code, PLAN_BLOCKED);
+        assert!(
+            out.blocked_reasons.iter().any(|r| r.contains("free-space")),
+            "{}",
+            out.text
+        );
+
+        let mut input = ready_input();
+        input.free_bytes = None;
+        let out = plan_update(&bundle, &pubkey, &input).unwrap();
+        assert_eq!(out.code, PLAN_BLOCKED);
+        assert!(
+            out.blocked_reasons
+                .iter()
+                .any(|r| r.contains("free-space: unknown")),
+            "{}",
+            out.text
+        );
+
+        let (_t2, bundle2, pubkey2) =
+            write_bundle(|m| m.min_bulba_version = "99.0".to_string(), b"img");
+        let out = plan_update(&bundle2, &pubkey2, &ready_input()).unwrap();
+        assert_eq!(out.code, PLAN_BLOCKED);
+        assert!(
+            out.blocked_reasons
+                .iter()
+                .any(|r| r.contains("min-bulba-version")),
+            "{}",
+            out.text
+        );
+    }
+
+    #[test]
+    fn plan_missing_key_and_usage_exit2() {
+        let (_tmp, bundle, pubkey) = write_bundle(|_| {}, b"img");
+        let root = Path::new("/nonexistent-root-bulba-test");
+        let _ = pubkey;
+        assert_eq!(
+            run(root, &["plan-update".into(), bundle.display().to_string()]).unwrap(),
+            PLAN_USAGE
+        );
+        assert_eq!(run(root, &["plan-update".into()]).unwrap(), PLAN_USAGE);
+        assert_eq!(
+            run(
+                root,
+                &[
+                    "plan-update".into(),
+                    bundle.display().to_string(),
+                    "--key".into()
+                ]
+            )
+            .unwrap(),
+            PLAN_USAGE
+        );
+        assert_eq!(
+            run(root, &["plan-update".into(), "--bogus".into()]).unwrap(),
+            PLAN_USAGE
+        );
+        // Missing bundle dir is an io error (exit 2), never READY.
+        let key = bundle.join("../pubkey.hex");
+        assert_eq!(
+            run(
+                root,
+                &[
+                    "plan-update".into(),
+                    "/nonexistent-bundle".into(),
+                    "--key".into(),
+                    key.display().to_string()
+                ]
+            )
+            .unwrap(),
+            PLAN_USAGE
+        );
+    }
+
+    #[test]
+    fn plan_manifest_oversize_and_bad_key_are_errors() {
+        let (tmp, bundle, pubkey) = write_bundle(|_| {}, b"img");
+        std::fs::write(
+            bundle.join("manifest.json"),
+            vec![b'x'; BUNDLE_MANIFEST_MAX as usize + 1],
+        )
+        .unwrap();
+        assert!(plan_update(&bundle, &pubkey, &ready_input()).is_err());
+
+        let (_t2, bundle2, pubkey2) = write_bundle(|_| {}, b"img");
+        let bad_key = tmp.path().join("bad.hex");
+        std::fs::write(&bad_key, "not-hex").unwrap();
+        assert!(plan_update(&bundle2, &bad_key, &ready_input()).is_err());
+        std::fs::write(&bad_key, "aabb").unwrap();
+        assert!(plan_update(&bundle2, &bad_key, &ready_input()).is_err());
+        let _ = pubkey2;
+    }
+
+    #[test]
+    fn plan_zero_write_on_blocked_too() {
+        let (tmp, bundle, pubkey) = write_bundle(|_| {}, b"img");
+        std::fs::write(bundle.join("rootfs.img.zst"), b"tampered").unwrap();
+        let before = tree_hashes(tmp.path());
+        let out = plan_update(&bundle, &pubkey, &ready_input()).unwrap();
+        assert_eq!(out.code, PLAN_BLOCKED);
+        assert_eq!(tree_hashes(tmp.path()), before);
     }
 }
