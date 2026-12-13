@@ -1,0 +1,74 @@
+===== stage 1 'verify' - agent v1 (1 of 2) =====
+Dispatch as: bulba-reviewer (fresh context, read-only)
+Task recovery-boot-entry - stage 1 'verify' (parallel) - agent v1 (1 of 2)
+
+ANGLE: claims against code tests tampering
+You own only this angle. Other agents cover different angles; do not duplicate them.
+
+RULES
+- Read-only: never edit, fix, or commit.
+- Run every command yourself. No claim counts without fresh output in your reply.
+- Do not weaken, skip, delete, or xfail a test or fixture.
+- A missing acceptance check is ISSUES. If evidence is unavailable, return incomplete.
+- incomplete does not count as a pass; the stage stays open.
+
+PREVIOUS STAGE REPORTS (claims to verify, not truth)
+### i1 - installer recovery boot entry default unchanged test
+# recovery-boot-entry i1 (general retry) — implementer report
+
+Agent: i1
+Status: PASS
+Evidence:
+- Partial assessment (git diff first): installer/bulba-install.sh +23 lines correct kept unchanged. Recovery prereq :145-151 with installed-UKI check before wipefs :169 reusing uki_signed+sbverify source /bulba/bootmnt/EFI/Linux/bulbaos-recovery.efi squashfs fallback /bulba/rootfs/usr/share/bulba/bulbaos-recovery.efi (matches build-uki staging/quarantine). ESP copy :253 systemd-boot bulba-recovery.conf :271-276 (loader only) rEFInd menuentry :288-292. test/uefi-install.py +67 mostly correct one fix retry agent: ESP switch reuses fstab-mounted /boot/efi (umask=0077 all via SUDO) /tmp/espcheck mount fallback only instead always double-mount vfat ESP.
+- bash -n installer OK py_compile OK generated switch payload bash -n OK.
+- ISO freshness: build/bulbaos.iso (05:03) after installer edits (05:00) squashfs usr/bin/bulba-install contains RECOVERY_UKI lines145-150,253,276. xorriso /EFI/Linux bulbaos-recovery.efi 49M present (El Torito /efi.img 2.9M loader stub). No rebuild needed.
+- Full gate 1 attempt no rerun: python3 test/uefi-install.py --iso build/bulbaos.iso --bootloader systemd-boot EXIT0: "PASS: live install and persistent-NVRAM installed boot (systemd-boot)" + "PASS: recovery entry reached rescue mode". Recovery serial artifacts build/test-tmp/bulba-uefi-test-d85xx3bo/recovery.serial.log banner locked-root line Press Enter (grep counts1/1).
+Report:
+- Design installer fail-closed prereq before partitioning copies signed recovery UKI ESP /EFI/Linux/bulbaos-recovery.efi systemd-boot bulba-recovery.conf rEFInd menuentry "BulbaOS recovery" neither initrd/options (UKI cmdline systemd.unit=rescue.target build-uki:108).
+- Default unchanged loader.conf still default bulba (installer:263) live-install asserts grep -qx 'default bulba' loader.conf + recovery entry/UKI presence no initrd/options before switch. systemd-boot matches default glob entry id including ".conf" (loader.conf(5) confirmed systemd source + died-run probe default bulba-recovery booted normal) sort order bulba.conf first full installed boot passed both entries present.
+- Rescue marker test switches loader.conf default bulba-recovery.conf ESP via serial sudo running installed system reboots gates serial "You are in rescue mode" + "Cannot open access to console, the root account is locked." + "Press Enter to continue." Limitation stated test output root locked (passwd -l root installer:361) sulogin no shell no rescue login faked.
+- Risks rEFInd recovery-switch branch (default_selection by title per shipped sample refind.conf) code-complete live-check-asserted not executed this run (gate systemd-boot only per scope). Disk65G free after.
+
+Reply: findings first (path:line, what breaks, why), then exactly:
+Agent: v1
+Status: PASS | ISSUES | incomplete
+Evidence: <commands and pass/fail/skip counts>
+Issues: <numbered list, or none>
+
+===== stage 1 'verify' - agent v2 (2 of 2) =====
+Dispatch as: bulba-verifier (fresh context, read-only)
+Task recovery-boot-entry - stage 1 'verify' (parallel) - agent v2 (2 of 2)
+
+ANGLE: behaviour under default entry hijack missing recovery UKI
+You own only this angle. Other agents cover different angles; do not duplicate them.
+
+RULES
+- Read-only: never edit, fix, or commit.
+- Run every command yourself. No claim counts without fresh output in your reply.
+- Do not weaken, skip, delete, or xfail a test or fixture.
+- A missing acceptance check is ISSUES. If evidence is unavailable, return incomplete.
+- incomplete does not count as a pass; the stage stays open.
+
+PREVIOUS STAGE REPORTS (claims to verify, not truth)
+### i1 - installer recovery boot entry default unchanged test
+# recovery-boot-entry i1 (general retry) — implementer report
+
+Agent: i1
+Status: PASS
+Evidence:
+- Partial assessment (git diff first): installer/bulba-install.sh +23 lines correct kept unchanged. Recovery prereq :145-151 with installed-UKI check before wipefs :169 reusing uki_signed+sbverify source /bulba/bootmnt/EFI/Linux/bulbaos-recovery.efi squashfs fallback /bulba/rootfs/usr/share/bulba/bulbaos-recovery.efi (matches build-uki staging/quarantine). ESP copy :253 systemd-boot bulba-recovery.conf :271-276 (loader only) rEFInd menuentry :288-292. test/uefi-install.py +67 mostly correct one fix retry agent: ESP switch reuses fstab-mounted /boot/efi (umask=0077 all via SUDO) /tmp/espcheck mount fallback only instead always double-mount vfat ESP.
+- bash -n installer OK py_compile OK generated switch payload bash -n OK.
+- ISO freshness: build/bulbaos.iso (05:03) after installer edits (05:00) squashfs usr/bin/bulba-install contains RECOVERY_UKI lines145-150,253,276. xorriso /EFI/Linux bulbaos-recovery.efi 49M present (El Torito /efi.img 2.9M loader stub). No rebuild needed.
+- Full gate 1 attempt no rerun: python3 test/uefi-install.py --iso build/bulbaos.iso --bootloader systemd-boot EXIT0: "PASS: live install and persistent-NVRAM installed boot (systemd-boot)" + "PASS: recovery entry reached rescue mode". Recovery serial artifacts build/test-tmp/bulba-uefi-test-d85xx3bo/recovery.serial.log banner locked-root line Press Enter (grep counts1/1).
+Report:
+- Design installer fail-closed prereq before partitioning copies signed recovery UKI ESP /EFI/Linux/bulbaos-recovery.efi systemd-boot bulba-recovery.conf rEFInd menuentry "BulbaOS recovery" neither initrd/options (UKI cmdline systemd.unit=rescue.target build-uki:108).
+- Default unchanged loader.conf still default bulba (installer:263) live-install asserts grep -qx 'default bulba' loader.conf + recovery entry/UKI presence no initrd/options before switch. systemd-boot matches default glob entry id including ".conf" (loader.conf(5) confirmed systemd source + died-run probe default bulba-recovery booted normal) sort order bulba.conf first full installed boot passed both entries present.
+- Rescue marker test switches loader.conf default bulba-recovery.conf ESP via serial sudo running installed system reboots gates serial "You are in rescue mode" + "Cannot open access to console, the root account is locked." + "Press Enter to continue." Limitation stated test output root locked (passwd -l root installer:361) sulogin no shell no rescue login faked.
+- Risks rEFInd recovery-switch branch (default_selection by title per shipped sample refind.conf) code-complete live-check-asserted not executed this run (gate systemd-boot only per scope). Disk65G free after.
+
+Reply: findings first (path:line, what breaks, why), then exactly:
+Agent: v2
+Status: PASS | ISSUES | incomplete
+Evidence: <commands and pass/fail/skip counts>
+Issues: <numbered list, or none>
+
