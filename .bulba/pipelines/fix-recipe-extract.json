@@ -1,0 +1,12 @@
+{
+  "task": "fix-recipe-extract",
+  "stages": [
+    {"name": "implement", "parallel": false, "agents": [
+      {"id": "i1", "angle": "recipe extract strip path fix regression test jq build"}
+    ]},
+    {"name": "verify", "parallel": true, "agents": [
+      {"id": "v1", "angle": "claims against code tests tampering"},
+      {"id": "v2", "angle": "behaviour under traversal symlink strip edge cases"}
+    ]}
+  ]
+}
