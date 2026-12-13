@@ -104,11 +104,20 @@ impl Text {
     }
 
     fn f(&self, key: &str, args: &[&dyn Display]) -> String {
+        // t_checked, not t: a catalog template with more {} than the call
+        // site supplies must not reach format_template's debug_assert (it
+        // renders the leftover {} literally in release and aborts debug).
+        // A malformed catalog string falls back to the embedded English
+        // template for the same key, and to the key if English is broken too.
         if self.catalog.get(key).is_some() {
-            return self.catalog.t(key, args);
+            if let Ok(text) = self.catalog.t_checked(key, args) {
+                return text;
+            }
         }
         match self.english.get(key) {
-            Some(template) => bulba_i18n::format_template(template, args),
+            Some(template) => {
+                bulba_i18n::format_checked(template, args).unwrap_or_else(|_| key.to_string())
+            }
             None => key.to_string(),
         }
     }
@@ -1196,5 +1205,29 @@ mod tests {
         assert_eq!(text.t("app_title"), "Install BulbaOS");
         assert_eq!(text.f("erase_title", &[&"dev/sda"]), "Erase dev/sda?");
         assert_eq!(text.t("no_such_key"), "no_such_key");
+    }
+
+    #[test]
+    fn malformed_catalog_template_falls_back_to_english_without_panicking() {
+        // Under target/, not /tmp: the test only needs a scratch file, it
+        // must not depend on the system temp filesystem having space.
+        let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("target")
+            .join(format!("installer-text-test-{}", std::process::id()));
+        let app = dir.join("installer");
+        std::fs::create_dir_all(&app).unwrap();
+        let english = bulba_i18n::parse_catalog(EMBEDDED_EN);
+        let template = english.get("erase_title").expect("en has erase_title");
+        // One placeholder more than the call below supplies: the catalog bug
+        // that used to render "{}" in release and abort in debug.
+        let broken = format!("{template} {{}}");
+        std::fs::write(app.join("ru.toml"), format!("erase_title = \"{broken}\"\n")).unwrap();
+        let text = Text {
+            catalog: Catalog::load("installer", &["ru".to_string()], &dir),
+            english,
+        };
+        // A debug build aborts inside format_template's debug_assert.
+        assert_eq!(text.f("erase_title", &[&"dev/sda"]), "Erase dev/sda?");
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 }
