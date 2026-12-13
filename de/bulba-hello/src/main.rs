@@ -5,9 +5,17 @@ use libadwaita as adw;
 
 use adw::prelude::*;
 use gtk4 as gtk;
+use std::os::unix::fs::DirBuilderExt;
+use std::path::{Path, PathBuf};
 use std::process::Command;
 
 const APP_ID: &str = "org.bulbaos.Hello";
+/// First-run contract: show once, and closing the window writes this marker.
+/// Later launches exit silently, so a session autostart (owned by
+/// bulba-session) runs at most once per user. `--force` shows the window
+/// again; the marker is only rewritten when that window closes.
+pub const MARKER_NAME: &str = "hello-seen";
+pub const FORCE_FLAG: &str = "--force";
 pub const DOCS_URL: &str = "https://bulba-os.github.io/";
 pub const GITHUB_URL: &str = "https://github.com/bulba-os";
 
@@ -85,11 +93,41 @@ pub fn run_action(action: &Action) -> bool {
     }
 }
 
+pub fn marker_path(home: &Path) -> PathBuf {
+    home.join(".config").join("bulba").join(MARKER_NAME)
+}
+
+pub fn should_show(marker_exists: bool, args: &[String]) -> bool {
+    !marker_exists || args.iter().any(|arg| arg == FORCE_FLAG)
+}
+
+/// Atomic marker write: create `~/.config/bulba` as 0700 when missing, then
+/// rename a temp file into place so a crash cannot leave a half-written marker.
+pub fn write_marker(path: &Path) -> std::io::Result<()> {
+    if let Some(parent) = path.parent() {
+        std::fs::DirBuilder::new()
+            .recursive(true)
+            .mode(0o700)
+            .create(parent)?;
+    }
+    let tmp = path.with_extension("tmp");
+    std::fs::write(&tmp, b"")?;
+    std::fs::rename(&tmp, path)
+}
+
 fn main() -> glib::ExitCode {
+    let mut args: Vec<String> = std::env::args().collect();
+    let home = std::env::var("HOME").unwrap_or_else(|_| "/root".into());
+    let marker = marker_path(Path::new(&home));
+    if !should_show(marker.exists(), args.get(1..).unwrap_or(&[])) {
+        return glib::ExitCode::SUCCESS;
+    }
+    // GApplication rejects unknown options, so consume our own flag first.
+    args.retain(|arg| arg != FORCE_FLAG);
     let app = adw::Application::builder().application_id(APP_ID).build();
     app.connect_startup(|_| apply_saved_theme());
-    app.connect_activate(build_ui);
-    app.run()
+    app.connect_activate(move |app| build_ui(app, &marker));
+    app.run_with_args(&args)
 }
 
 /// Bulba theme-file mapping, copied exactly from bulba-settings/bulba-center.
@@ -119,10 +157,17 @@ fn hero_picture() -> gtk::Picture {
     picture
 }
 
-fn build_ui(app: &adw::Application) {
+fn build_ui(app: &adw::Application, marker: &Path) {
     let window = adw::ApplicationWindow::new(app);
     window.set_title(Some("Welcome to BulbaOS"));
     window.set_default_size(720, 520);
+
+    let marker = marker.to_path_buf();
+    window.connect_close_request(move |_| {
+        // Dismiss/done: remember the visit so autostart is once-only.
+        let _ = write_marker(&marker);
+        glib::Propagation::Proceed
+    });
 
     let toolbar = adw::ToolbarView::new();
     let header = adw::HeaderBar::new();
@@ -204,6 +249,53 @@ mod tests {
             // Exactly one of program/url is set per action.
             assert_ne!(program_of(action).is_some(), url_of(action).is_some());
         }
+    }
+
+    #[test]
+    fn marker_path_lives_under_config_bulba() {
+        assert_eq!(
+            marker_path(Path::new("/home/tester")),
+            PathBuf::from("/home/tester/.config/bulba/hello-seen")
+        );
+    }
+
+    #[test]
+    fn should_show_table() {
+        let cases: &[(bool, &[&str], bool)] = &[
+            (false, &[], true),
+            (false, &[FORCE_FLAG], true),
+            (true, &[], false),
+            (true, &[FORCE_FLAG], true),
+            (true, &["--gapplication-service"], false),
+        ];
+        for (marker_exists, args, expected) in cases {
+            let args: Vec<String> = args.iter().map(|arg| arg.to_string()).collect();
+            assert_eq!(
+                should_show(*marker_exists, &args),
+                *expected,
+                "marker_exists={marker_exists} args={args:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn write_marker_creates_private_parent_and_is_idempotent() {
+        use std::os::unix::fs::PermissionsExt;
+
+        let root = std::env::temp_dir().join(format!("bulba-hello-marker-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        let marker = marker_path(&root);
+        assert!(!marker.exists());
+
+        write_marker(&marker).expect("first write");
+        assert!(marker.exists());
+        let parent = marker.parent().expect("marker parent");
+        let mode = std::fs::metadata(parent).unwrap().permissions().mode() & 0o777;
+        assert_eq!(mode, 0o700, "marker directory must be private");
+
+        write_marker(&marker).expect("second write");
+        assert!(marker.exists());
+        std::fs::remove_dir_all(&root).ok();
     }
 
     #[test]

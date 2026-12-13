@@ -1,22 +1,66 @@
-===== stage 0 'implement' - agent i1 (1 of 1) =====
-Dispatch as: bulba-implementer (fresh context)
-Task hello-firstrun - stage 0 'implement' (serial) - agent i1 (1 of 1)
+===== stage 1 'verify' - agent v1 (1 of 2) =====
+Dispatch as: bulba-reviewer (fresh context, read-only)
+Task hello-firstrun - stage 1 'verify' (parallel) - agent v1 (1 of 2)
 
-ANGLE: hello first-run launch once dismiss persist
+ANGLE: claims against code tests tampering
 You own only this angle. Other agents cover different angles; do not duplicate them.
 
 RULES
-- Exactly one task, smallest diff. No git commit, push, reset, or checkout.
-- Test-first where practical; run the task's tests and read the real output.
-- Do not tick the plan. Report files, commands, counts, risks.
-- If blocked, stop and name the missing fact.
+- Read-only: never edit, fix, or commit.
+- Run every command yourself. No claim counts without fresh output in your reply.
+- Do not weaken, skip, delete, or xfail a test or fixture.
+- A missing acceptance check is ISSUES. If evidence is unavailable, return incomplete.
+- incomplete does not count as a pass; the stage stays open.
 
-PREVIOUS STAGE REPORTS (inputs; do not re-derive them)
-none (first stage)
+PREVIOUS STAGE REPORTS (claims to verify, not truth)
+### i1 - hello first-run launch once dismiss persist
+# hello-firstrun i1 (general) — implementer report
 
-Reply: report first (facts, commands, counts), then exactly:
+Implemented first-run gate de/bulba-hello/src/main.rs only no .desktop change needed (Exec=bulba-hello already correct).
+What changed marker_path(home)→~/.config/bulba/hello-seen should_show(marker_exists,args)→!marker_exists||args contains --force write_marker(path) creates parent dir mode0700 writes temp file renames into place atomic Called window.connect_close_request so close/done persists visit main exits glib::ExitCode::SUCCESS before any GTK/display init marker exists no --force --force stripped argv passed GApplication (would reject unknown option) Contract documented code comment (README outside partition) ACTIONS untouched.
+Verification all run real output cargo test -p bulba-hello6 passed0 failed0 skipped0 ignored (3 existing+3 new marker path5-case should_show table private-parent idempotent write) no compiler warnings Xvfb fresh run window Welcome to BulbaOS720x520 present screenshot /tmp/hello-firstrun/fresh.png1280x800 RGB57116 bytes Marker-present run exit0 42ms no window /tmp/hello-firstrun/seen.png empty root (263 bytes1-bit) Dismiss via WM_DELETE_WINDOW app exit0 marker present dir mode700 restart exit0 42ms no window --force marker present window shown again /tmp/hello-firstrun/force.png57116 bytes.
+
 Agent: i1
-Status: PASS | incomplete
-Evidence: <commands and pass/fail/skip counts, or sources>
-Report: <findings, files, risks>
+Status: PASS
+Evidence: cargo test -p bulba-hello6 passed/0 failed/0 skipped Xvfb probes fresh shows720x520 window (57KiB PNG) marker-present exits0 42ms no window (263B empty-root PNG) dismiss writes marker (dir0700) restart silent --force re-shows.
+Report Files de/bulba-hello/src/main.rs (+96/-4) No Cargo.toml/.desktop change Session wiring follow-up (not mine to edit) overlay/usr/bin/bulba-session (oobe-exclusive owner) should autostart bulba-hello once hello now self-gates ~/.config/bulba/hello-seen exits0 silently afterwards --force reopens Risks marker written WM close path only not SIGKILL/crash HOME unset falls /root like existing theme code another hello instance running --force activates primary instance over D-Bus.
+
+Reply: findings first (path:line, what breaks, why), then exactly:
+Agent: v1
+Status: PASS | ISSUES | incomplete
+Evidence: <commands and pass/fail/skip counts>
+Issues: <numbered list, or none>
+
+===== stage 1 'verify' - agent v2 (2 of 2) =====
+Dispatch as: bulba-verifier (fresh context, read-only)
+Task hello-firstrun - stage 1 'verify' (parallel) - agent v2 (2 of 2)
+
+ANGLE: behaviour under adversarial inputs failure paths
+You own only this angle. Other agents cover different angles; do not duplicate them.
+
+RULES
+- Read-only: never edit, fix, or commit.
+- Run every command yourself. No claim counts without fresh output in your reply.
+- Do not weaken, skip, delete, or xfail a test or fixture.
+- A missing acceptance check is ISSUES. If evidence is unavailable, return incomplete.
+- incomplete does not count as a pass; the stage stays open.
+
+PREVIOUS STAGE REPORTS (claims to verify, not truth)
+### i1 - hello first-run launch once dismiss persist
+# hello-firstrun i1 (general) — implementer report
+
+Implemented first-run gate de/bulba-hello/src/main.rs only no .desktop change needed (Exec=bulba-hello already correct).
+What changed marker_path(home)→~/.config/bulba/hello-seen should_show(marker_exists,args)→!marker_exists||args contains --force write_marker(path) creates parent dir mode0700 writes temp file renames into place atomic Called window.connect_close_request so close/done persists visit main exits glib::ExitCode::SUCCESS before any GTK/display init marker exists no --force --force stripped argv passed GApplication (would reject unknown option) Contract documented code comment (README outside partition) ACTIONS untouched.
+Verification all run real output cargo test -p bulba-hello6 passed0 failed0 skipped0 ignored (3 existing+3 new marker path5-case should_show table private-parent idempotent write) no compiler warnings Xvfb fresh run window Welcome to BulbaOS720x520 present screenshot /tmp/hello-firstrun/fresh.png1280x800 RGB57116 bytes Marker-present run exit0 42ms no window /tmp/hello-firstrun/seen.png empty root (263 bytes1-bit) Dismiss via WM_DELETE_WINDOW app exit0 marker present dir mode700 restart exit0 42ms no window --force marker present window shown again /tmp/hello-firstrun/force.png57116 bytes.
+
+Agent: i1
+Status: PASS
+Evidence: cargo test -p bulba-hello6 passed/0 failed/0 skipped Xvfb probes fresh shows720x520 window (57KiB PNG) marker-present exits0 42ms no window (263B empty-root PNG) dismiss writes marker (dir0700) restart silent --force re-shows.
+Report Files de/bulba-hello/src/main.rs (+96/-4) No Cargo.toml/.desktop change Session wiring follow-up (not mine to edit) overlay/usr/bin/bulba-session (oobe-exclusive owner) should autostart bulba-hello once hello now self-gates ~/.config/bulba/hello-seen exits0 silently afterwards --force reopens Risks marker written WM close path only not SIGKILL/crash HOME unset falls /root like existing theme code another hello instance running --force activates primary instance over D-Bus.
+
+Reply: findings first (path:line, what breaks, why), then exactly:
+Agent: v2
+Status: PASS | ISSUES | incomplete
+Evidence: <commands and pass/fail/skip counts>
+Issues: <numbered list, or none>
 
