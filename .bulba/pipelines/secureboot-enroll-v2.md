@@ -1,0 +1,15 @@
+# secureboot-enroll v2 — behaviour under already enrolled wrong key order firmware refusal
+
+- Different-cert refusal writes nothing: enroll:381-393 preflights PK KEK db (fingerprint+enrolled check :308-314) dies any refuse before write loop :411. Fixture test:298-311 seeds wrong PK asserts exit failure empty write log seeded PK sha unchanged. Pass.
+- Missing db.auth zero writes: enroll:303-307 refuse (no private-key improvisation); :391-393 stops pre-write. Fixture test:319-324 failure empty log empty efivars. Pass.
+- Idempotent same-cert no-op: enroll:400-402 exit0 all three noop; per-variable skip :413-416. Fixture test:293-296 reruns success log still3 lines. Pass.
+- Wrong order impossible: single loop for _var in PK KEK db :411; die efivar failure (:418-421) + read-back mismatch (:422-424) exits before later variable. Own /tmp stub probes FAIL_VAR=KEK → log exactly PK,KEK db attempts0 only PK present; read-back-mismatch stub → log PK only exit1 later untouched. Pass.
+- Corrupt payload rejected pre-write: validate_auth enroll:201-235 size DwLength revision/type 0002f10e (:209) WIN_CERT GUID (:211) DER SEQUENCE (:213) DER length vs DwLength (:231) payload ESL parse+expected fingerprint (:232-234); called preflight (:283-287). Own /tmp probes DER flipped offset40 GUID flipped offset24 db.auth replaced by KEK.auth (fingerprint mismatch) each exit1 REFUSE 0 writes 0 efivars. Committed fixture validates good-payload structure (test:248-264) no committed corrupt case behaviour proven probes not committed suite.
+- Installer hook non-fatal: bulba-install:9 set -euo pipefail :259 tool "$ENROLL_TOOL" || log refusal/failure logs install continues; missing tool :255-262 only logs. Pass code reading (no installer fixture exercises).
+- Private keys never read: grep enroll .key|db.key|openssl|sign-efi-sig-list|sbsign|PRIVATE only comments :5,:8 host-side generation zero non-comment refs. Required-tools :84 no openssl/signer. Pass.
+- QEMU blocker handling: stop-first-failure enroll:418-424 + PK-first loop :411 PK rejection exits before KEK/db; --check (:370-376) MISSING exit1. Clean probe (stub rejects PK) reproduces log PK only no efivar files --check exit1 all MISSING. "Stops at PK no partial enrollment across attempts" consistent QEMU case PK fails. Boundary general KEK failure after PK success leaves PK enrolled (KEK-fail probe --check MATCH/MISSING/MISSING) tool stops not roll back never claimed. Real secboot-firmware acceptance HW gate (TASKS:18); QEMU not rerun instructions verify reading stop logic.
+
+Agent: v2
+Status: PASS
+Evidence: sh -n/bash -n enroll installer test SYNTAX_OK. sh test/secureboot.sh exit0 "secureboot tests passed" 0 FAIL (shell suite no skip counter). git diff test/secureboot.sh 151 additions 0 deletions no deleted lines. /tmp stub probes (/tmp/opencode/v2-probe.sh): corrupt DER/GUID/fingerprint-mismatch exit1 0 writes 0 efivars each; KEK write fails log PK,KEK db0; PK write fails log PK only --check exit1 all MISSING; read-back mismatch exit1 log PK only.
+Issues: none
