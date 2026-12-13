@@ -1,11 +1,11 @@
 {
   "task": "bulb-db-window",
-  "stage": 0,
+  "stage": 1,
   "agents": {
     "i1": {
-      "status": "pending",
-      "verdict": "",
-      "report": ""
+      "status": "done",
+      "verdict": "PASS",
+      "report": ".bulba/pipelines/bulb-db-window-i1.md"
     },
     "v1": {
       "status": "pending",
