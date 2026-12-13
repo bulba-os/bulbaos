@@ -1,0 +1,7 @@
+# accent-fg-unify v1 (retry) — claims against code tests tampering
+
+No blocking findings Non-blocking note relative_luminance sRGB breakpoint0.04045 where WCAG2.1 text prints0.03928 (de/bulba-shell/src/main.rs:1241) checked all256 u8 channel values none fall between two thresholds results identical8-bit colors.
+Agent: v1
+Status: PASS
+Evidence: cargo test -p bulba-shell7 passed0 failed0 ignored (accent_fg_picks_best_contrast desktop_entry_parser_ignores_action_sections icon_choice_fallback_chain exec_arguments_preserve_quoting_and_drop_field_codes invalid_palette_values_are_rejected workspace_status_is_validated palette_css_defines_named_colors_without_raw_sizes) Independent Python recomputation WCAG luminance (white1.000000 black0.000000 red0.212600) black/white ratios #ffa62b10.7414/1.9551→black #ff8a008.8874/2.3629→black #0000001.0000/21.0000→white #ffffff21.0000/1.0000→black #3f3f482.0159/10.4170→white #7676764.6233/4.5422→black (delta0.0811) #7575754.5578/4.6075→white matches reported table rounding >= pick rule main:1262 contrast_ratio order-invariant verified sample pairs test asserts both sides crossover (767676 black black>=white delta<0.1 757575 white) main:1641-1646 cargo fmt --check exit0 Diff f297390→worktree de/bulba-shell/src/main.rs38 insertions/5 deletions exactly two hunks both accent_fg_color region baseline test count7 current7 no #[ignore] old assertions (ffa62b→black 000000→white not-hex→black) all retained new test Other working-tree modifications (bulba-comp bulba-oobe scripts) outside partition.
+Issues: none
