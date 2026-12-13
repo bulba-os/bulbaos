@@ -1,0 +1,12 @@
+{
+  "task": "settings-pages",
+  "stages": [
+    {"name": "implement", "parallel": false, "agents": [
+      {"id": "i1", "angle": "network power displays keyboard accounts datetime real controls"}
+    ]},
+    {"name": "verify", "parallel": true, "agents": [
+      {"id": "v1", "angle": "claims against code tests tampering"},
+      {"id": "v2", "angle": "behaviour under nmcli absent wifi secured wrong pw pkexec absent"}
+    ]}
+  ]
+}

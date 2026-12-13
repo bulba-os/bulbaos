@@ -195,6 +195,20 @@ const PAGES: &[Page] = &[
         keywords: &["bar", "dock", "panel", "topbar", "visibility", "autohide"],
     },
     Page {
+        id: "network",
+        title: "Network",
+        icon: "network-wireless-symbolic",
+        keywords: &[
+            "wifi",
+            "wi-fi",
+            "wlan",
+            "wireless",
+            "internet",
+            "nmcli",
+            "networkmanager",
+        ],
+    },
+    Page {
         id: "devices",
         title: "Devices",
         icon: "preferences-devices-symbolic",
@@ -227,6 +241,30 @@ const PAGES: &[Page] = &[
             "output",
             "input",
         ],
+    },
+    Page {
+        id: "power",
+        title: "Power",
+        icon: "battery-symbolic",
+        keywords: &["battery", "sleep", "suspend", "profile", "energy", "power"],
+    },
+    Page {
+        id: "keyboard",
+        title: "Keyboard",
+        icon: "input-keyboard-symbolic",
+        keywords: &["layout", "xkb", "keymap", "language", "input"],
+    },
+    Page {
+        id: "accounts",
+        title: "Accounts",
+        icon: "avatar-default-symbolic",
+        keywords: &["user", "password", "account", "login"],
+    },
+    Page {
+        id: "datetime",
+        title: "Date and Time",
+        icon: "preferences-system-time-symbolic",
+        keywords: &["date", "time", "timezone", "clock", "ntp", "calendar"],
     },
     Page {
         id: "about",
@@ -1723,6 +1761,1259 @@ fn sound_page() -> adw::PreferencesPage {
     page
 }
 
+// ---------------------------------------------------------- system pages
+
+/// `/etc/bulba`, or `$BULBA_ETC` for tests and screenshot fixtures.
+fn etc_path(name: &str) -> std::path::PathBuf {
+    let dir = std::env::var_os("BULBA_ETC")
+        .map(std::path::PathBuf::from)
+        .unwrap_or_else(|| std::path::PathBuf::from("/etc/bulba"));
+    dir.join(name)
+}
+
+fn command_in_path(name: &str) -> bool {
+    std::env::var_os("PATH")
+        .is_some_and(|paths| std::env::split_paths(&paths).any(|dir| dir.join(name).is_file()))
+}
+
+fn run_command(program: &str, args: &[&str]) -> Result<String, String> {
+    let output = Command::new(program)
+        .args(args)
+        .output()
+        .map_err(|err| format!("cannot run {program}: {err}"))?;
+    if !output.status.success() {
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        let stderr = stderr.trim();
+        return Err(if stderr.is_empty() {
+            format!("{program} exited with {}", output.status)
+        } else {
+            stderr.to_string()
+        });
+    }
+    Ok(String::from_utf8_lossy(&output.stdout).to_string())
+}
+
+fn run_command_with_input(program: &str, args: &[&str], input: &str) -> Result<String, String> {
+    let mut child = Command::new(program)
+        .args(args)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .map_err(|err| format!("cannot run {program}: {err}"))?;
+    if let Some(mut stdin) = child.stdin.take() {
+        stdin
+            .write_all(input.as_bytes())
+            .map_err(|err| format!("cannot write to {program}: {err}"))?;
+    }
+    let output = child
+        .wait_with_output()
+        .map_err(|err| format!("{program} failed: {err}"))?;
+    if !output.status.success() {
+        let stderr = String::from_utf8_lossy(&output.stderr).trim().to_string();
+        return Err(if stderr.is_empty() {
+            format!("{program} exited with {}", output.status)
+        } else {
+            stderr
+        });
+    }
+    Ok(String::from_utf8_lossy(&output.stdout).to_string())
+}
+
+/// KEY=VALUE lines from a shell-sourced config; comments and blanks skipped.
+fn parse_key_values(text: &str) -> Vec<(String, String)> {
+    text.lines()
+        .filter_map(|line| {
+            let line = line.trim();
+            if line.is_empty() || line.starts_with('#') {
+                return None;
+            }
+            let (key, value) = line.split_once('=')?;
+            Some((
+                key.trim().to_string(),
+                value.trim().trim_matches('"').to_string(),
+            ))
+        })
+        .collect()
+}
+
+/// Read-only info row: a title plus a trailing value label.
+struct ValueRow {
+    row: adw::ActionRow,
+    value: gtk::Label,
+}
+
+impl ValueRow {
+    fn new(title: &str) -> Self {
+        let row = adw::ActionRow::new();
+        row.set_title(title);
+        let value = gtk::Label::new(None);
+        value.add_css_class("dim-label");
+        value.set_ellipsize(gtk::pango::EllipsizeMode::End);
+        value.set_max_width_chars(42);
+        row.add_suffix(&value);
+        Self { row, value }
+    }
+
+    fn set(&self, text: &str) {
+        self.value.set_text(text);
+        self.row.set_visible(!text.is_empty());
+    }
+}
+
+// --------------------------------------------------------------- network
+
+/// Split one `nmcli -t` line: `\:` and `\\` are escapes, `:` separates.
+fn terse_fields(line: &str) -> Vec<String> {
+    let mut fields = Vec::new();
+    let mut field = String::new();
+    let mut escaped = false;
+    for ch in line.chars() {
+        if escaped {
+            field.push(ch);
+            escaped = false;
+            continue;
+        }
+        match ch {
+            '\\' => escaped = true,
+            ':' => fields.push(std::mem::take(&mut field)),
+            _ => field.push(ch),
+        }
+    }
+    fields.push(field);
+    fields
+}
+
+#[derive(Debug, Clone, PartialEq)]
+struct NmGeneral {
+    wifi_enabled: bool,
+    state: String,
+}
+
+/// `nmcli -t -f WIFI,STATE general` prints `enabled:connected`.
+fn parse_nm_general(text: &str) -> Result<NmGeneral, String> {
+    let line = text
+        .lines()
+        .find(|line| !line.trim().is_empty())
+        .ok_or_else(|| "NetworkManager returned no state".to_string())?;
+    let fields = terse_fields(line);
+    let wifi = fields.first().map(String::as_str).unwrap_or_default();
+    let state = fields.get(1).cloned().unwrap_or_default();
+    if wifi.is_empty() || state.is_empty() {
+        return Err(format!("unexpected NetworkManager reply: {}", line.trim()));
+    }
+    Ok(NmGeneral {
+        wifi_enabled: wifi == "enabled",
+        state,
+    })
+}
+
+fn network_status_text(general: &NmGeneral) -> String {
+    format!(
+        "Wi-Fi {} \u{b7} NetworkManager {}",
+        if general.wifi_enabled { "on" } else { "off" },
+        general.state
+    )
+}
+
+#[derive(Debug, Clone, PartialEq)]
+struct WifiNetwork {
+    ssid: String,
+    signal: u8,
+    security: String,
+    in_use: bool,
+}
+
+/// `nmcli -t -f IN-USE,SSID,SIGNAL,SECURITY device wifi list`.
+/// Duplicate SSIDs (one per BSSID) collapse to the strongest entry.
+fn parse_wifi_list(text: &str) -> Vec<WifiNetwork> {
+    let mut networks: Vec<WifiNetwork> = Vec::new();
+    for line in text.lines() {
+        let fields = terse_fields(line);
+        if fields.len() < 4 {
+            continue;
+        }
+        let ssid = fields[1].trim().to_string();
+        if ssid.is_empty() {
+            continue;
+        }
+        let network = WifiNetwork {
+            ssid,
+            signal: fields[2].trim().parse().unwrap_or(0),
+            security: fields[3].trim().to_string(),
+            in_use: fields[0].trim() == "*",
+        };
+        match networks.iter_mut().find(|known| known.ssid == network.ssid) {
+            Some(known) => {
+                known.in_use |= network.in_use;
+                if network.signal > known.signal {
+                    known.signal = network.signal;
+                    known.security = network.security;
+                }
+            }
+            None => networks.push(network),
+        }
+    }
+    networks.sort_by(|a, b| {
+        b.in_use
+            .cmp(&a.in_use)
+            .then(b.signal.cmp(&a.signal))
+            .then(a.ssid.cmp(&b.ssid))
+    });
+    networks
+}
+
+fn wifi_network_subtitle(network: &WifiNetwork) -> String {
+    let security = if network.security.is_empty() {
+        "Open"
+    } else {
+        network.security.as_str()
+    };
+    let mut parts = vec![format!("Signal {}%", network.signal), security.to_string()];
+    if network.in_use {
+        parts.push("Connected".to_string());
+    }
+    parts.join(" \u{b7} ")
+}
+
+struct WifiRowWidgets {
+    row: adw::ActionRow,
+    button: gtk::Button,
+    ssid: Rc<RefCell<String>>,
+    secured: Rc<Cell<bool>>,
+}
+
+struct NetworkState {
+    wifi: adw::SwitchRow,
+    status: adw::ActionRow,
+    list: adw::PreferencesGroup,
+    empty: adw::ActionRow,
+    rows: Vec<WifiRowWidgets>,
+    applying: Rc<Cell<bool>>,
+    last_error: Option<String>,
+}
+
+struct NetworkSnapshot {
+    general: Result<NmGeneral, String>,
+    networks: Vec<WifiNetwork>,
+}
+
+/// Background thread only: never call from a GTK callback.
+fn fetch_network_snapshot() -> NetworkSnapshot {
+    let general = run_command("nmcli", &["-t", "-f", "WIFI,STATE", "general"])
+        .and_then(|text| parse_nm_general(&text));
+    let networks = run_command(
+        "nmcli",
+        &[
+            "-t",
+            "-f",
+            "IN-USE,SSID,SIGNAL,SECURITY",
+            "device",
+            "wifi",
+            "list",
+        ],
+    )
+    .map(|text| parse_wifi_list(&text))
+    .unwrap_or_default();
+    NetworkSnapshot { general, networks }
+}
+
+fn make_wifi_row(state: &Rc<RefCell<NetworkState>>) -> WifiRowWidgets {
+    let row = adw::ActionRow::new();
+    let button = gtk::Button::with_label("Connect");
+    button.set_valign(gtk::Align::Center);
+    let ssid = Rc::new(RefCell::new(String::new()));
+    let secured = Rc::new(Cell::new(false));
+    {
+        let state = state.clone();
+        let ssid = ssid.clone();
+        let secured = secured.clone();
+        button.connect_clicked(move |_| {
+            let ssid = ssid.borrow().clone();
+            if ssid.is_empty() {
+                return;
+            }
+            if secured.get() {
+                prompt_wifi_password(&state, &ssid);
+            } else {
+                connect_wifi(&state, &ssid, None);
+            }
+        });
+    }
+    row.add_suffix(&button);
+    WifiRowWidgets {
+        row,
+        button,
+        ssid,
+        secured,
+    }
+}
+
+fn prompt_wifi_password(state: &Rc<RefCell<NetworkState>>, ssid: &str) {
+    let dialog = adw::MessageDialog::new(
+        None::<&gtk::Window>,
+        Some(&format!("Connect to {ssid}")),
+        Some("Enter the Wi-Fi password."),
+    );
+    dialog.add_response("cancel", "Cancel");
+    dialog.add_response("connect", "Connect");
+    dialog.set_response_appearance("connect", adw::ResponseAppearance::Suggested);
+    dialog.set_default_response(Some("connect"));
+    let entry = gtk::PasswordEntry::new();
+    entry.set_activates_default(true);
+    entry.set_margin_top(12);
+    entry.set_margin_bottom(12);
+    entry.set_margin_start(12);
+    entry.set_margin_end(12);
+    dialog.set_extra_child(Some(&entry));
+    let state = state.clone();
+    let ssid = ssid.to_string();
+    dialog.connect_response(None, move |dialog, response| {
+        if response == "connect" {
+            let password = entry.text().to_string();
+            if password.is_empty() {
+                state
+                    .borrow()
+                    .status
+                    .set_subtitle("Wi-Fi password is empty");
+            } else {
+                connect_wifi(&state, &ssid, Some(&password));
+            }
+        }
+        dialog.close();
+    });
+    dialog.present();
+}
+
+fn connect_wifi(state: &Rc<RefCell<NetworkState>>, ssid: &str, password: Option<&str>) {
+    let ssid = ssid.to_string();
+    let password = password.map(str::to_string);
+    state
+        .borrow()
+        .status
+        .set_subtitle(&format!("Connecting to {ssid}..."));
+    let state_done = state.clone();
+    background(
+        move || {
+            let mut args: Vec<String> = vec![
+                "device".to_string(),
+                "wifi".to_string(),
+                "connect".to_string(),
+                ssid,
+            ];
+            if let Some(password) = password {
+                args.push("password".to_string());
+                args.push(password);
+            }
+            let args: Vec<&str> = args.iter().map(String::as_str).collect();
+            run_command("nmcli", &args)
+        },
+        move |result| {
+            if let Err(err) = result {
+                state_done
+                    .borrow_mut()
+                    .last_error
+                    .replace(format!("Wi-Fi connect failed: {err}"));
+            }
+            refresh_network(&state_done);
+        },
+    );
+}
+
+fn apply_network_snapshot(state: &Rc<RefCell<NetworkState>>, snapshot: NetworkSnapshot) {
+    let NetworkSnapshot { general, networks } = snapshot;
+    let state_rc = state.clone();
+    let mut state = state.borrow_mut();
+    let wifi_on = matches!(&general, Ok(general) if general.wifi_enabled);
+    match &general {
+        Ok(general) => {
+            state.applying.set(true);
+            state.wifi.set_active(general.wifi_enabled);
+            state.applying.set(false);
+            state.wifi.set_sensitive(true);
+        }
+        Err(_) => state.wifi.set_sensitive(false),
+    }
+    if let Some(error) = state.last_error.take() {
+        state.status.set_subtitle(&error);
+    } else {
+        match &general {
+            Ok(general) => state.status.set_subtitle(&network_status_text(general)),
+            Err(err) => state
+                .status
+                .set_subtitle(&format!("NetworkManager unavailable: {err}")),
+        }
+    }
+    while state.rows.len() < networks.len() {
+        let widgets = make_wifi_row(&state_rc);
+        state.list.add(&widgets.row);
+        state.rows.push(widgets);
+    }
+    for (index, network) in networks.iter().enumerate() {
+        let widgets = &state.rows[index];
+        *widgets.ssid.borrow_mut() = network.ssid.clone();
+        widgets.secured.set(!network.security.is_empty());
+        widgets.row.set_title(&network.ssid);
+        widgets.row.set_subtitle(&wifi_network_subtitle(network));
+        widgets.row.set_visible(true);
+        widgets.button.set_label(if network.in_use {
+            "Connected"
+        } else {
+            "Connect"
+        });
+        widgets.button.set_sensitive(!network.in_use);
+    }
+    for widgets in state.rows.iter().skip(networks.len()) {
+        widgets.row.set_visible(false);
+    }
+    state.empty.set_visible(networks.is_empty());
+    state.empty.set_subtitle(if wifi_on {
+        "No networks found; scan again"
+    } else {
+        "Wi-Fi is off; turn it on to list networks"
+    });
+}
+
+fn refresh_network(state: &Rc<RefCell<NetworkState>>) {
+    let state_done = state.clone();
+    background(fetch_network_snapshot, move |snapshot| {
+        apply_network_snapshot(&state_done, snapshot);
+    });
+}
+
+fn network_page() -> adw::PreferencesPage {
+    let page = adw::PreferencesPage::new();
+
+    let wifi_group = adw::PreferencesGroup::new();
+    wifi_group.set_title("Wi-Fi");
+    let status = adw::ActionRow::new();
+    status.set_title("Status");
+    status.set_subtitle("Reading NetworkManager...");
+    let refresh = gtk::Button::with_label("Refresh");
+    refresh.set_valign(gtk::Align::Center);
+    status.add_suffix(&refresh);
+    wifi_group.add(&status);
+
+    let wifi = adw::SwitchRow::new();
+    wifi.set_title("Wi-Fi");
+    wifi.set_subtitle("Wireless radio; nearby networks are listed below when on");
+    wifi.set_sensitive(false);
+    wifi_group.add(&wifi);
+
+    let empty = adw::ActionRow::new();
+    empty.set_title("No Wi-Fi networks");
+    empty.set_subtitle("Scan again when the radio is on");
+    let scan = gtk::Button::with_label("Scan");
+    scan.set_valign(gtk::Align::Center);
+    empty.add_suffix(&scan);
+    empty.set_visible(false);
+    wifi_group.add(&empty);
+    page.add(&wifi_group);
+
+    let list = adw::PreferencesGroup::new();
+    list.set_title("Available networks");
+    page.add(&list);
+
+    let state = Rc::new(RefCell::new(NetworkState {
+        wifi: wifi.clone(),
+        status,
+        list,
+        empty,
+        rows: Vec::new(),
+        applying: Rc::new(Cell::new(false)),
+        last_error: None,
+    }));
+
+    {
+        let applying = state.borrow().applying.clone();
+        let state = state.clone();
+        wifi.connect_active_notify(move |row| {
+            if applying.get() {
+                return;
+            }
+            let on = row.is_active();
+            row.set_sensitive(false);
+            let state_done = state.clone();
+            background(
+                move || run_command("nmcli", &["radio", "wifi", if on { "on" } else { "off" }]),
+                move |result| {
+                    if let Err(err) = result {
+                        state_done
+                            .borrow_mut()
+                            .last_error
+                            .replace(format!("Wi-Fi radio change failed: {err}"));
+                    }
+                    refresh_network(&state_done);
+                },
+            );
+        });
+    }
+    {
+        let state = state.clone();
+        refresh.connect_clicked(move |_| refresh_network(&state));
+    }
+    {
+        let state = state.clone();
+        scan.connect_clicked(move |_| {
+            let state_done = state.clone();
+            background(
+                || run_command("nmcli", &["device", "wifi", "rescan"]),
+                move |result| {
+                    if let Err(err) = result {
+                        state_done
+                            .borrow_mut()
+                            .last_error
+                            .replace(format!("Wi-Fi scan failed: {err}"));
+                    }
+                    refresh_network(&state_done);
+                },
+            );
+        });
+    }
+    refresh_network(&state);
+    page
+}
+
+// ----------------------------------------------------------------- power
+
+#[derive(Debug, Clone, Default, PartialEq)]
+struct BatteryInfo {
+    present: bool,
+    capacity: u8,
+    status: String,
+}
+
+fn parse_battery(capacity: &str, status: &str) -> BatteryInfo {
+    BatteryInfo {
+        present: true,
+        capacity: capacity
+            .trim()
+            .parse::<u8>()
+            .map(|value| value.min(100))
+            .unwrap_or(0),
+        status: status.trim().to_string(),
+    }
+}
+
+fn battery_summary(info: &BatteryInfo) -> String {
+    if !info.present {
+        return "No battery detected (desktop or AC power)".to_string();
+    }
+    let state = match info.status.as_str() {
+        "Charging" => "charging",
+        "Discharging" => "on battery",
+        "Full" => "full",
+        "Not charging" => "not charging",
+        "" => "state unknown",
+        other => other,
+    };
+    format!("{}% \u{b7} {state}", info.capacity)
+}
+
+fn battery_icon(info: &BatteryInfo) -> &'static str {
+    if !info.present {
+        return "battery-symbolic";
+    }
+    if info.status == "Charging" {
+        return "battery-good-charging-symbolic";
+    }
+    match info.capacity {
+        0..=10 => "battery-empty-symbolic",
+        11..=30 => "battery-low-symbolic",
+        31..=70 => "battery-good-symbolic",
+        _ => "battery-full-symbolic",
+    }
+}
+
+fn read_battery() -> BatteryInfo {
+    let Ok(entries) = fs::read_dir("/sys/class/power_supply") else {
+        return BatteryInfo::default();
+    };
+    for entry in entries.flatten() {
+        if !entry.file_name().to_string_lossy().starts_with("BAT") {
+            continue;
+        }
+        let capacity = fs::read_to_string(entry.path().join("capacity")).unwrap_or_default();
+        let status = fs::read_to_string(entry.path().join("status")).unwrap_or_default();
+        return parse_battery(&capacity, &status);
+    }
+    BatteryInfo::default()
+}
+
+const POWER_PROFILES: [&str; 3] = ["performance", "balanced", "powersave"];
+
+fn power_profile_label(profile: &str) -> &'static str {
+    match profile {
+        "performance" => "Performance",
+        "balanced" => "Balanced",
+        "powersave" => "Power Saver",
+        _ => "Auto",
+    }
+}
+
+fn power_profile_selection(profile: &str) -> u32 {
+    match profile {
+        "performance" => 0,
+        "balanced" => 1,
+        "powersave" => 2,
+        _ => 1,
+    }
+}
+
+/// `bulba-power` records the mode it applied in /run/bulba-power; power.conf
+/// is the boot-time default. The script has no --status flag.
+fn current_power_profile() -> String {
+    if let Ok(mode) = fs::read_to_string("/run/bulba-power") {
+        let mode = mode.trim();
+        if !mode.is_empty() {
+            return mode.to_string();
+        }
+    }
+    if let Ok(text) = fs::read_to_string(etc_path("power.conf")) {
+        if let Some((_, value)) = parse_key_values(&text)
+            .into_iter()
+            .find(|(key, _)| key == "PROFILE")
+        {
+            return value;
+        }
+    }
+    "auto".to_string()
+}
+
+fn sleep_label(key: &str) -> &str {
+    match key {
+        "MEM_SLEEP" => "Suspend mode",
+        "HIBERNATE_DELAY" => "Hibernate delay",
+        other => other,
+    }
+}
+
+struct PowerState {
+    battery: adw::ActionRow,
+    battery_icon: gtk::Image,
+    combo: Option<adw::ComboRow>,
+    profile_value: Option<gtk::Label>,
+    status: adw::ActionRow,
+    sleep_group: adw::PreferencesGroup,
+    sleep_rows: Vec<ValueRow>,
+}
+
+fn set_sleep_entries(state: &mut PowerState, entries: &[(String, String)]) {
+    while state.sleep_rows.len() < entries.len() {
+        let row = ValueRow::new("");
+        state.sleep_group.add(&row.row);
+        state.sleep_rows.push(row);
+    }
+    for (index, (key, value)) in entries.iter().enumerate() {
+        let row = &state.sleep_rows[index];
+        row.row.set_title(sleep_label(key));
+        row.set(value);
+    }
+    for row in state.sleep_rows.iter().skip(entries.len()) {
+        row.row.set_visible(false);
+    }
+}
+
+fn refresh_power(state: &Rc<RefCell<PowerState>>) {
+    let battery = read_battery();
+    let profile = current_power_profile();
+    let sleep = fs::read_to_string(etc_path("sleep.conf"))
+        .map(|text| parse_key_values(&text))
+        .unwrap_or_default();
+    let mut state = state.borrow_mut();
+    state.battery.set_subtitle(&battery_summary(&battery));
+    state
+        .battery_icon
+        .set_icon_name(Some(battery_icon(&battery)));
+    state.status.set_subtitle(&format!(
+        "Active profile: {}",
+        power_profile_label(&profile)
+    ));
+    if let Some(combo) = &state.combo {
+        combo.set_selected(power_profile_selection(&profile));
+    }
+    if let Some(value) = &state.profile_value {
+        value.set_text(power_profile_label(&profile));
+    }
+    set_sleep_entries(&mut state, &sleep);
+}
+
+fn power_page() -> adw::PreferencesPage {
+    let page = adw::PreferencesPage::new();
+
+    let battery_group = adw::PreferencesGroup::new();
+    battery_group.set_title("Battery");
+    let battery = adw::ActionRow::new();
+    battery.set_title("Battery");
+    battery.set_subtitle("Reading...");
+    let battery_icon = gtk::Image::from_icon_name("battery-symbolic");
+    battery.add_suffix(&battery_icon);
+    battery_group.add(&battery);
+    page.add(&battery_group);
+
+    let profile_group = adw::PreferencesGroup::new();
+    profile_group.set_title("Power profile");
+    let status = adw::ActionRow::new();
+    status.set_title("Status");
+    status.set_subtitle("Reading...");
+    let refresh = gtk::Button::with_label("Refresh");
+    refresh.set_valign(gtk::Align::Center);
+    status.add_suffix(&refresh);
+    profile_group.add(&status);
+
+    let mut apply_button = None;
+    let (combo, profile_value) = if command_in_path("pkexec") {
+        let combo = adw::ComboRow::new();
+        combo.set_title("Profile");
+        combo.set_subtitle("CPU governor, platform profile, PCIe ASPM and Wi-Fi/HDA power");
+        combo.set_model(Some(&gtk::StringList::new(&[
+            "Performance",
+            "Balanced",
+            "Power Saver",
+        ])));
+        let apply = gtk::Button::with_label("Apply");
+        apply.set_valign(gtk::Align::Center);
+        combo.add_suffix(&apply);
+        profile_group.add(&combo);
+        apply_button = Some(apply);
+        (Some(combo), None)
+    } else {
+        let row = adw::ActionRow::new();
+        row.set_title("Profile");
+        row.set_subtitle(
+            "Managed by bulba-power; no polkit agent in this session, so it cannot be changed here",
+        );
+        let value = gtk::Label::new(Some("Auto"));
+        value.add_css_class("dim-label");
+        row.add_suffix(&value);
+        profile_group.add(&row);
+        (None, Some(value))
+    };
+    page.add(&profile_group);
+
+    let sleep_group = adw::PreferencesGroup::new();
+    sleep_group.set_title("Sleep");
+    let sleep_note = adw::ActionRow::new();
+    sleep_note.set_title("Sleep policy");
+    sleep_note.set_subtitle("Read from /etc/bulba/sleep.conf; applied by bulba-sleep at suspend");
+    let read_only = gtk::Label::new(Some("Read-only"));
+    read_only.add_css_class("dim-label");
+    sleep_note.add_suffix(&read_only);
+    sleep_group.add(&sleep_note);
+    page.add(&sleep_group);
+
+    let state = Rc::new(RefCell::new(PowerState {
+        battery,
+        battery_icon,
+        combo: combo.clone(),
+        profile_value,
+        status,
+        sleep_group,
+        sleep_rows: Vec::new(),
+    }));
+
+    if let (Some(combo), Some(apply)) = (combo, apply_button) {
+        let state = state.clone();
+        apply.connect_clicked(move |_| {
+            let Some(mode) = POWER_PROFILES.get(combo.selected() as usize).copied() else {
+                return;
+            };
+            state
+                .borrow()
+                .status
+                .set_subtitle(&format!("Applying {mode}..."));
+            let state_done = state.clone();
+            background(
+                move || run_command("pkexec", &["bulba-power", mode]),
+                move |result| match result {
+                    Ok(_) => refresh_power(&state_done),
+                    Err(err) => state_done
+                        .borrow()
+                        .status
+                        .set_subtitle(&format!("bulba-power failed: {err}")),
+                },
+            );
+        });
+    }
+    {
+        let state = state.clone();
+        refresh.connect_clicked(move |_| refresh_power(&state));
+    }
+    refresh_power(&state);
+    page
+}
+
+// -------------------------------------------------------------- keyboard
+
+/// Layouts from the `! layout` section of evdev.lst, first column, unique.
+fn parse_evdev_layouts(text: &str) -> Vec<(String, String)> {
+    let mut layouts: Vec<(String, String)> = Vec::new();
+    let mut in_layout = false;
+    for line in text.lines() {
+        let trimmed = line.trim();
+        if trimmed.starts_with('!') {
+            in_layout = trimmed == "! layout";
+            continue;
+        }
+        if !in_layout || trimmed.is_empty() {
+            continue;
+        }
+        let mut parts = trimmed.splitn(2, char::is_whitespace);
+        let code = parts.next().unwrap_or_default();
+        let description = parts.next().unwrap_or("").trim();
+        if code.is_empty() || layouts.iter().any(|(known, _)| known == code) {
+            continue;
+        }
+        layouts.push((code.to_string(), description.to_string()));
+    }
+    layouts
+}
+
+/// The session sources /etc/bulba/keyboard.conf; accept the shell keys a
+/// generated file may use for the layout.
+fn parse_keyboard_conf(text: &str) -> Option<String> {
+    for line in text.lines() {
+        let line = line.trim();
+        if line.is_empty() || line.starts_with('#') {
+            continue;
+        }
+        let Some((key, value)) = line.split_once('=') else {
+            continue;
+        };
+        let value = value.trim().trim_matches('"').trim_matches('\'');
+        if !value.is_empty() && matches!(key.trim(), "XKB_DEFAULT_LAYOUT" | "KEYMAP" | "LAYOUT") {
+            return Some(value.to_string());
+        }
+    }
+    None
+}
+
+const EVDEV_LST: &str = "/usr/share/X11/xkb/rules/evdev.lst";
+
+fn read_evdev_layouts() -> Result<Vec<(String, String)>, String> {
+    let text =
+        fs::read_to_string(EVDEV_LST).map_err(|err| format!("cannot read {EVDEV_LST}: {err}"))?;
+    let layouts = parse_evdev_layouts(&text);
+    if layouts.is_empty() {
+        return Err(format!("no layouts in {EVDEV_LST}"));
+    }
+    Ok(layouts)
+}
+
+fn read_keyboard_layout() -> Option<String> {
+    fs::read_to_string(etc_path("keyboard.conf"))
+        .ok()
+        .and_then(|text| parse_keyboard_conf(&text))
+}
+
+struct KeyboardState {
+    status: adw::ActionRow,
+    combo: adw::ComboRow,
+    layouts: Vec<String>,
+}
+
+fn save_keyboard_layout(state: &Rc<RefCell<KeyboardState>>) {
+    let (index, layouts) = {
+        let state = state.borrow();
+        (state.combo.selected() as usize, state.layouts.clone())
+    };
+    let Some(layout) = layouts.get(index) else {
+        state.borrow().status.set_subtitle("Select a layout first");
+        return;
+    };
+    let layout = layout.clone();
+    let content = format!("XKB_DEFAULT_LAYOUT={layout}\n");
+    let path = etc_path("keyboard.conf");
+    if command_in_path("pkexec") {
+        state
+            .borrow()
+            .status
+            .set_subtitle("Waiting for administrator authentication...");
+        let path_arg = path.to_string_lossy().to_string();
+        let state_done = state.clone();
+        background(
+            move || run_command_with_input("pkexec", &["tee", path_arg.as_str()], &content),
+            move |result| {
+                let state = state_done.borrow();
+                match result {
+                    Ok(_) => state
+                        .status
+                        .set_subtitle(&format!("Saved {layout}; applies at next login")),
+                    Err(err) => state
+                        .status
+                        .set_subtitle(&format!("Cannot save keyboard layout: {err}")),
+                }
+            },
+        );
+    } else {
+        let message = match fs::write(&path, &content) {
+            Ok(()) => format!("Saved {layout}; applies at next login"),
+            Err(err) => format!(
+                "Cannot write {}: {err}; managed by root (no polkit agent)",
+                path.display()
+            ),
+        };
+        state.borrow().status.set_subtitle(&message);
+    }
+}
+
+fn keyboard_page() -> adw::PreferencesPage {
+    let page = adw::PreferencesPage::new();
+    let group = adw::PreferencesGroup::new();
+    group.set_title("Keyboard layout");
+
+    let status = adw::ActionRow::new();
+    status.set_title("Status");
+    let refresh = gtk::Button::with_label("Refresh");
+    refresh.set_valign(gtk::Align::Center);
+    status.add_suffix(&refresh);
+    group.add(&status);
+
+    let combo = adw::ComboRow::new();
+    combo.set_title("Layout");
+    combo.set_subtitle("Session layout; bulba-session reads /etc/bulba/keyboard.conf at login");
+    group.add(&combo);
+
+    let apply = gtk::Button::with_label("Apply");
+    apply.set_valign(gtk::Align::Center);
+    combo.add_suffix(&apply);
+    page.add(&group);
+
+    let layouts = match read_evdev_layouts() {
+        Ok(layouts) => {
+            let labels: Vec<String> = layouts
+                .iter()
+                .map(|(code, description)| {
+                    if description.is_empty() {
+                        code.clone()
+                    } else {
+                        format!("{description} ({code})")
+                    }
+                })
+                .collect();
+            let refs: Vec<&str> = labels.iter().map(String::as_str).collect();
+            combo.set_model(Some(&gtk::StringList::new(&refs)));
+            let current = read_keyboard_layout();
+            if let Some(index) = current
+                .as_deref()
+                .and_then(|current| layouts.iter().position(|(code, _)| code == current))
+            {
+                combo.set_selected(index as u32);
+            } else {
+                combo.set_selected(gtk::INVALID_LIST_POSITION);
+            }
+            status.set_subtitle(&match current {
+                Some(layout) => format!("Current: {layout}; applies at next login"),
+                None => "No /etc/bulba/keyboard.conf; the session default is in effect".to_string(),
+            });
+            apply.set_sensitive(true);
+            layouts.into_iter().map(|(code, _)| code).collect()
+        }
+        Err(err) => {
+            status.set_subtitle(&err);
+            combo.set_sensitive(false);
+            apply.set_sensitive(false);
+            Vec::new()
+        }
+    };
+
+    let state = Rc::new(RefCell::new(KeyboardState {
+        status,
+        combo,
+        layouts,
+    }));
+    {
+        let state = state.clone();
+        apply.connect_clicked(move |_| save_keyboard_layout(&state));
+    }
+    {
+        let state = state.clone();
+        refresh.connect_clicked(move |_| {
+            let state = state.borrow();
+            let current = read_keyboard_layout();
+            if let Some(index) = current
+                .as_deref()
+                .and_then(|current| state.layouts.iter().position(|code| code == current))
+            {
+                state.combo.set_selected(index as u32);
+            }
+            state.status.set_subtitle(&match current {
+                Some(layout) => format!("Current: {layout}; applies at next login"),
+                None => "No /etc/bulba/keyboard.conf; the session default is in effect".to_string(),
+            });
+        });
+    }
+    page
+}
+
+// -------------------------------------------------------------- accounts
+
+#[derive(Debug, Clone, PartialEq)]
+struct PasswdEntry {
+    name: String,
+    gecos: String,
+    home: String,
+    shell: String,
+}
+
+fn parse_passwd_entry(line: &str) -> Option<PasswdEntry> {
+    let fields: Vec<&str> = line.trim().split(':').collect();
+    if fields.len() < 7 || fields[0].is_empty() {
+        return None;
+    }
+    Some(PasswdEntry {
+        name: fields[0].to_string(),
+        gecos: fields[4].to_string(),
+        home: fields[5].to_string(),
+        shell: fields[6].to_string(),
+    })
+}
+
+/// `passwd -S`: `user P 2026-01-02 0 99999 7 -1`.
+fn parse_passwd_status(text: &str) -> Option<String> {
+    let mut fields = text.split_whitespace();
+    let _user = fields.next()?;
+    let status = fields.next()?.chars().next()?;
+    let changed = fields.next().unwrap_or("-");
+    let label = match status {
+        'P' => "Set",
+        'N' => "Empty",
+        'L' => "Locked",
+        _ => "Unknown",
+    };
+    Some(format!("{label} \u{b7} last changed {changed}"))
+}
+
+struct AccountSnapshot {
+    user: String,
+    entry: Option<PasswdEntry>,
+    password: Option<String>,
+    error: Option<String>,
+}
+
+/// Background thread only: never call from a GTK callback.
+fn fetch_account_snapshot() -> AccountSnapshot {
+    let user = match run_command("whoami", &[]) {
+        Ok(user) => user.trim().to_string(),
+        Err(_) => std::env::var("USER").unwrap_or_else(|_| "unknown".to_string()),
+    };
+    let mut snapshot = AccountSnapshot {
+        user: user.clone(),
+        entry: None,
+        password: None,
+        error: None,
+    };
+    match run_command("getent", &["passwd", user.as_str()]) {
+        Ok(text) => snapshot.entry = parse_passwd_entry(text.lines().next().unwrap_or_default()),
+        Err(err) => snapshot.error = Some(err),
+    }
+    match run_command("passwd", &["-S", user.as_str()]) {
+        Ok(text) => snapshot.password = parse_passwd_status(&text),
+        Err(err) => {
+            snapshot.error.get_or_insert(err);
+        }
+    }
+    snapshot
+}
+
+struct AccountState {
+    status: adw::ActionRow,
+    user: ValueRow,
+    full_name: ValueRow,
+    home: ValueRow,
+    shell: ValueRow,
+    password: ValueRow,
+}
+
+fn refresh_account(state: &Rc<RefCell<AccountState>>) {
+    let state_done = state.clone();
+    background(fetch_account_snapshot, move |snapshot| {
+        let state = state_done.borrow();
+        state.user.set(&snapshot.user);
+        if let Some(entry) = &snapshot.entry {
+            let full_name = entry.gecos.split(',').next().unwrap_or_default().trim();
+            state
+                .full_name
+                .set(if full_name.is_empty() { "-" } else { full_name });
+            state.home.set(&entry.home);
+            state.shell.set(&entry.shell);
+        }
+        state
+            .password
+            .set(snapshot.password.as_deref().unwrap_or("Unknown"));
+        state.status.set_subtitle(&match &snapshot.error {
+            Some(err) => format!("Account information incomplete: {err}"),
+            None => format!("Signed in as {}", snapshot.user),
+        });
+    });
+}
+
+fn accounts_page() -> adw::PreferencesPage {
+    let page = adw::PreferencesPage::new();
+
+    let account_group = adw::PreferencesGroup::new();
+    account_group.set_title("Account");
+    let status = adw::ActionRow::new();
+    status.set_title("Status");
+    status.set_subtitle("Reading account information...");
+    let refresh = gtk::Button::with_label("Refresh");
+    refresh.set_valign(gtk::Align::Center);
+    status.add_suffix(&refresh);
+    account_group.add(&status);
+    let user = ValueRow::new("User name");
+    let full_name = ValueRow::new("Full name");
+    let home = ValueRow::new("Home");
+    let shell = ValueRow::new("Shell");
+    for row in [&user, &full_name, &home, &shell] {
+        account_group.add(&row.row);
+    }
+    page.add(&account_group);
+
+    let password_group = adw::PreferencesGroup::new();
+    password_group.set_title("Password");
+    let password = ValueRow::new("Password");
+    password_group.add(&password.row);
+    let note = adw::ActionRow::new();
+    note.set_title("Change password");
+    note.set_subtitle("Handled by the first-run wizard (OOBE); this session has no polkit agent");
+    let lock = gtk::Image::from_icon_name("system-lock-screen-symbolic");
+    note.add_suffix(&lock);
+    password_group.add(&note);
+    page.add(&password_group);
+
+    let state = Rc::new(RefCell::new(AccountState {
+        status,
+        user,
+        full_name,
+        home,
+        shell,
+        password,
+    }));
+    {
+        let state = state.clone();
+        refresh.connect_clicked(move |_| refresh_account(&state));
+    }
+    refresh_account(&state);
+    page
+}
+
+// ----------------------------------------------------------- date & time
+
+#[derive(Debug, Clone, Default, PartialEq)]
+struct TimeStatus {
+    local_time: String,
+    time_zone: String,
+    ntp_service: String,
+    synchronized: String,
+    rtc_local: String,
+}
+
+fn parse_timedatectl(text: &str) -> TimeStatus {
+    let mut status = TimeStatus::default();
+    for line in text.lines() {
+        let Some((key, value)) = line.split_once(':') else {
+            continue;
+        };
+        let value = value.trim().to_string();
+        match key.trim() {
+            "Local time" => status.local_time = value,
+            "Time zone" => status.time_zone = value,
+            "NTP service" => status.ntp_service = value,
+            "System clock synchronized" => status.synchronized = value,
+            "RTC in local TZ" => status.rtc_local = value,
+            _ => {}
+        }
+    }
+    status
+}
+
+fn fetch_time_status() -> Result<TimeStatus, String> {
+    let output = run_command("timedatectl", &["status"])?;
+    let status = parse_timedatectl(&output);
+    if status.local_time.is_empty() && status.time_zone.is_empty() {
+        return Err(format!("unexpected timedatectl output: {}", output.trim()));
+    }
+    Ok(status)
+}
+
+struct TimeState {
+    status: adw::ActionRow,
+    local: ValueRow,
+    zone: ValueRow,
+    ntp: ValueRow,
+    synchronized: ValueRow,
+    rtc: ValueRow,
+}
+
+fn refresh_time(state: &Rc<RefCell<TimeState>>) {
+    let state_done = state.clone();
+    background(fetch_time_status, move |result| {
+        let state = state_done.borrow();
+        match result {
+            Ok(status) => {
+                state.status.set_subtitle("Live from timedatectl");
+                state.local.set(&status.local_time);
+                state.zone.set(&status.time_zone);
+                state.ntp.set(&status.ntp_service);
+                state.synchronized.set(&status.synchronized);
+                state.rtc.set(&status.rtc_local);
+            }
+            Err(err) => state
+                .status
+                .set_subtitle(&format!("timedatectl unavailable: {err}")),
+        }
+    });
+}
+
+fn datetime_page() -> adw::PreferencesPage {
+    let page = adw::PreferencesPage::new();
+
+    let group = adw::PreferencesGroup::new();
+    group.set_title("Date and Time");
+    let status = adw::ActionRow::new();
+    status.set_title("Status");
+    status.set_subtitle("Reading timedatectl...");
+    let refresh = gtk::Button::with_label("Refresh");
+    refresh.set_valign(gtk::Align::Center);
+    status.add_suffix(&refresh);
+    group.add(&status);
+    let local = ValueRow::new("Local time");
+    let zone = ValueRow::new("Time zone");
+    let ntp = ValueRow::new("NTP service");
+    let synchronized = ValueRow::new("Clock synchronized");
+    let rtc = ValueRow::new("RTC in local time zone");
+    for row in [&local, &zone, &ntp, &synchronized, &rtc] {
+        group.add(&row.row);
+    }
+    page.add(&group);
+
+    let note_group = adw::PreferencesGroup::new();
+    let note = adw::ActionRow::new();
+    note.set_title("Changing date, time or time zone");
+    note.set_subtitle(
+        "Requires administrator authentication (polkit); this session has no polkit agent, so these values are read-only",
+    );
+    let lock = gtk::Image::from_icon_name("system-lock-screen-symbolic");
+    note.add_suffix(&lock);
+    note_group.add(&note);
+    page.add(&note_group);
+
+    let state = Rc::new(RefCell::new(TimeState {
+        status,
+        local,
+        zone,
+        ntp,
+        synchronized,
+        rtc,
+    }));
+    {
+        let state = state.clone();
+        refresh.connect_clicked(move |_| refresh_time(&state));
+    }
+    refresh_time(&state);
+    page
+}
+
 #[derive(Debug, Clone, PartialEq, Default)]
 struct OsInfo {
     name: String,
@@ -1868,10 +3159,15 @@ fn category(title: &str, icon: &str) -> adw::ActionRow {
 fn build_page(id: &str, palette: &gtk::CssProvider) -> gtk::Widget {
     match id {
         "appearance" => appearance_page(palette).upcast(),
+        "network" => network_page().upcast(),
         "bar" => bar_page().upcast(),
         "devices" => devices_page().upcast(),
         "bluetooth" => bluetooth_page().upcast(),
         "sound" => sound_page().upcast(),
+        "power" => power_page().upcast(),
+        "keyboard" => keyboard_page().upcast(),
+        "accounts" => accounts_page().upcast(),
+        "datetime" => datetime_page().upcast(),
         _ => about_page().upcast(),
     }
 }
@@ -1932,6 +3228,9 @@ fn main() -> glib::ExitCode {
         }
 
         let stack = gtk::Stack::new();
+        // Request only the visible page's size; otherwise the tallest page
+        // (Sound) sets a 685px minimum height for the whole window.
+        stack.set_vhomogeneous(false);
         stack.set_hexpand(true);
         stack.set_vexpand(true);
         for page in PAGES {
@@ -1940,7 +3239,12 @@ fn main() -> glib::ExitCode {
 
         let sidebar_content = gtk::Box::new(gtk::Orientation::Vertical, 0);
         sidebar_content.append(&search);
-        sidebar_content.append(&sidebar);
+        // A growing page list scrolls instead of raising the window minimum.
+        let sidebar_scroll = gtk::ScrolledWindow::new();
+        sidebar_scroll.set_policy(gtk::PolicyType::Never, gtk::PolicyType::Automatic);
+        sidebar_scroll.set_vexpand(true);
+        sidebar_scroll.set_child(Some(&sidebar));
+        sidebar_content.append(&sidebar_scroll);
 
         let split = adw::NavigationSplitView::new();
         let side_page = adw::NavigationPage::new(&sidebar_content, "Settings");
@@ -2500,5 +3804,108 @@ Settings
         let css = palette_css("ffa62b");
         assert!(css.contains("@define-color accent_bg_color #ffa62b;"));
         assert!(css.contains("@define-color accent_fg_color #000000;"));
+    }
+
+    #[test]
+    fn parses_nmcli_general_and_wifi_list() {
+        let general = parse_nm_general("enabled:connected\n").unwrap();
+        assert!(general.wifi_enabled);
+        assert_eq!(general.state, "connected");
+        assert_eq!(
+            network_status_text(&general),
+            "Wi-Fi on \u{b7} NetworkManager connected"
+        );
+        let off = parse_nm_general("disabled:disconnected\n").unwrap();
+        assert!(!off.wifi_enabled);
+        assert!(parse_nm_general("").is_err());
+        assert!(parse_nm_general("enabled\n").is_err());
+
+        let list = ":Cafe\\:Guest:72:WPA2\n*:HomeNet:91:WPA2\n:HomeNet:55:WPA2\n:OpenNet:30:\n";
+        let networks = parse_wifi_list(list);
+        assert_eq!(networks.len(), 3);
+        assert_eq!(networks[0].ssid, "HomeNet");
+        assert!(networks[0].in_use);
+        assert_eq!(networks[0].signal, 91);
+        assert_eq!(networks[1].ssid, "Cafe:Guest");
+        assert_eq!(networks[1].signal, 72);
+        assert_eq!(networks[2].security, "");
+        assert_eq!(
+            wifi_network_subtitle(&networks[2]),
+            "Signal 30% \u{b7} Open"
+        );
+    }
+
+    #[test]
+    fn parses_battery_capacity_and_status() {
+        let charging = parse_battery("87\n", "Charging\n");
+        assert!(charging.present);
+        assert_eq!(charging.capacity, 87);
+        assert_eq!(battery_summary(&charging), "87% \u{b7} charging");
+        assert_eq!(battery_icon(&charging), "battery-good-charging-symbolic");
+        let discharging = parse_battery("42", "Discharging");
+        assert_eq!(battery_summary(&discharging), "42% \u{b7} on battery");
+        assert_eq!(parse_battery("140", "Full").capacity, 100);
+        let bogus = parse_battery("n/a", "");
+        assert_eq!(bogus.capacity, 0);
+        assert_eq!(battery_summary(&bogus), "0% \u{b7} state unknown");
+        assert_eq!(
+            battery_summary(&BatteryInfo::default()),
+            "No battery detected (desktop or AC power)"
+        );
+    }
+
+    #[test]
+    fn parses_evdev_layouts_unique() {
+        let fixture = "! model\n  pc105           Generic 105-key PC\n! layout\n  us              English (US)\n  de              German\n  us              English (US)\n! variant\n  intl            International\n! layout\n  fr              French\n";
+        let layouts = parse_evdev_layouts(fixture);
+        assert_eq!(
+            layouts,
+            vec![
+                ("us".to_string(), "English (US)".to_string()),
+                ("de".to_string(), "German".to_string()),
+                ("fr".to_string(), "French".to_string()),
+            ]
+        );
+        assert!(parse_evdev_layouts("").is_empty());
+    }
+
+    #[test]
+    fn parses_timedatectl_status() {
+        let fixture = "               Local time: Sun 2026-12-13 22:51:14 +03\n           Universal time: Sun 2026-12-13 19:51:14 UTC\n                 RTC time: Sun 2026-12-13 19:51:14\n                Time zone: Europe/Minsk (+03, +0300)\nSystem clock synchronized: yes\n              NTP service: active\n          RTC in local TZ: no\n";
+        let status = parse_timedatectl(fixture);
+        assert_eq!(status.local_time, "Sun 2026-12-13 22:51:14 +03");
+        assert_eq!(status.time_zone, "Europe/Minsk (+03, +0300)");
+        assert_eq!(status.ntp_service, "active");
+        assert_eq!(status.synchronized, "yes");
+        assert_eq!(status.rtc_local, "no");
+        assert_eq!(parse_timedatectl("garbage\n"), TimeStatus::default());
+    }
+
+    #[test]
+    fn parses_bulba_config_and_account_files() {
+        let sleep = "# defaults\nMEM_SLEEP=auto\nHIBERNATE_DELAY=3h\n";
+        assert_eq!(
+            parse_key_values(sleep),
+            vec![
+                ("MEM_SLEEP".to_string(), "auto".to_string()),
+                ("HIBERNATE_DELAY".to_string(), "3h".to_string()),
+            ]
+        );
+        assert_eq!(
+            parse_keyboard_conf("# layout\nXKB_DEFAULT_LAYOUT=\"de\"\n"),
+            Some("de".to_string())
+        );
+        assert_eq!(parse_keyboard_conf("XKB_DEFAULT_LAYOUT=\n"), None);
+        let entry =
+            parse_passwd_entry("sehaxe:x:1000:1000:Seha Xe:/home/sehaxe:/bin/bash").unwrap();
+        assert_eq!(entry.name, "sehaxe");
+        assert_eq!(entry.gecos, "Seha Xe");
+        assert_eq!(entry.home, "/home/sehaxe");
+        assert_eq!(entry.shell, "/bin/bash");
+        assert!(parse_passwd_entry("broken:x:1").is_none());
+        assert_eq!(
+            parse_passwd_status("sehaxe P 2026-01-02 0 99999 7 -1"),
+            Some("Set \u{b7} last changed 2026-01-02".to_string())
+        );
     }
 }

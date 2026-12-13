@@ -1,0 +1,64 @@
+===== stage 1 'verify' - agent v1 (1 of 2) =====
+Dispatch as: bulba-reviewer (fresh context, read-only)
+Task settings-pages - stage 1 'verify' (parallel) - agent v1 (1 of 2)
+
+ANGLE: claims against code tests tampering
+You own only this angle. Other agents cover different angles; do not duplicate them.
+
+RULES
+- Read-only: never edit, fix, or commit.
+- Run every command yourself. No claim counts without fresh output in your reply.
+- Do not weaken, skip, delete, or xfail a test or fixture.
+- A missing acceptance check is ISSUES. If evidence is unavailable, return incomplete.
+- incomplete does not count as a pass; the stage stays open.
+
+PREVIOUS STAGE REPORTS (claims to verify, not truth)
+### i1 - network power displays keyboard accounts datetime real controls
+# settings-pages i1 (general) — implementer report
+
+Status complete
+Evidence cargo test -p bulba-settings22 passed0 failed0 ignored (17 baseline+5 new parser tests nmcli general/wifi list battery evdev layouts timedatectl plus config/passwd parsing) cargo clippy -p bulba-settings --all-targets -- -D warnings clean cargo fmt applied One file changed de/bulba-settings/src/main.rs (2504→3911 lines) No git operations Screenshots10 pages920x640 Xvfb all viewed no clipping Window minimum now487x200 (was487x685 fixed stack.set_vhomogeneous(false)+scrollable sidebar) saved /home/sehaxe/.cache/settings-shots/final-01..10-*.png (full-root copies alongside).
+Per page real vs display Network Wi-Fi SwitchRow nmcli radio wifi on/off network rows nmcli -t -f IN-USE,SSID,SIGNAL,SECURITY device wifi list Connect nmcli device wifi connect <ssid> [password <pw>] (password dialog secured) Scan+Refresh inline Status errors Power Profile Apply pkexec bulba-power <mode> when pkexec exists Refresh re-reads Battery /sys/class/power_supply/BAT* profile /run/bulba-power then power.conf sleep rows /etc/bulba/sleep.conf "Read-only" note Without pkexec profile row plain text "Managed by bulba-power; no polkit agent…" Displays (Devices) already present comp socket display-list per-output mode combo+Apply/Auto "Compositor unreachable: …" socket absent Keyboard Layouts evdev.lst ! layout (unique first column) Apply writes /etc/bulba/keyboard.conf pkexec tee or direct Refresh re-reads Current layout keyboard.conf session applies next login Accounts whoami+getent passwd+passwd -S async Read-only rows note password change OOBE-only build (no polkit agent) Date and Time timedatectl status async Refresh Read-only rows note timezone/NTP need polkit.
+Report Spec deviation nmcli -t -f WIFI,DEVICE,STATE general rejected real nmcli (DEVICE not general field) used WIFI,STATE general Terse parser handles nmcli \:/\\ escaping collapses duplicate SSIDs strongest BSSID (screenshot HomeNet once) Pages added canonical PAGES table search keywords wi Network bl Bluetooth po Power Remaining dead-row audit every ActionRow new pages handler suffix button or value/icon suffix Date & Time renamed Date and Time remove Pango markup warning (&) Battery/display-state screenshots machine no battery parser unit test instead.
+
+Agent: i1
+Status: PASS
+
+Reply: findings first (path:line, what breaks, why), then exactly:
+Agent: v1
+Status: PASS | ISSUES | incomplete
+Evidence: <commands and pass/fail/skip counts>
+Issues: <numbered list, or none>
+
+===== stage 1 'verify' - agent v2 (2 of 2) =====
+Dispatch as: bulba-verifier (fresh context, read-only)
+Task settings-pages - stage 1 'verify' (parallel) - agent v2 (2 of 2)
+
+ANGLE: behaviour under nmcli absent wifi secured wrong pw pkexec absent
+You own only this angle. Other agents cover different angles; do not duplicate them.
+
+RULES
+- Read-only: never edit, fix, or commit.
+- Run every command yourself. No claim counts without fresh output in your reply.
+- Do not weaken, skip, delete, or xfail a test or fixture.
+- A missing acceptance check is ISSUES. If evidence is unavailable, return incomplete.
+- incomplete does not count as a pass; the stage stays open.
+
+PREVIOUS STAGE REPORTS (claims to verify, not truth)
+### i1 - network power displays keyboard accounts datetime real controls
+# settings-pages i1 (general) — implementer report
+
+Status complete
+Evidence cargo test -p bulba-settings22 passed0 failed0 ignored (17 baseline+5 new parser tests nmcli general/wifi list battery evdev layouts timedatectl plus config/passwd parsing) cargo clippy -p bulba-settings --all-targets -- -D warnings clean cargo fmt applied One file changed de/bulba-settings/src/main.rs (2504→3911 lines) No git operations Screenshots10 pages920x640 Xvfb all viewed no clipping Window minimum now487x200 (was487x685 fixed stack.set_vhomogeneous(false)+scrollable sidebar) saved /home/sehaxe/.cache/settings-shots/final-01..10-*.png (full-root copies alongside).
+Per page real vs display Network Wi-Fi SwitchRow nmcli radio wifi on/off network rows nmcli -t -f IN-USE,SSID,SIGNAL,SECURITY device wifi list Connect nmcli device wifi connect <ssid> [password <pw>] (password dialog secured) Scan+Refresh inline Status errors Power Profile Apply pkexec bulba-power <mode> when pkexec exists Refresh re-reads Battery /sys/class/power_supply/BAT* profile /run/bulba-power then power.conf sleep rows /etc/bulba/sleep.conf "Read-only" note Without pkexec profile row plain text "Managed by bulba-power; no polkit agent…" Displays (Devices) already present comp socket display-list per-output mode combo+Apply/Auto "Compositor unreachable: …" socket absent Keyboard Layouts evdev.lst ! layout (unique first column) Apply writes /etc/bulba/keyboard.conf pkexec tee or direct Refresh re-reads Current layout keyboard.conf session applies next login Accounts whoami+getent passwd+passwd -S async Read-only rows note password change OOBE-only build (no polkit agent) Date and Time timedatectl status async Refresh Read-only rows note timezone/NTP need polkit.
+Report Spec deviation nmcli -t -f WIFI,DEVICE,STATE general rejected real nmcli (DEVICE not general field) used WIFI,STATE general Terse parser handles nmcli \:/\\ escaping collapses duplicate SSIDs strongest BSSID (screenshot HomeNet once) Pages added canonical PAGES table search keywords wi Network bl Bluetooth po Power Remaining dead-row audit every ActionRow new pages handler suffix button or value/icon suffix Date & Time renamed Date and Time remove Pango markup warning (&) Battery/display-state screenshots machine no battery parser unit test instead.
+
+Agent: i1
+Status: PASS
+
+Reply: findings first (path:line, what breaks, why), then exactly:
+Agent: v2
+Status: PASS | ISSUES | incomplete
+Evidence: <commands and pass/fail/skip counts>
+Issues: <numbered list, or none>
+
