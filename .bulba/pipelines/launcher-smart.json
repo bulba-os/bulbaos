@@ -1,0 +1,12 @@
+{
+  "task": "launcher-smart",
+  "stages": [
+    {"name": "implement", "parallel": false, "agents": [
+      {"id": "i1", "angle": "spotlight-like compact launcher frecency sections calculator url terminal mode visuals"}
+    ]},
+    {"name": "verify", "parallel": true, "agents": [
+      {"id": "v1", "angle": "claims against code tests tampering"},
+      {"id": "v2", "angle": "behaviour under empty query frecency corrupt calc edge url forms"}
+    ]}
+  ]
+}
