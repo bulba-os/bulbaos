@@ -3,20 +3,33 @@ use libadwaita as adw;
 
 use adw::prelude::*;
 use gtk4 as gtk;
+use std::cell::{Cell, RefCell};
 use std::process::Command;
+use std::rc::Rc;
+use std::thread;
 
 const APP_ID: &str = "org.bulbaos.Center";
+const GENERIC_ICON: &str = "application-x-executable-symbolic";
+// Checkmark badge for the terminal installed state. object-select-symbolic ships
+// in Adwaita; emblem-ok-symbolic does not (audit r14/adwaita-canon: absent from
+// target overlay stock), so it must not be used here.
+const INSTALLED_ICON: &str = "object-select-symbolic";
 
 fn main() -> glib::ExitCode {
     let app = adw::Application::builder().application_id(APP_ID).build();
-    app.connect_startup(|_| load_css());
+    app.connect_startup(|_| {
+        load_css();
+        apply_saved_theme();
+    });
     app.connect_activate(build_ui);
     app.run()
 }
 
 fn load_css() {
     let provider = gtk::CssProvider::new();
-    provider.load_from_data(".bulba-mono { font-family: monospace; font-size: 11px; }");
+    // Caption-sized text comes from the Adwaita `caption` class where used;
+    // this class only carries the monospace family, no custom font-size.
+    provider.load_from_data(".bulba-mono { font-family: monospace; }");
     if let Some(display) = gtk::gdk::Display::default() {
         gtk::style_context_add_provider_for_display(
             &display,
@@ -24,6 +37,23 @@ fn load_css() {
             gtk::STYLE_PROVIDER_PRIORITY_APPLICATION,
         );
     }
+}
+
+/// Bulba theme-file mapping, copied exactly from bulba-settings (`theme.conf`
+/// read as `~/.config/bulba/theme`): light -> ForceLight, dark -> ForceDark,
+/// anything else (incl. auto/missing) -> Default.
+fn theme_color_scheme(mode: &str) -> adw::ColorScheme {
+    match mode {
+        "light" => adw::ColorScheme::ForceLight,
+        "dark" => adw::ColorScheme::ForceDark,
+        _ => adw::ColorScheme::Default,
+    }
+}
+
+fn apply_saved_theme() {
+    let home = std::env::var("HOME").unwrap_or_else(|_| "/root".into());
+    let saved = std::fs::read_to_string(format!("{home}/.config/bulba/theme")).unwrap_or_default();
+    adw::StyleManager::default().set_color_scheme(theme_color_scheme(saved.trim()));
 }
 
 fn os_version() -> String {
@@ -48,11 +78,49 @@ fn run_bulb(args: &[&str]) -> (bool, String) {
     }
 }
 
+fn run_bulb_owned(args: &[String]) -> (bool, String) {
+    let refs: Vec<&str> = args.iter().map(AsRef::as_ref).collect();
+    run_bulb(&refs)
+}
+
+/// Run `work` on a background thread, deliver its result on the main context.
+/// Copied from bulba-oobe `background` (options:26 path, see
+/// bulba-oobe/src/main.rs background/command_async).
+fn background<T, F, G>(work: F, mut done: G)
+where
+    T: Send + 'static,
+    F: FnOnce() -> T + Send + 'static,
+    G: FnMut(T) + 'static,
+{
+    #[allow(deprecated)]
+    let (sender, receiver) = glib::MainContext::channel(glib::Priority::DEFAULT);
+    thread::spawn(move || {
+        let _ = sender.send(work());
+    });
+    receiver.attach(None, move |value| {
+        done(value);
+        glib::ControlFlow::Break
+    });
+}
+
+/// Async bulb invocation with the same argv as the former synchronous calls:
+/// `bulb upgrade --dry-run`, `bulb upgrade`, `bulb search <q>`, `bulb install <pkg>`.
+fn bulb_async<F>(args: Vec<String>, done: F)
+where
+    F: FnMut((bool, String)) + 'static,
+{
+    background(move || run_bulb_owned(&args), done);
+}
+
+fn toast(overlay: &adw::ToastOverlay, title: &str) {
+    overlay.add_toast(adw::Toast::new(title));
+}
+
 #[derive(Debug, PartialEq, Eq)]
 struct SearchLine {
     name: String,
-    #[allow(dead_code)] // parsed for correctness/tests; subtitle keeps full line
     version: String,
+    description: String,
     installed: bool,
 }
 
@@ -66,17 +134,115 @@ fn parse_search_line(line: &str) -> Option<SearchLine> {
     } else {
         trimmed
     };
-    let mut parts = rest.split_whitespace();
-    let name = parts.next()?;
+    let parts: Vec<&str> = rest.split_whitespace().collect();
+    let name = *parts.first()?;
     if name == "NAME" {
         return None;
     }
-    let version = parts.next()?;
+    let version = *parts.get(1)?;
+    let description = if parts.len() > 4 {
+        parts[4..].join(" ")
+    } else {
+        String::new()
+    };
     Some(SearchLine {
         name: name.to_string(),
         version: version.to_string(),
+        description,
         installed,
     })
+}
+
+/// Clean row subtitle: version plus parsed description, never the raw bulb
+/// line (no package name repeat, no `●` glyph, no trust/repo columns).
+fn subtitle_for(hit: &SearchLine) -> String {
+    if hit.description.is_empty() {
+        format!("Version {}", hit.version)
+    } else {
+        format!("Version {} · {}", hit.version, hit.description)
+    }
+}
+
+fn parse_desktop_icon(content: &str) -> Option<String> {
+    content.lines().find_map(|line| {
+        line.strip_prefix("Icon=")
+            .map(str::trim)
+            .filter(|v| !v.is_empty())
+            .map(str::to_string)
+    })
+}
+
+/// `Icon=` from `<pkg>.desktop` under the XDG application dirs, if present.
+fn desktop_icon(package: &str) -> Option<String> {
+    let mut dirs: Vec<std::path::PathBuf> = Vec::new();
+    match std::env::var("XDG_DATA_HOME") {
+        Ok(dir) if !dir.is_empty() => dirs.push(dir.into()),
+        _ => {
+            let home = std::env::var("HOME").unwrap_or_else(|_| "/root".into());
+            dirs.push(format!("{home}/.local/share").into());
+        }
+    }
+    match std::env::var("XDG_DATA_DIRS") {
+        Ok(dirs_env) if !dirs_env.is_empty() => {
+            dirs.extend(dirs_env.split(':').map(std::path::PathBuf::from));
+        }
+        _ => {
+            dirs.push("/usr/local/share".into());
+            dirs.push("/usr/share".into());
+        }
+    }
+    dirs.iter().find_map(|dir| {
+        std::fs::read_to_string(dir.join("applications").join(format!("{package}.desktop")))
+            .ok()
+            .and_then(|content| parse_desktop_icon(&content))
+    })
+}
+
+/// Prefix icon for a result row: the .desktop `Icon=` when an entry exists,
+/// otherwise the generic executable symbolic icon.
+fn prefix_icon(package: &str) -> String {
+    desktop_icon(package).unwrap_or_else(|| GENERIC_ICON.into())
+}
+
+/// Terminal installed state vs actionable state for a result row.
+/// Installed is permanent: row insensitive, badge shown, button hidden and
+/// insensitive (never re-sensitised, the old :279 bug).
+#[derive(Debug, PartialEq, Eq)]
+struct RowState {
+    row_sensitive: bool,
+    button_visible: bool,
+    button_sensitive: bool,
+    show_installed_icon: bool,
+}
+
+fn row_state(installed: bool) -> RowState {
+    if installed {
+        RowState {
+            row_sensitive: false,
+            button_visible: false,
+            button_sensitive: false,
+            show_installed_icon: true,
+        }
+    } else {
+        RowState {
+            row_sensitive: true,
+            button_visible: true,
+            button_sensitive: true,
+            show_installed_icon: false,
+        }
+    }
+}
+
+fn apply_row_state(
+    row: &adw::ActionRow,
+    button: &gtk::Button,
+    installed_icon: &gtk::Image,
+    state: &RowState,
+) {
+    row.set_sensitive(state.row_sensitive);
+    button.set_visible(state.button_visible);
+    button.set_sensitive(state.button_sensitive);
+    installed_icon.set_visible(state.show_installed_icon);
 }
 
 fn build_ui(app: &adw::Application) {
@@ -88,9 +254,10 @@ fn build_ui(app: &adw::Application) {
         .build();
 
     let stack = adw::ViewStack::new();
+    let overlay = adw::ToastOverlay::new();
 
-    let updates = updates_page();
-    let store = store_page();
+    let updates = updates_page(&overlay);
+    let store = store_page(&overlay);
     stack.add_titled(&updates, Some("updates"), "Updates");
     stack.add_titled(&store, Some("store"), "Apps");
 
@@ -102,13 +269,14 @@ fn build_ui(app: &adw::Application) {
     let header = adw::HeaderBar::builder().title_widget(&switcher).build();
     let toolbar = adw::ToolbarView::new();
     toolbar.add_top_bar(&header);
-    toolbar.set_content(Some(&stack));
+    overlay.set_child(Some(&stack));
+    toolbar.set_content(Some(&overlay));
 
     window.set_content(Some(&toolbar));
     window.present();
 }
 
-fn updates_page() -> adw::PreferencesPage {
+fn updates_page(overlay: &adw::ToastOverlay) -> adw::PreferencesPage {
     let page = adw::PreferencesPage::new();
     let group = adw::PreferencesGroup::builder()
         .title("System")
@@ -141,13 +309,23 @@ fn updates_page() -> adw::PreferencesPage {
     apply_row.add_suffix(&apply);
     group.add(&apply_row);
 
-    let log = gtk::Label::new(None);
-    log.add_css_class("bulba-mono");
-    log.set_xalign(0.0);
-    log.set_wrap(true);
-    log.set_selectable(true);
-    log.set_visible(false);
-    group.add(&log);
+    // Log inside an ExpanderRow (child is a row, so the boxed group stays
+    // valid); completion itself is reported with a Toast, not by opening it.
+    let log_row = adw::ActionRow::builder()
+        .title("Output")
+        .subtitle("")
+        .subtitle_lines(0)
+        .subtitle_selectable(true)
+        .build();
+    log_row.add_css_class("bulba-mono");
+    log_row.add_css_class("caption");
+    let log_expander = adw::ExpanderRow::builder()
+        .title("Log")
+        .subtitle("Command output")
+        .build();
+    log_expander.add_row(&log_row);
+    log_expander.set_visible(false);
+    group.add(&log_expander);
 
     page.add(&group);
 
@@ -155,137 +333,251 @@ fn updates_page() -> adw::PreferencesPage {
         let status = status.clone();
         let apply = apply.clone();
         let apply_row = apply_row.clone();
-        let log = log.clone();
+        let log_row = log_row.clone();
+        let log_expander = log_expander.clone();
+        let overlay = overlay.clone();
         check.connect_clicked(move |button| {
             button.set_sensitive(false);
             status.set_subtitle("Checking…");
-            let (ok, output) = run_bulb(&["upgrade", "--dry-run"]);
-            let lines: Vec<&str> = output.lines().filter(|l| l.contains(" -> ")).collect();
-            if !ok {
-                apply.set_visible(false);
-                status.set_subtitle("Check failed");
-                log.set_text(&output);
-                log.set_visible(true);
-            } else if lines.is_empty() {
-                apply.set_visible(false);
-                status.set_subtitle("System is up to date");
-                apply.set_sensitive(false);
-                apply.set_visible(false);
-                apply_row.set_subtitle("Nothing to install");
-                log.set_visible(false);
-            } else {
-                status.set_subtitle(&format!("{} update(s) available", lines.len()));
-                apply_row.set_subtitle(&lines.join("\n"));
-                apply.set_visible(true);
-                apply.set_sensitive(true);
-                log.set_text(&output);
-                log.set_visible(true);
-            }
-            button.set_sensitive(true);
+            let button = button.clone();
+            let status = status.clone();
+            let apply = apply.clone();
+            let apply_row = apply_row.clone();
+            let log_row = log_row.clone();
+            let log_expander = log_expander.clone();
+            let overlay = overlay.clone();
+            bulb_async(
+                vec!["upgrade".into(), "--dry-run".into()],
+                move |(ok, output)| {
+                    let lines: Vec<&str> =
+                        output.lines().filter(|l| l.contains(" -> ")).collect();
+                    if !ok {
+                        apply.set_visible(false);
+                        status.set_subtitle("Check failed");
+                        log_row.set_subtitle(&output);
+                        log_expander.set_visible(true);
+                        toast(&overlay, "Check failed");
+                    } else if lines.is_empty() {
+                        apply.set_visible(false);
+                        apply.set_sensitive(false);
+                        status.set_subtitle("System is up to date");
+                        apply_row.set_subtitle("Nothing to install");
+                        log_expander.set_visible(false);
+                        toast(&overlay, "System is up to date");
+                    } else {
+                        status.set_subtitle(&format!("{} update(s) available", lines.len()));
+                        apply_row.set_subtitle(&lines.join("\n"));
+                        apply.set_visible(true);
+                        apply.set_sensitive(true);
+                        log_row.set_subtitle(&output);
+                        log_expander.set_visible(true);
+                        toast(&overlay, &format!("{} update(s) available", lines.len()));
+                    }
+                    button.set_sensitive(true);
+                },
+            );
         });
     }
 
     {
         let status = status.clone();
         let apply_row = apply_row.clone();
-        let log = log.clone();
+        let log_row = log_row.clone();
+        let log_expander = log_expander.clone();
+        let overlay = overlay.clone();
         apply.connect_clicked(move |button| {
             button.set_sensitive(false);
             status.set_subtitle("Installing…");
-            let (ok, output) = run_bulb(&["upgrade"]);
-            status.set_subtitle(if ok {
-                "Updates installed"
-            } else {
-                "Install failed"
+            let status = status.clone();
+            let apply_row = apply_row.clone();
+            let log_row = log_row.clone();
+            let log_expander = log_expander.clone();
+            let overlay = overlay.clone();
+            bulb_async(vec!["upgrade".into()], move |(ok, output)| {
+                status.set_subtitle(if ok {
+                    "Updates installed"
+                } else {
+                    "Install failed"
+                });
+                apply_row.set_subtitle("Restart applications to use new versions");
+                log_row.set_subtitle(&output);
+                log_expander.set_visible(true);
+                toast(
+                    &overlay,
+                    if ok {
+                        "Updates installed"
+                    } else {
+                        "Install failed"
+                    },
+                );
             });
-            apply_row.set_subtitle("Restart applications to use new versions");
-            log.set_text(&output);
-            log.set_visible(true);
         });
     }
 
     page
 }
 
-fn store_page() -> gtk::Box {
-    let container = gtk::Box::new(gtk::Orientation::Vertical, 12);
-    container.set_margin_top(18);
-    container.set_margin_bottom(18);
-    container.set_margin_start(18);
-    container.set_margin_end(18);
+fn store_page(overlay: &adw::ToastOverlay) -> gtk::Box {
+    // No manual margins: the PreferencesPage below supplies the same clamp
+    // rhythm as the Updates tab, so switching tabs no longer jumps measure.
+    let container = gtk::Box::new(gtk::Orientation::Vertical, 0);
 
+    // ponytail: `AdwSearchBar` is not exposed by the libadwaita 0.5 bindings
+    // this crate pins (checked crate source: no SearchBar/Spinner types), so
+    // the GtkSearchBar equivalent is bound to the entry instead. Upgrade
+    // path: bump libadwaita to >=0.6 and swap in AdwSearchBar/AdwSpinner.
     let search = gtk::SearchEntry::new();
     search.set_placeholder_text(Some("Search packages"));
-    container.append(&search);
+    let spinner = gtk::Spinner::new();
+    spinner.set_visible(false);
+    spinner.set_valign(gtk::Align::Center);
+    let search_box = gtk::Box::new(gtk::Orientation::Horizontal, 6);
+    search_box.append(&search);
+    search_box.append(&spinner);
+    let search_bar = gtk::SearchBar::new();
+    search_bar.set_show_close_button(false);
+    search_bar.set_search_mode(true);
+    search_bar.set_child(Some(&search_box));
+    search_bar.connect_entry(&search);
+    container.append(&search_bar);
 
-    let list = gtk::ListBox::new();
-    list.set_selection_mode(gtk::SelectionMode::None);
-    list.add_css_class("boxed-list");
-    let scroll = gtk::ScrolledWindow::builder()
-        .vexpand(true)
-        .child(&list)
+    let page = adw::PreferencesPage::new();
+    page.set_vexpand(true);
+    let group = adw::PreferencesGroup::builder().title("Packages").build();
+    let status = adw::ActionRow::builder()
+        .title("Results")
+        .subtitle("Type a name to search the configured repositories")
         .build();
-    container.append(&scroll);
+    status.add_css_class("caption");
+    group.add(&status);
+    page.add(&group);
+    container.append(&page);
 
-    let note = gtk::Label::new(Some("Type a name to search the configured repositories"));
-    note.add_css_class("dim-label");
-    container.append(&note);
+    let results: Rc<RefCell<Vec<adw::ActionRow>>> = Rc::new(RefCell::new(Vec::new()));
+    let generation = Rc::new(Cell::new(0u64));
 
     {
-        let list = list.clone();
-        let note = note.clone();
+        let group = group.clone();
+        let status = status.clone();
+        let spinner = spinner.clone();
+        let results = results.clone();
+        let generation = generation.clone();
+        let overlay = overlay.clone();
         search.connect_search_changed(move |entry| {
-            while let Some(child) = list.first_child() {
-                list.remove(&child);
+            generation.set(generation.get() + 1);
+            let generation_now = generation.get();
+            for row in results.borrow_mut().drain(..) {
+                group.remove(&row);
             }
             let query = entry.text().to_string();
             if query.trim().len() < 2 {
+                spinner.stop();
+                spinner.set_visible(false);
+                status.set_subtitle("Type a name to search the configured repositories");
                 return;
             }
-            let (ok, output) = run_bulb(&["search", &query]);
-            if !ok {
-                note.set_text(&output);
-                return;
-            }
-            let mut count = 0;
-            for line in output.lines().take(50) {
-                let Some(hit) = parse_search_line(line) else {
-                    continue;
-                };
-                let row = adw::ActionRow::builder()
-                    .title(hit.name.as_str())
-                    .subtitle(line.trim())
-                    .build();
-                let button =
-                    gtk::Button::with_label(if hit.installed { "Installed" } else { "Install" });
-                if hit.installed {
-                    button.set_sensitive(false);
+            status.set_subtitle("Searching…");
+            spinner.start();
+            spinner.set_visible(true);
+            let group = group.clone();
+            let status = status.clone();
+            let spinner = spinner.clone();
+            let results = results.clone();
+            let generation = generation.clone();
+            let overlay = overlay.clone();
+            bulb_async(vec!["search".into(), query], move |(ok, output)| {
+                if generation.get() != generation_now {
+                    return; // stale keystroke result
                 }
-                button.add_css_class("pill");
-                button.set_valign(gtk::Align::Center);
-                let row_for_status = row.clone();
-                let package = hit.name.clone();
-                button.connect_clicked(move |button| {
-                    button.set_sensitive(false);
-                    row_for_status.set_subtitle("Installing…");
-                    let (ok, output) = run_bulb(&["install", &package]);
-                    if ok {
-                        button.set_label("Installed");
-                        row_for_status.set_subtitle("Installed");
+                spinner.stop();
+                spinner.set_visible(false);
+                if !ok {
+                    status.set_subtitle("Search failed");
+                    toast(&overlay, "Search failed");
+                    return;
+                }
+                let mut count = 0;
+                for line in output.lines().take(50) {
+                    let Some(hit) = parse_search_line(line) else {
+                        continue;
+                    };
+                    let subtitle = subtitle_for(&hit);
+                    let row = adw::ActionRow::builder()
+                        .title(hit.name.as_str())
+                        .subtitle(&subtitle)
+                        .build();
+                    let icon_name = prefix_icon(&hit.name);
+                    let icon = if icon_name.contains('/')
+                        && std::path::Path::new(&icon_name).exists()
+                    {
+                        gtk::Image::from_file(&icon_name)
                     } else {
-                        button.set_label("Install");
-                        row_for_status.set_subtitle(&output);
+                        gtk::Image::from_icon_name(&icon_name)
+                    };
+                    icon.set_pixel_size(32);
+                    row.add_prefix(&icon);
+
+                    let button =
+                        gtk::Button::with_label(if hit.installed { "Installed" } else { "Install" });
+                    button.add_css_class("pill");
+                    button.set_valign(gtk::Align::Center);
+                    let installed_icon = gtk::Image::from_icon_name(INSTALLED_ICON);
+                    installed_icon.set_pixel_size(16);
+                    installed_icon.set_valign(gtk::Align::Center);
+                    row.add_suffix(&button);
+                    row.add_suffix(&installed_icon);
+                    apply_row_state(&row, &button, &installed_icon, &row_state(hit.installed));
+
+                    if !hit.installed {
+                        let row_for_status = row.clone();
+                        let icon_for_status = installed_icon.clone();
+                        let package = hit.name.clone();
+                        let subtitle_for_status = subtitle.clone();
+                        let overlay_for_status = overlay.clone();
+                        button.connect_clicked(move |button| {
+                            button.set_sensitive(false);
+                            row_for_status.set_subtitle("Installing…");
+                            let package = package.clone();
+                            let subtitle = subtitle_for_status.clone();
+                            let overlay = overlay_for_status.clone();
+                            let row = row_for_status.clone();
+                            let button = button.clone();
+                            let installed_icon = icon_for_status.clone();
+                            bulb_async(vec!["install".into(), package.clone()], move |(ok, _)| {
+                                if ok {
+                                    apply_row_state(
+                                        &row,
+                                        &button,
+                                        &installed_icon,
+                                        &row_state(true),
+                                    );
+                                    row.set_subtitle("Installed");
+                                    toast(&overlay, &format!("Installed {package}"));
+                                } else {
+                                    apply_row_state(
+                                        &row,
+                                        &button,
+                                        &installed_icon,
+                                        &row_state(false),
+                                    );
+                                    row.set_subtitle(&format!(
+                                        "Install failed · {subtitle}"
+                                    ));
+                                    toast(&overlay, &format!("Install failed: {package}"));
+                                }
+                            });
+                        });
                     }
-                    button.set_sensitive(true);
+
+                    group.add(&row);
+                    results.borrow_mut().push(row);
+                    count += 1;
+                }
+                status.set_subtitle(&if count == 0 {
+                    "No matches".to_string()
+                } else {
+                    format!("{count} result(s)")
                 });
-                row.add_suffix(&button);
-                list.append(&row);
-                count += 1;
-            }
-            note.set_text(&if count == 0 {
-                "No matches".to_string()
-            } else {
-                format!("{count} result(s)")
             });
         });
     }
@@ -302,6 +594,7 @@ mod tests {
         let hit = parse_search_line("● firefox              130.0         trusted     repo  Web browser").unwrap();
         assert_eq!(hit.name, "firefox");
         assert_eq!(hit.version, "130.0");
+        assert_eq!(hit.description, "Web browser");
         assert!(hit.installed);
     }
 
@@ -321,5 +614,64 @@ mod tests {
         assert!(parse_search_line("●   ").is_none());
         assert!(parse_search_line("firefox").is_none());
         assert!(parse_search_line("NAME  VERSION TRUST REPO DESC").is_none());
+    }
+
+    #[test]
+    fn subtitle_is_clean() {
+        let hit = parse_search_line("● firefox 130.0 trusted repo Web browser").unwrap();
+        assert_eq!(subtitle_for(&hit), "Version 130.0 · Web browser");
+        assert!(!subtitle_for(&hit).contains('●'));
+        assert!(!subtitle_for(&hit).contains("firefox"));
+        let bare = parse_search_line("firefox 130.0 trusted repo").unwrap();
+        assert_eq!(subtitle_for(&bare), "Version 130.0");
+    }
+
+    #[test]
+    fn desktop_icon_parsed() {
+        assert_eq!(
+            parse_desktop_icon("[Desktop Entry]\nName=X\nIcon=firefox\nExec=x\n").as_deref(),
+            Some("firefox")
+        );
+        assert_eq!(
+            parse_desktop_icon("Icon=/usr/share/pixmaps/x.png\n").as_deref(),
+            Some("/usr/share/pixmaps/x.png")
+        );
+        assert!(parse_desktop_icon("#Icon=off\nName=X\n").is_none());
+        assert!(parse_desktop_icon("Icon=\n").is_none());
+        assert_eq!(
+            prefix_icon("bulba-nonexistent-package-xyz"),
+            GENERIC_ICON
+        );
+    }
+
+    #[test]
+    fn installed_state_is_terminal() {
+        assert_eq!(
+            row_state(true),
+            RowState {
+                row_sensitive: false,
+                button_visible: false,
+                button_sensitive: false,
+                show_installed_icon: true,
+            }
+        );
+        assert_eq!(
+            row_state(false),
+            RowState {
+                row_sensitive: true,
+                button_visible: true,
+                button_sensitive: true,
+                show_installed_icon: false,
+            }
+        );
+    }
+
+    #[test]
+    fn theme_mapping_matches_settings() {
+        assert_eq!(theme_color_scheme("light"), adw::ColorScheme::ForceLight);
+        assert_eq!(theme_color_scheme("dark"), adw::ColorScheme::ForceDark);
+        assert_eq!(theme_color_scheme("auto"), adw::ColorScheme::Default);
+        assert_eq!(theme_color_scheme(""), adw::ColorScheme::Default);
+        assert_eq!(theme_color_scheme("weird"), adw::ColorScheme::Default);
     }
 }
