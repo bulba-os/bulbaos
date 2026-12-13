@@ -3,9 +3,9 @@
   "stage": 1,
   "agents": {
     "i1": {
-      "status": "pending",
-      "verdict": "",
-      "report": ""
+      "status": "done",
+      "verdict": "PASS",
+      "report": ".bulba/pipelines/adwaita-audit-i1.md"
     },
     "v1": {
       "status": "pending",
