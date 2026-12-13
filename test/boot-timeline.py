@@ -58,6 +58,19 @@ changed-frame/text-band suspect detector, not OCR: it cannot prove a
 changed logo_like frame contains no text, and animation counts as suspect
 (fail-safe direction).
 
+Progress series (M06 splash): a root shell prompt anchor (~# ) is the only
+safe point to write to the serial console, so from the first such anchor the
+harness sends a read-only sampler (`printf 'P%s\n' "$(cat
+/run/bulba/splash-progress ...)"`) once per screendump cadence. P-line
+payloads are stamped on the monotonic clock at arrival; the per-frame series
+holds the last valid stage, never regresses, and ignores missing/garbage
+readings (same clamp as the renderer). report.json carries the series
+(t_s, progress, black_fraction), the raw samples, stage first-reach markers,
+a 40-column ASCII plot and its markdown table; the plot is printed too. No
+shell prompt (e.g. the current UEFI ISO) means no samples: every frame is a
+None gap ('-'), not a fabricated stage. `--replot report.json` renders the
+plot without booting; `--selftest` runs the synthetic fixtures.
+
 Exit status: 0 when the harness measured successfully (FAIL and
 INCONCLUSIVE verdicts on the current ISO are honest measurements, not
 harness failures); 2 only on harness failure (no ISO, zero frames, or
@@ -68,6 +81,8 @@ verdict=GUEST_EXITED and the measured verdict preserved separately.
 import argparse
 import hashlib
 import json
+import math
+import re
 import select
 import shutil
 import socket
@@ -92,6 +107,26 @@ TEXT_UNIQ_MAX = 99
 # Loader-chain anchors in preference order for first-logo anchoring.
 LOADER_ANCHOR_PREFERENCE = ("grub_entry", "firmware_starting", "firmware_loading")
 TEXT_BLACK_MIN = 0.80
+
+# M06 splash progress: bulba-session writes integer stages 10/30/60/90/100
+# to /run/bulba/splash-progress; the sampler below reads it back over the
+# serial shell once one is up (never earlier: typed bytes would hit GRUB or
+# the kernel console).
+SPLASH_PROGRESS_PATH = "/run/bulba/splash-progress"
+PROGRESS_CMD = (
+    f"printf 'P%s\\n' \"$(cat {SPLASH_PROGRESS_PATH} 2>/dev/null)\"\n"
+).encode()
+PROGRESS_LINE = re.compile(rb"P(.*?)\r?")
+# Terminal decoration the sampled shell interleaves with the P output
+# (OSC 3008 prompts end with ST right before the command output on the
+# same line: b"...cwd=/root\x1b\\P\r").
+ANSI_ESCAPE = re.compile(
+    rb"\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)"  # OSC ... BEL/ST
+    rb"|\x1b\[[0-?]*[ -/]*[@-~]"            # CSI
+    rb"|\x1b[@-Z\\-_]"                     # other two-byte escapes
+)
+STAGES = (10, 30, 60, 90, 100)
+PLOT_WIDTH = 40
 
 # Serial anchor patterns, first match wins, stamped at pump time.
 ANCHORS = [
@@ -164,6 +199,262 @@ def classify(black_frac, uniq):
     return "other_nonblack"
 
 
+def parse_progress(raw):
+    """Stage value from splash-progress content, or None.
+
+    Mirrors the renderer (de/bulba-comp/src/splash.rs parse_progress): trim,
+    finite float, clamp 0..100. A missing file (empty) or garbage is None;
+    the series then holds the last valid value.
+    """
+    if raw is None:
+        return None
+    try:
+        value = float(raw.strip())
+    except ValueError:
+        return None
+    if not math.isfinite(value):
+        return None
+    value = min(max(value, 0.0), 100.0)
+    return int(value) if value.is_integer() else round(value, 1)
+
+
+def strip_ansi(data):
+    """Remove terminal escape sequences from a serial line."""
+    return ANSI_ESCAPE.sub(b"", data)
+
+
+def scan_progress_lines(buf, start):
+    """Consume complete serial lines from offset `start`.
+
+    Returns (new_start, raws): raws are the payloads of P<...> lines (the
+    shell sampler prints P<stage>; the echoed command line starts with
+    printf, not P) after terminal escapes are stripped. A partial trailing
+    line is left for the next pump.
+    """
+    raws = []
+    while True:
+        nl = buf.find(b"\n", start)
+        if nl < 0:
+            return start, raws
+        line = strip_ansi(bytes(buf[start:nl]))
+        start = nl + 1
+        match = PROGRESS_LINE.fullmatch(line)
+        if match:
+            raws.append(match.group(1).decode("ascii", "replace"))
+
+
+def build_series(frames, samples):
+    """Per-frame (t_s, progress, black_fraction) with a monotonic hold.
+
+    `samples` are serial readings [{"t_s", "raw", "value"}] in arrival
+    order. Each frame gets the last valid stage at or before its timestamp;
+    a lower reading never regresses the series and no reading yet is None
+    (a gap, plotted as '-').
+    """
+    series = []
+    last = None
+    i = 0
+    for frame in frames:
+        while i < len(samples) and samples[i]["t_s"] <= frame["t_s"]:
+            value = samples[i].get("value")
+            if value is None:
+                value = parse_progress(samples[i].get("raw"))
+            if value is not None and (last is None or value > last):
+                last = value
+            i += 1
+        series.append(
+            {
+                "t_s": frame["t_s"],
+                "progress": last,
+                "black_fraction": frame["black_fraction"],
+            }
+        )
+    return series
+
+
+def stage_markers(series):
+    """First t_s at which each contract stage is reached (None if never)."""
+    markers = {str(stage): None for stage in STAGES}
+    for entry in series:
+        progress = entry["progress"]
+        if progress is None:
+            continue
+        for stage in STAGES:
+            if markers[str(stage)] is None and progress >= stage:
+                markers[str(stage)] = entry["t_s"]
+    return markers
+
+
+def series_buckets(series, width=PLOT_WIDTH):
+    """Max progress per time bucket; None when the bucket has no reading."""
+    if not series:
+        return []
+    t0, t1 = series[0]["t_s"], series[-1]["t_s"]
+    span = t1 - t0
+    buckets = [None] * width
+    for entry in series:
+        bucket = 0 if span <= 0 else min(
+            int((entry["t_s"] - t0) / span * width), width - 1
+        )
+        progress = entry["progress"]
+        if progress is not None and (
+            buckets[bucket] is None or progress > buckets[bucket]
+        ):
+            buckets[bucket] = progress
+    return buckets
+
+
+def render_progress_plot(series, width=PLOT_WIDTH):
+    """ASCII progress-vs-time plot (bar rows at the contract stage levels)."""
+    if not series:
+        return ["no series"]
+    buckets = series_buckets(series, width)
+    markers = stage_markers(series)
+    readings = sum(1 for entry in series if entry["progress"] is not None)
+    lines = [
+        "progress-vs-time: "
+        f"{readings}/{len(series)} frames with a reading, "
+        f"t={series[0]['t_s']:.2f}..{series[-1]['t_s']:.2f}s, '-' = no reading"
+    ]
+    for level in (100, 90, 60, 30, 10, 0):
+        row = "".join(
+            "-" if progress is None and level == 0
+            else "#" if progress is not None and progress >= level
+            else " "
+            for progress in buckets
+        )
+        lines.append(f"{level:3d} |{row}")
+    lines.append("    +" + "-" * width)
+    left = f"{series[0]['t_s']:.1f}s"
+    right = f"{series[-1]['t_s']:.1f}s"
+    lines.append("     " + left + " " * max(1, width - len(left) - len(right)) + right)
+    if any(value is not None for value in markers.values()):
+        lines.append(
+            "stages: "
+            + " ".join(
+                f"{stage}@{markers[str(stage)]:.2f}s"
+                if markers[str(stage)] is not None
+                else f"{stage}@-"
+                for stage in STAGES
+            )
+        )
+    return lines
+
+
+def progress_markdown(series):
+    """Markdown table of contiguous progress runs (report rendition)."""
+    if not series:
+        return "| t (s) | progress | frames |\n|---:|---:|---:|\n| - | no series | 0 |"
+    runs = []
+    for entry in series:
+        progress = entry["progress"]
+        if runs and runs[-1][2] == progress:
+            runs[-1][1] = entry["t_s"]
+            runs[-1][3] += 1
+        else:
+            runs.append([entry["t_s"], entry["t_s"], progress, 1])
+    lines = ["| t (s) | progress | frames |", "|---:|---:|---:|"]
+    for start, end, progress, count in runs:
+        span = f"{start:.2f}" if start == end else f"{start:.2f}-{end:.2f}"
+        lines.append(f"| {span} | {'-' if progress is None else progress} | {count} |")
+    return "\n".join(lines)
+
+
+def run_selftest():
+    """Synthetic fixtures for the series/plot code (no QEMU, no ISO)."""
+    passed = failed = 0
+
+    def check(name, cond):
+        nonlocal passed, failed
+        if cond:
+            passed += 1
+        else:
+            failed += 1
+            print(f"selftest FAIL: {name}")
+
+    def frames(times):
+        return [
+            {"index": i, "t_s": t, "black_fraction": 0.5}
+            for i, t in enumerate(times)
+        ]
+
+    def samples(readings):
+        return [
+            {"t_s": t, "raw": raw, "value": parse_progress(raw)}
+            for t, raw in readings
+        ]
+
+    check("parse stage", parse_progress("60") == 60)
+    check("parse clamp", parse_progress("150") == 100)
+    check("parse garbage", parse_progress("abc") is None)
+    check("parse empty (missing file)", parse_progress("") is None)
+    check("parse nan", parse_progress("nan") is None)
+
+    series = build_series(
+        frames([1.0, 2.0, 3.0, 4.0, 5.0, 6.0]),
+        samples([(0.5, "10"), (1.5, "30"), (2.5, "60"), (3.5, "90"), (4.5, "100")]),
+    )
+    check(
+        "monotonic stages",
+        [entry["progress"] for entry in series] == [10, 30, 60, 90, 100, 100],
+    )
+    check("black fraction carried", all(entry["black_fraction"] == 0.5 for entry in series))
+
+    series = build_series(
+        frames([1.0, 2.0, 3.0]),
+        samples([(0.5, "60"), (1.5, "30"), (2.5, "10")]),
+    )
+    check("regression ignored", [entry["progress"] for entry in series] == [60, 60, 60])
+
+    series = build_series(frames([1.0, 2.0, 3.0]), samples([(2.5, "30")]))
+    check("missing gap", [entry["progress"] for entry in series] == [None, None, 30])
+    gap_row = render_progress_plot(series, width=8)[6].split("|", 1)[1]
+    check("gap plotted as -", gap_row == "-------#")
+
+    series = build_series(
+        frames([1.0, 2.0, 3.0, 4.0]),
+        samples([(0.5, "60"), (1.5, "garbage"), (2.5, ""), (3.5, "nan")]),
+    )
+    check("garbage ignored", [entry["progress"] for entry in series] == [60, 60, 60, 60])
+
+    check("no frames", render_progress_plot([]) == ["no series"])
+    check("no frames markdown", "no series" in progress_markdown([]))
+
+    # The real shell wraps its P output in OSC/CSI escapes on the same line.
+    decorated = b"\x1b]3008;end=abc;exit=success\x1b\\P60\r\n"
+    start, raws = scan_progress_lines(decorated, 0)
+    check("ansi decorated sample", raws == ["60"] and start == len(decorated))
+    start, raws = scan_progress_lines(b"partial P6", 0)
+    check("partial line kept", raws == [] and start == 0)
+
+    series = build_series(
+        frames([1.0, 2.0, 3.0]),
+        samples([(0.5, "10"), (1.5, "60"), (2.5, "100")]),
+    )
+    markers = stage_markers(series)
+    check(
+        "stage markers",
+        markers == {"10": 1.0, "30": 2.0, "60": 2.0, "90": 3.0, "100": 3.0},
+    )
+
+    series = [
+        {"t_s": i * 0.1, "progress": 100, "black_fraction": 0.0}
+        for i in range(11)
+    ]
+    plot = render_progress_plot(series, width=10)
+    rows = [line.split("|", 1)[1] for line in plot[1:7]]
+    check("plot width", all(len(row) == 10 for row in rows))
+    check("plot full bar", all(row == "#" * 10 for row in rows))
+
+    markdown = progress_markdown(
+        build_series(frames([1.0, 2.0]), samples([(0.5, "60")]))
+    )
+    check("markdown run", "| 1.00-2.00 | 60 | 2 |" in markdown)
+
+    print(f"selftest: {passed} passed, {failed} failed")
+    return 0 if failed == 0 else 1
+
+
 class HarnessFailure(RuntimeError):
     pass
 
@@ -217,8 +508,6 @@ def pump(sock, buf):
 def ppm_expected_size(path):
     """Exact byte size of a complete QEMU PPM (P6 raster), or None if the
     header is not fully written yet."""
-    import re
-
     try:
         with path.open("rb") as f:
             head = f.read(64)
@@ -258,6 +547,8 @@ def measure(iso, run_dir, timeout_s, post_anchor_s):
     proc = log = serial_sock = monitor_sock = None
     frames = []
     anchors = {}
+    progress_samples = []
+    progress_scan_from = 0
     guest_exited = False
     qemu_exit_code = None
     serial_buf = bytearray()
@@ -305,6 +596,17 @@ def measure(iso, run_dir, timeout_s, post_anchor_s):
                         if name in DESKTOP_ANCHORS and desktop_seen_at is None:
                             desktop_seen_at = time.monotonic()
             anchor_search_from = max(0, len(serial_buf) - 64)
+            progress_scan_from, progress_raws = scan_progress_lines(
+                serial_buf, progress_scan_from
+            )
+            for raw in progress_raws:
+                progress_samples.append(
+                    {
+                        "t_s": round(time.monotonic() - t0, 3),
+                        "raw": raw,
+                        "value": parse_progress(raw),
+                    }
+                )
             now = time.monotonic()
             if now >= next_shot:
                 shot_start = time.monotonic()
@@ -330,6 +632,15 @@ def measure(iso, run_dir, timeout_s, post_anchor_s):
                 )
                 if cls != "pure_black" and cadence < 0.25:
                     cadence = 0.25
+                # Sample the splash stage only once a root shell prompt is
+                # up: earlier, typed bytes would reach GRUB or the kernel
+                # console instead of a shell. Non-blocking send, read-only
+                # cat; P-lines are parsed on the next pump.
+                if "shell_prompt" in anchors and serial_sock is not None:
+                    try:
+                        serial_sock.sendall(PROGRESS_CMD)
+                    except OSError:
+                        pass
                 # Overhead-compensated schedule: cadence is between shot
                 # starts, so screendump+analyze time does not inflate the
                 # achieved interval (measured mean/max are reported).
@@ -364,6 +675,7 @@ def measure(iso, run_dir, timeout_s, post_anchor_s):
     return {
         "started_wall_utc": started_wall,
         "frames": frames,
+        "progress_samples": progress_samples,
         "anchors_s": anchors,
         "ended_t_s": round(time.monotonic() - t0, 3),
         "serial_bytes": len(serial_buf),
@@ -637,7 +949,26 @@ def main():
                         help="keep every PPM frame (default: samples only, PPMs deleted)")
     parser.add_argument("--gate", type=float, default=GATE_QEMU_S,
                         help="black-gap gate seconds for the printed verdict (default 0.5)")
+    parser.add_argument("--replot", type=Path, default=None,
+                        help="render the progress plot from a stored report.json and exit")
+    parser.add_argument("--selftest", action="store_true",
+                        help="run the synthetic series/plot fixtures and exit")
     args = parser.parse_args()
+
+    if args.selftest:
+        return run_selftest()
+    if args.replot is not None:
+        try:
+            stored = json.loads(args.replot.read_text())
+        except (OSError, ValueError) as error:
+            print(f"HARNESS FAILURE: cannot read report: {error}", file=sys.stderr)
+            return 2
+        series = stored.get("series") or build_series(
+            stored.get("frames", []), stored.get("progress_samples", [])
+        )
+        print("\n".join(render_progress_plot(series)))
+        print(progress_markdown(series))
+        return 0
 
     iso = args.iso.resolve()
     if not iso.is_file():
@@ -671,6 +1002,8 @@ def main():
     summary = summarize(result, gate=args.gate)
     summary["gate_applied_s"] = args.gate
     save_samples(run_dir, result, summary, args.keep_frames)
+    series = build_series(result["frames"], result.get("progress_samples", []))
+    plot_lines = render_progress_plot(series)
     report = {
         "task": "M08 boot timeline harness",
         "iso": str(iso),
@@ -681,6 +1014,11 @@ def main():
         "anchors_s": result["anchors_s"],
         "serial_bytes_captured": result["serial_bytes"],
         "ended_t_s": result["ended_t_s"],
+        "progress_samples": result.get("progress_samples", []),
+        "series": series,
+        "progress_stages": stage_markers(series),
+        "progress_plot": plot_lines,
+        "progress_plot_markdown": progress_markdown(series),
         "summary": summary,
         "samples": result.get("samples", []),
         "frames_kept": result.get("frames_kept", False),
@@ -699,6 +1037,8 @@ def main():
     }
     (run_dir / "report.json").write_text(json.dumps(report, indent=2) + "\n")
     print_report(iso, iso_sha, run_dir, result, summary)
+    print()
+    print("\n".join(plot_lines))
     print(f"report={run_dir / 'report.json'} samples={result.get('samples', [])}")
     if result.get("guest_exited"):
         print(f"HARNESS FAILURE: {summary.get('verdict_note')}", file=sys.stderr)

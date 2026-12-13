@@ -7,6 +7,8 @@ use rand::rngs::OsRng;
 use serde::{Deserialize, Serialize};
 use std::collections::HashSet;
 use std::fs;
+use std::io::{Read, Write};
+use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 
 #[derive(Debug, Clone)]
@@ -216,20 +218,28 @@ pub fn remove(root: &Path, name: &str) -> Result<bool> {
     Ok(true)
 }
 
+fn open_url(url: &str) -> Result<Box<dyn Read>> {
+    if let Some(path) = url.strip_prefix("file://") {
+        Ok(Box::new(
+            fs::File::open(path).with_context(|| format!("read {path}"))?,
+        ))
+    } else if url.starts_with("http://") || url.starts_with("https://") {
+        let response = ureq::get(url)
+            .call()
+            .with_context(|| format!("GET {url}"))?;
+        Ok(Box::new(response.into_reader()))
+    } else {
+        Ok(Box::new(
+            fs::File::open(url).with_context(|| format!("read {url}"))?,
+        ))
+    }
+}
+
 fn read_url_limited(base: &str, file: &str, max: u64) -> Result<Vec<u8>> {
     safe_file_name(file)?;
     let base = base.trim_end_matches('/');
     let url = format!("{base}/{file}");
-    let mut reader: Box<dyn std::io::Read> = if let Some(path) = url.strip_prefix("file://") {
-        Box::new(fs::File::open(path).with_context(|| format!("read {path}"))?)
-    } else if url.starts_with("http://") || url.starts_with("https://") {
-        let response = ureq::get(&url)
-            .call()
-            .with_context(|| format!("GET {url}"))?;
-        Box::new(response.into_reader())
-    } else {
-        Box::new(fs::File::open(&url).with_context(|| format!("read {url}"))?)
-    };
+    let mut reader = open_url(&url)?;
     let mut bytes = Vec::new();
     let mut limited = std::io::Read::take(&mut reader, max.saturating_add(1));
     std::io::copy(&mut limited, &mut bytes)?;
@@ -237,6 +247,52 @@ fn read_url_limited(base: &str, file: &str, max: u64) -> Result<Vec<u8>> {
         anyhow::bail!("{file} exceeds the {max}-byte size limit");
     }
     Ok(bytes)
+}
+
+/// Stream a repository file into `dst` through a temp file, verifying size
+/// and BLAKE3 before the atomic rename. Peak memory is one read buffer, not
+/// the package size; a failed download leaves neither `dst` nor a temp file.
+fn download_file(dst: &Path, repo: &Repo, file: &str, size: u64, hash: &str) -> Result<()> {
+    safe_file_name(file)?;
+    let base = repo.url.trim_end_matches('/');
+    let url = format!("{base}/{file}");
+    let mut reader = open_url(&url)?;
+    let parent = dst
+        .parent()
+        .filter(|p| !p.as_os_str().is_empty())
+        .unwrap_or_else(|| Path::new("."));
+    fs::create_dir_all(parent)?;
+    let mode = fs::metadata(dst)
+        .map(|metadata| metadata.permissions().mode() & 0o7777)
+        .unwrap_or(0o644);
+    let mut tmp = tempfile::NamedTempFile::new_in(parent)?;
+    tmp.as_file()
+        .set_permissions(fs::Permissions::from_mode(mode))?;
+    let mut hasher = blake3::Hasher::new();
+    let mut written = 0u64;
+    let mut buf = [0u8; 64 * 1024];
+    {
+        let mut out = std::io::BufWriter::new(tmp.as_file_mut());
+        loop {
+            let n = reader.read(&mut buf)?;
+            if n == 0 {
+                break;
+            }
+            written += n as u64;
+            if written > size {
+                anyhow::bail!("{file} exceeds the {size}-byte size limit");
+            }
+            hasher.update(&buf[..n]);
+            out.write_all(&buf[..n])?;
+        }
+        out.flush()?;
+    }
+    if hasher.finalize().to_hex().to_string() != hash || written != size {
+        anyhow::bail!("{}: hash or size mismatch from {}", file, repo.name);
+    }
+    tmp.as_file().sync_all()?;
+    tmp.persist(dst).map_err(|e| e.error)?;
+    Ok(())
 }
 
 fn verify_signature(repo: &Repo, file: &str, bytes: &[u8]) -> Result<()> {
@@ -357,12 +413,7 @@ fn cached_or_download(
             return Ok(dst.to_path_buf());
         }
     }
-    let bytes = read_url_limited(&repo.url, file, size)?;
-    let actual = blake3::hash(&bytes).to_hex().to_string();
-    if actual != hash || bytes.len() as u64 != size {
-        anyhow::bail!("{}: hash or size mismatch from {}", file, repo.name);
-    }
-    atomic_write(dst, &bytes)?;
+    download_file(dst, repo, file, size, hash)?;
     Ok(dst.to_path_buf())
 }
 
@@ -901,5 +952,127 @@ mod tests {
         let value = serde_json::to_value(entry).unwrap();
         assert!(value.get("repo").is_none());
         assert!(value.get("trust").is_none());
+    }
+
+    fn file_repo(dir: &Path) -> Repo {
+        Repo {
+            name: "core".into(),
+            url: format!("file://{}", dir.display()),
+            arch: "x86_64".into(),
+            pubkey: None,
+            trust: RepoTrust::Official,
+            kind: RepoKind::Package,
+            enabled: true,
+            key_fingerprint: None,
+        }
+    }
+
+    fn package_entry(file: &str, bytes: &[u8]) -> RepoEntry {
+        RepoEntry {
+            meta: Meta {
+                name: "foo".into(),
+                version: "1".into(),
+                arch: "x86_64".into(),
+                ..Default::default()
+            },
+            file: file.into(),
+            size: bytes.len() as u64,
+            blake3: blake3::hash(bytes).to_hex().to_string(),
+            repo: "core".into(),
+            trust: Some(RepoTrust::Official),
+        }
+    }
+
+    fn cache_files(root: &Path) -> Vec<String> {
+        let Ok(entries) = fs::read_dir(root.join("var/cache/bulb")) else {
+            return vec![];
+        };
+        let mut names: Vec<String> = entries
+            .map(|entry| entry.unwrap().file_name().to_string_lossy().to_string())
+            .collect();
+        names.sort();
+        names
+    }
+
+    #[test]
+    fn package_download_streams_to_cache_and_reuses_it() {
+        let tmp = tempfile::tempdir().unwrap();
+        let source = tmp.path().join("source");
+        fs::create_dir_all(&source).unwrap();
+        // Larger than the 64 KiB streaming buffer, so several reads happen.
+        let bytes = vec![7u8; 300 * 1024];
+        fs::write(source.join("foo.bulb"), &bytes).unwrap();
+        let repo = file_repo(&source);
+        let entry = package_entry("foo.bulb", &bytes);
+
+        let path = download(tmp.path(), std::slice::from_ref(&repo), &entry, true).unwrap();
+        assert_eq!(fs::read(&path).unwrap(), bytes);
+        assert_eq!(cache_files(tmp.path()), vec!["foo.bulb".to_string()]);
+
+        // Cache hit: the source is gone, the verified file is reused.
+        fs::remove_file(source.join("foo.bulb")).unwrap();
+        let cached = download(tmp.path(), &[repo], &entry, true).unwrap();
+        assert_eq!(cached, path);
+        assert_eq!(fs::read(&cached).unwrap(), bytes);
+    }
+
+    #[test]
+    fn truncated_download_is_rejected_and_leaves_no_temp() {
+        let tmp = tempfile::tempdir().unwrap();
+        let source = tmp.path().join("source");
+        fs::create_dir_all(&source).unwrap();
+        let bytes = vec![1u8; 4096];
+        fs::write(source.join("foo.bulb"), &bytes[..100]).unwrap();
+        let entry = package_entry("foo.bulb", &bytes);
+
+        let err = download(tmp.path(), &[file_repo(&source)], &entry, true).unwrap_err();
+        assert!(err.to_string().contains("hash or size mismatch"), "{err}");
+        assert!(!tmp.path().join("var/cache/bulb/foo.bulb").exists());
+        assert!(
+            cache_files(tmp.path()).is_empty(),
+            "{:?}",
+            cache_files(tmp.path())
+        );
+    }
+
+    #[test]
+    fn oversized_download_is_rejected_and_leaves_no_temp() {
+        let tmp = tempfile::tempdir().unwrap();
+        let source = tmp.path().join("source");
+        fs::create_dir_all(&source).unwrap();
+        let bytes = vec![2u8; 4096];
+        let mut oversized = bytes.clone();
+        oversized.push(0xff);
+        fs::write(source.join("foo.bulb"), &oversized).unwrap();
+        let entry = package_entry("foo.bulb", &bytes);
+
+        let err = download(tmp.path(), &[file_repo(&source)], &entry, true).unwrap_err();
+        assert!(
+            err.to_string().contains("exceeds the 4096-byte size limit"),
+            "{err}"
+        );
+        assert!(
+            cache_files(tmp.path()).is_empty(),
+            "{:?}",
+            cache_files(tmp.path())
+        );
+    }
+
+    #[test]
+    fn failed_refresh_keeps_the_previous_cache_file() {
+        let tmp = tempfile::tempdir().unwrap();
+        let source = tmp.path().join("source");
+        fs::create_dir_all(&source).unwrap();
+        let bytes = vec![3u8; 4096];
+        fs::write(source.join("foo.bulb"), b"tampered").unwrap();
+        let entry = package_entry("foo.bulb", &bytes);
+        let cached = tmp.path().join("var/cache/bulb/foo.bulb");
+        fs::create_dir_all(cached.parent().unwrap()).unwrap();
+        fs::write(&cached, b"stale").unwrap();
+
+        let err = download(tmp.path(), &[file_repo(&source)], &entry, true).unwrap_err();
+        assert!(err.to_string().contains("hash or size mismatch"), "{err}");
+        assert_eq!(fs::read(&cached).unwrap(), b"stale");
+        assert_eq!(cache_files(tmp.path()), vec!["foo.bulb".to_string()]);
     }
 }

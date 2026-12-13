@@ -26,7 +26,9 @@ download buttons link to:
   (1,824,927,744 B)
 
 SHA-256 hashes shown on the page come from `.bulba/state.md` (release
-artifacts section). Update both hashes, sizes, and the version label here
+artifacts section) and were re-checked against the GitHub release API
+(`https://api.github.com/repos/bulba-os/bulbaos/releases/tags/v0.2.0`) on
+2026-12-13. Update both hashes, sizes, and the version label here
 together on every release — never copy a hash from memory.
 
 ## Design source
@@ -35,16 +37,19 @@ Black / orange identity sampled from `assets/boot-splash.bmp` (dominant
 black, orange ≈ `#ee9736`). No external images: the potato logo is inline
 SVG, clearly a graphic, not a screenshot.
 
-## Screenshots — pending
+## Screenshots
 
-There are no BulbaOS screenshots in this repository yet (checked: no
-screenshot PNGs outside Buildroot/overlay icon sets; historical installer
-demo frames were `/tmp`-only). The page therefore shows an honest
-"captures pending" placeholder instead of any mock UI.
+`assets/screenshots/` holds real captures of the v0.2.0 GTK apps taken
+under Xvfb on 2026-12-13: `settings-xvfb.png` (bulba-settings, Appearance
+page) and `installer-welcome-xvfb.png` (bulba-installer, welcome page).
+They are app windows at 1280×800, not a full desktop session, and the
+page labels them that way. A bulba-center capture was taken but not
+published: under Xvfb it renders the host's OS name, which would
+misrepresent BulbaOS. Live-desktop and installed-desktop captures remain
+pending (the Smithay session needs a real seat/DRM session); see
+`assets/screenshots/README.md` for capture rules.
 
-When real captures exist, add them under `assets/screenshots/` (see that
-directory's README for naming/capture rules) and replace the placeholder
-section in `index.html`.
+No mock or generated UI images are used anywhere on the site.
 
 ## Copy honesty rules
 

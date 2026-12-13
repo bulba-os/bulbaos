@@ -1,5 +1,5 @@
 use crate::db;
-use crate::model::{Installed, RepoEntry, RepoTrust, State};
+use crate::model::{Installed, Manifest, Meta, RepoEntry, RepoTrust, State};
 use crate::pkg;
 use crate::repo::Repo;
 use crate::resolve::Solver;
@@ -7,6 +7,7 @@ use crate::util::sha256_file;
 use anyhow::{bail, Context, Result};
 use std::collections::{BTreeMap, HashSet};
 use std::fs;
+use std::io::Read;
 use std::os::unix::fs::{MetadataExt, PermissionsExt};
 use std::path::{Path, PathBuf};
 
@@ -155,6 +156,44 @@ fn ensure_no_journal(root: &Path) -> Result<()> {
     Ok(())
 }
 
+/// Read meta.json and manifest.json from one decompression pass.
+///
+/// Both entries sit at the front of a .bulb, so the zstd stream stops as
+/// soon as they are found and the payload is never decoded. Callers keep
+/// their own validation, matching the separate pkg::read_meta and
+/// pkg::read_manifest readers this replaces.
+fn read_package_metadata(path: &Path) -> Result<(Meta, Manifest)> {
+    let f = fs::File::open(path)?;
+    let dec = zstd::Decoder::new(f)?;
+    let mut tar = tar::Archive::new(dec);
+    let mut meta: Option<Meta> = None;
+    let mut manifest: Option<Manifest> = None;
+    for entry in tar.entries()? {
+        let mut entry = entry?;
+        let name = entry.path()?.to_string_lossy().to_string();
+        match name.as_str() {
+            "meta.json" if meta.is_none() => {
+                let mut bytes = Vec::new();
+                entry.read_to_end(&mut bytes)?;
+                meta = Some(serde_json::from_slice(&bytes).context("bad meta.json")?);
+            }
+            "manifest.json" if manifest.is_none() => {
+                let mut bytes = Vec::new();
+                entry.read_to_end(&mut bytes)?;
+                manifest = Some(serde_json::from_slice(&bytes).context("bad manifest.json")?);
+            }
+            _ => {}
+        }
+        if meta.is_some() && manifest.is_some() {
+            break;
+        }
+    }
+    let meta = meta.with_context(|| format!("{}: meta.json not found", path.display()))?;
+    let manifest =
+        manifest.with_context(|| format!("{}: manifest.json not found", path.display()))?;
+    Ok((meta, manifest))
+}
+
 pub struct Installer<'a> {
     pub root: PathBuf,
     pub state: State,
@@ -262,9 +301,8 @@ impl<'a> Installer<'a> {
 
     fn prepare(&self, entry: &RepoEntry) -> Result<(RepoEntry, PathBuf, crate::model::Manifest)> {
         let path = crate::repo::download(&self.root, self.repos, entry, self.insecure)?;
-        let meta = pkg::read_meta(&path)?;
+        let (meta, manifest) = read_package_metadata(&path)?;
         pkg::validate_meta(&meta)?;
-        let manifest = pkg::read_manifest(&path)?;
         pkg::validate_manifest(&manifest)?;
         if meta.name != entry.meta.name
             || meta.version != entry.meta.version
@@ -412,7 +450,7 @@ impl<'a> Installer<'a> {
         } else {
             path.to_path_buf()
         };
-        let meta = pkg::read_meta(&native)?;
+        let (meta, manifest) = read_package_metadata(&native)?;
         pkg::validate_meta(&meta)?;
         if !crate::repo::arch_compatible(&meta.arch, &self.arch) {
             anyhow::bail!(
@@ -422,7 +460,6 @@ impl<'a> Installer<'a> {
                 self.arch
             );
         }
-        let manifest = pkg::read_manifest(&native)?;
         pkg::validate_manifest(&manifest)?;
         let (blake3, size) = sha256_file(&native)?;
         let entry = RepoEntry {
@@ -607,9 +644,8 @@ impl<'a> Installer<'a> {
             .clone();
             self.ensure_allowed(std::slice::from_ref(&e), false)?;
             let path = crate::repo::download(&self.root, self.repos, &e, self.insecure)?;
-            let meta = pkg::read_meta(&path)?;
+            let (meta, manifest) = read_package_metadata(&path)?;
             pkg::validate_meta(&meta)?;
-            let manifest = pkg::read_manifest(&path)?;
             pkg::validate_manifest(&manifest)?;
             if meta.name != e.meta.name
                 || meta.version != e.meta.version
@@ -886,6 +922,53 @@ mod tests {
         pkg::write_package(&stage, &meta_path, &path).unwrap();
         let manifest = pkg::read_manifest(&path).unwrap();
         (entry(name, Some(RepoTrust::Official)), path, manifest)
+    }
+
+    #[test]
+    fn single_pass_metadata_matches_separate_readers() {
+        let tmp = tempfile::tempdir().unwrap();
+        let (_, path, _) = package(tmp.path(), "tool", "usr/bin/tool");
+        let (meta, manifest) = read_package_metadata(&path).unwrap();
+        assert_eq!(meta, pkg::read_meta(&path).unwrap());
+        assert_eq!(manifest, pkg::read_manifest(&path).unwrap());
+    }
+
+    #[test]
+    fn single_pass_metadata_installs_identical_bytes_to_two_pass() {
+        let tmp = tempfile::tempdir().unwrap();
+        let (entry, path, _) = package(tmp.path(), "tool", "usr/bin/tool");
+
+        let old_root = tmp.path().join("old-root");
+        let mut old = installer(&old_root, InstallPolicy::default());
+        old.commit(
+            vec![(
+                entry.clone(),
+                path.clone(),
+                pkg::read_manifest(&path).unwrap(),
+            )],
+            &["tool".into()],
+            true,
+        )
+        .unwrap();
+
+        let new_root = tmp.path().join("new-root");
+        let (meta, manifest) = read_package_metadata(&path).unwrap();
+        assert_eq!(meta, pkg::read_meta(&path).unwrap());
+        let mut new = installer(&new_root, InstallPolicy::default());
+        new.commit(vec![(entry, path, manifest)], &["tool".into()], true)
+            .unwrap();
+
+        let old_file = old_root.join("usr/bin/tool");
+        let new_file = new_root.join("usr/bin/tool");
+        assert_eq!(fs::read(&new_file).unwrap(), fs::read(&old_file).unwrap());
+        assert_eq!(
+            fs::metadata(&new_file).unwrap().permissions().mode(),
+            fs::metadata(&old_file).unwrap().permissions().mode()
+        );
+        assert_eq!(
+            serde_json::to_value(&new.state).unwrap(),
+            serde_json::to_value(&old.state).unwrap()
+        );
     }
 
     #[test]

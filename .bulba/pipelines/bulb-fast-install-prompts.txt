@@ -1,22 +1,64 @@
-===== stage 0 'implement' - agent i1 (1 of 1) =====
-Dispatch as: bulba-implementer (fresh context)
-Task bulb-fast-install - stage 0 'implement' (serial) - agent i1 (1 of 1)
+===== stage 1 'verify' - agent v1 (1 of 2) =====
+Dispatch as: bulba-reviewer (fresh context, read-only)
+Task bulb-fast-install - stage 1 'verify' (parallel) - agent v1 (1 of 2)
 
-ANGLE: T5 remove redundant decompression passes T6 stream download repo
+ANGLE: claims against code tests tampering
 You own only this angle. Other agents cover different angles; do not duplicate them.
 
 RULES
-- Exactly one task, smallest diff. No git commit, push, reset, or checkout.
-- Test-first where practical; run the task's tests and read the real output.
-- Do not tick the plan. Report files, commands, counts, risks.
-- If blocked, stop and name the missing fact.
+- Read-only: never edit, fix, or commit.
+- Run every command yourself. No claim counts without fresh output in your reply.
+- Do not weaken, skip, delete, or xfail a test or fixture.
+- A missing acceptance check is ISSUES. If evidence is unavailable, return incomplete.
+- incomplete does not count as a pass; the stage stays open.
 
-PREVIOUS STAGE REPORTS (inputs; do not re-derive them)
-none (first stage)
+PREVIOUS STAGE REPORTS (claims to verify, not truth)
+### i1 - T5 remove redundant decompression passes T6 stream download repo
+# bulb-fast-install i1 (general) — implementer report
 
-Reply: report first (facts, commands, counts), then exactly:
+T5 redundant decompression passes (install.rs) Before every repository package install decompressed same .bulb three times (1 pkg::read_meta install.rs:265 -> pkg.rs:141-154 2 pkg::read_manifest install.rs:267 -> pkg.rs:156-169 3 pkg::extract_package_with_transaction install.rs:510 -> pkg.rs:594-717) Local file installs fourth full read cache hash (sha256_file install.rs:427) After read_package_metadata one zstd decoder one tar walk reads meta.json+manifest.json breaks before payload (install.rs:165 called :304 prepare :453 prepare_file :647 adopt) extraction unchanged (install.rs:547) Total 3->2 decompression passes per package (local 3 decompress+1 hash ->2+1) Error text/ordering preserved (bad meta.json bad manifest.json ... not found meta validated before manifest) Residual extraction pass cannot join metadata pass inside partition extract_package_with_transaction takes Path lives pkg.rs outside install.rs/repo.rs Reaching one pass needs reader-based extract API pkg.rs helper duplicates pkg front-of-archive read moving into pkg.rs later removes duplication.
+T6 streaming download (repo.rs) cached_or_download (repo.rs:416) now calls download_file (repo.rs:255) open_url (repo.rs:221) shared index/signature reads+downloads URL handling unchanged 64KiB read loop tee BLAKE3 into BufWriter over NamedTempFile cache dir Size cap enforced while streaming same exceeds the N-byte size limit error Hash+exact size checked before sync_all+persist (atomic rename) Failure drops temp file leaves previous cache file untouched Index+signature reads still read_url_limited (repo.rs:334,:352) index signature verified before any package fetch unchanged Memory before peak buffer ~N (package Vec transiently up to 2N growing) after64KiB+8KiB BufWriter=72KiB constant bulb-dev package N~758KiB peak758KiB->72KiB (~10x) 500MiB package ~500MiB->72KiB Honest scope page cache still holds file process memory only.
+
 Agent: i1
-Status: PASS | incomplete
-Evidence: <commands and pass/fail/skip counts, or sources>
-Report: <findings, files, risks>
+Status: PASS
+Evidence: Baseline cargo test --release rust/106 passed (97 lib6 bulb3 bulb-dev)0 failed After112 passed (103 lib6 3)0 failed New tests install.rs single_pass_metadata_matches_separate_readers single_pass_metadata_installs_identical_bytes_to_two_pass repo.rs package_download_streams_to_cache_and_reuses_it truncated_download_is_rejected_and_leaves_no_temp oversized_download_is_rejected_and_leaves_no_temp failed_refresh_keeps_the_previous_cache_file ./test/e2e.sh e2e OK cargo clippy --release --all-targets exit0 no warnings install.rs/repo.rs (remaining pre-existing elsewhere) cargo fmt --check my files clean pre-existing recipe.rs diffs untouched df /home37G free above15GiB guard No git operations.
+Report T5 merged meta+manifest reads one decompression pass (install.rs:165 extraction pass install.rs:547 remains pkg.rs outside partition so3->2 in-partition floor) T6 streams downloads atomic temp file tee BLAKE3 preserved size cap (repo.rs:255) cutting peak buffer ~N to72KiB Risks T5 residual pass needs pkg.rs reader API metadata helper duplicates pkg front-of-archive read until moved pkg.rs.
+
+Reply: findings first (path:line, what breaks, why), then exactly:
+Agent: v1
+Status: PASS | ISSUES | incomplete
+Evidence: <commands and pass/fail/skip counts>
+Issues: <numbered list, or none>
+
+===== stage 1 'verify' - agent v2 (2 of 2) =====
+Dispatch as: bulba-verifier (fresh context, read-only)
+Task bulb-fast-install - stage 1 'verify' (parallel) - agent v2 (2 of 2)
+
+ANGLE: behaviour under corrupt package partial download disk full
+You own only this angle. Other agents cover different angles; do not duplicate them.
+
+RULES
+- Read-only: never edit, fix, or commit.
+- Run every command yourself. No claim counts without fresh output in your reply.
+- Do not weaken, skip, delete, or xfail a test or fixture.
+- A missing acceptance check is ISSUES. If evidence is unavailable, return incomplete.
+- incomplete does not count as a pass; the stage stays open.
+
+PREVIOUS STAGE REPORTS (claims to verify, not truth)
+### i1 - T5 remove redundant decompression passes T6 stream download repo
+# bulb-fast-install i1 (general) — implementer report
+
+T5 redundant decompression passes (install.rs) Before every repository package install decompressed same .bulb three times (1 pkg::read_meta install.rs:265 -> pkg.rs:141-154 2 pkg::read_manifest install.rs:267 -> pkg.rs:156-169 3 pkg::extract_package_with_transaction install.rs:510 -> pkg.rs:594-717) Local file installs fourth full read cache hash (sha256_file install.rs:427) After read_package_metadata one zstd decoder one tar walk reads meta.json+manifest.json breaks before payload (install.rs:165 called :304 prepare :453 prepare_file :647 adopt) extraction unchanged (install.rs:547) Total 3->2 decompression passes per package (local 3 decompress+1 hash ->2+1) Error text/ordering preserved (bad meta.json bad manifest.json ... not found meta validated before manifest) Residual extraction pass cannot join metadata pass inside partition extract_package_with_transaction takes Path lives pkg.rs outside install.rs/repo.rs Reaching one pass needs reader-based extract API pkg.rs helper duplicates pkg front-of-archive read moving into pkg.rs later removes duplication.
+T6 streaming download (repo.rs) cached_or_download (repo.rs:416) now calls download_file (repo.rs:255) open_url (repo.rs:221) shared index/signature reads+downloads URL handling unchanged 64KiB read loop tee BLAKE3 into BufWriter over NamedTempFile cache dir Size cap enforced while streaming same exceeds the N-byte size limit error Hash+exact size checked before sync_all+persist (atomic rename) Failure drops temp file leaves previous cache file untouched Index+signature reads still read_url_limited (repo.rs:334,:352) index signature verified before any package fetch unchanged Memory before peak buffer ~N (package Vec transiently up to 2N growing) after64KiB+8KiB BufWriter=72KiB constant bulb-dev package N~758KiB peak758KiB->72KiB (~10x) 500MiB package ~500MiB->72KiB Honest scope page cache still holds file process memory only.
+
+Agent: i1
+Status: PASS
+Evidence: Baseline cargo test --release rust/106 passed (97 lib6 bulb3 bulb-dev)0 failed After112 passed (103 lib6 3)0 failed New tests install.rs single_pass_metadata_matches_separate_readers single_pass_metadata_installs_identical_bytes_to_two_pass repo.rs package_download_streams_to_cache_and_reuses_it truncated_download_is_rejected_and_leaves_no_temp oversized_download_is_rejected_and_leaves_no_temp failed_refresh_keeps_the_previous_cache_file ./test/e2e.sh e2e OK cargo clippy --release --all-targets exit0 no warnings install.rs/repo.rs (remaining pre-existing elsewhere) cargo fmt --check my files clean pre-existing recipe.rs diffs untouched df /home37G free above15GiB guard No git operations.
+Report T5 merged meta+manifest reads one decompression pass (install.rs:165 extraction pass install.rs:547 remains pkg.rs outside partition so3->2 in-partition floor) T6 streams downloads atomic temp file tee BLAKE3 preserved size cap (repo.rs:255) cutting peak buffer ~N to72KiB Risks T5 residual pass needs pkg.rs reader API metadata helper duplicates pkg front-of-archive read until moved pkg.rs.
+
+Reply: findings first (path:line, what breaks, why), then exactly:
+Agent: v2
+Status: PASS | ISSUES | incomplete
+Evidence: <commands and pass/fail/skip counts>
+Issues: <numbered list, or none>
 

@@ -1,22 +1,74 @@
-===== stage 0 'implement' - agent i1 (1 of 1) =====
-Dispatch as: bulba-implementer (fresh context)
-Task site-polish - stage 0 'implement' (serial) - agent i1 (1 of 1)
+===== stage 1 'verify' - agent v1 (1 of 2) =====
+Dispatch as: bulba-reviewer (fresh context, read-only)
+Task site-polish - stage 1 'verify' (parallel) - agent v1 (1 of 2)
 
-ANGLE: screenshots section download button release notes responsive polish
+ANGLE: claims against code tests tampering
 You own only this angle. Other agents cover different angles; do not duplicate them.
 
 RULES
-- Exactly one task, smallest diff. No git commit, push, reset, or checkout.
-- Test-first where practical; run the task's tests and read the real output.
-- Do not tick the plan. Report files, commands, counts, risks.
-- If blocked, stop and name the missing fact.
+- Read-only: never edit, fix, or commit.
+- Run every command yourself. No claim counts without fresh output in your reply.
+- Do not weaken, skip, delete, or xfail a test or fixture.
+- A missing acceptance check is ISSUES. If evidence is unavailable, return incomplete.
+- incomplete does not count as a pass; the stage stays open.
 
-PREVIOUS STAGE REPORTS (inputs; do not re-derive them)
-none (first stage)
+PREVIOUS STAGE REPORTS (claims to verify, not truth)
+### i1 - screenshots section download button release notes responsive polish
+# site-polish i1 (general) — implementer report
 
-Reply: report first (facts, commands, counts), then exactly:
+Hero tagline now states value prop plainly own Wayland compositor on Smithay own package manager (bulb) own Secure Boot keys no shim glibc+systemd compatible btrfs zstd:15 Facts row same claims No superlatives QEMU-only status note unchanged.
+Download both ISOs sizes SHA-256 re-verified this run https://api.github.com/repos/bulba-os/bulbaos/releases/tags/v0.2.0 (exact match) buttons release asset URLs release-notes link added.
+Features 6 cards each inline SVG icon one consistent style (24x24 stroke currentColor 1.8 width round caps) decorative aria-hidden=true.
+Screenshots captured real UI myself this run rebuilt bulba-settings bulba-center bulba-installer current source ran each Xvfb:90 stub PATH ImageMagick import Published settings-xvfb.png (Appearance page) installer-welcome-xvfb.png (welcome page) labelled app windows not full desktop session Center capture taken NOT published under Xvfb renders host OS name ("CachyOS") would misrepresent BulbaOS Live-desktop+installed-desktop captures honestly pending copy.
+Footer GitHub org link https://github.com/bulba-os (live) repo+release links kept no docs link added no docs site (bulba-os.github.io serves this same site not docs).
+Responsive real browser check Playwright not CSS review 375x812 overflowed402px (long inline code feature cards) fixed code{overflow-wrap:anywhere}+card{min-width:0} Now scrollWidth375=innerWidth single column desktop1280 no overflow Screenshots grid one column under640px.
+Accessibility real alt both images aria-label hash blocks decorative SVGs hidden width/height images existing contrast tokens unchanged (muted #b5b5b5/faint #8f8f8f on #0a0a0a).
+
 Agent: i1
-Status: PASS | incomplete
-Evidence: <commands and pass/fail/skip counts, or sources>
-Report: <findings, files, risks>
+Status: PASS
+Evidence: python3 /tmp/i1-capture/check.py PASS html well-formed (6 ids15 hrefs) css braces balanced external links5/5 unique URLs HTTP200 (github.com/bulba-os bulba-os/bulbaos release tag both asset URLs) all # anchors resolve existing ids SHA-256+sizes+URLs match GitHub release API both ISOs Playwright375x812 scrollWidth375 overflow false (was402 before fix) 1280→1280 images load1280x800.
+Report Changed site/index.html site/style.css site/README.md copied site/assets/screenshots/settings-xvfb.png installer-welcome-xvfb.png (real captures current build) No git operations Risk site/assets/screenshots/README.md still says "captures pending" outside partition understates reality needs follow-up edit Full desktop captures still require real seat/DRM session.
+
+Reply: findings first (path:line, what breaks, why), then exactly:
+Agent: v1
+Status: PASS | ISSUES | incomplete
+Evidence: <commands and pass/fail/skip counts>
+Issues: <numbered list, or none>
+
+===== stage 1 'verify' - agent v2 (2 of 2) =====
+Dispatch as: bulba-verifier (fresh context, read-only)
+Task site-polish - stage 1 'verify' (parallel) - agent v2 (2 of 2)
+
+ANGLE: behaviour under mobile narrow render no fake screenshots
+You own only this angle. Other agents cover different angles; do not duplicate them.
+
+RULES
+- Read-only: never edit, fix, or commit.
+- Run every command yourself. No claim counts without fresh output in your reply.
+- Do not weaken, skip, delete, or xfail a test or fixture.
+- A missing acceptance check is ISSUES. If evidence is unavailable, return incomplete.
+- incomplete does not count as a pass; the stage stays open.
+
+PREVIOUS STAGE REPORTS (claims to verify, not truth)
+### i1 - screenshots section download button release notes responsive polish
+# site-polish i1 (general) — implementer report
+
+Hero tagline now states value prop plainly own Wayland compositor on Smithay own package manager (bulb) own Secure Boot keys no shim glibc+systemd compatible btrfs zstd:15 Facts row same claims No superlatives QEMU-only status note unchanged.
+Download both ISOs sizes SHA-256 re-verified this run https://api.github.com/repos/bulba-os/bulbaos/releases/tags/v0.2.0 (exact match) buttons release asset URLs release-notes link added.
+Features 6 cards each inline SVG icon one consistent style (24x24 stroke currentColor 1.8 width round caps) decorative aria-hidden=true.
+Screenshots captured real UI myself this run rebuilt bulba-settings bulba-center bulba-installer current source ran each Xvfb:90 stub PATH ImageMagick import Published settings-xvfb.png (Appearance page) installer-welcome-xvfb.png (welcome page) labelled app windows not full desktop session Center capture taken NOT published under Xvfb renders host OS name ("CachyOS") would misrepresent BulbaOS Live-desktop+installed-desktop captures honestly pending copy.
+Footer GitHub org link https://github.com/bulba-os (live) repo+release links kept no docs link added no docs site (bulba-os.github.io serves this same site not docs).
+Responsive real browser check Playwright not CSS review 375x812 overflowed402px (long inline code feature cards) fixed code{overflow-wrap:anywhere}+card{min-width:0} Now scrollWidth375=innerWidth single column desktop1280 no overflow Screenshots grid one column under640px.
+Accessibility real alt both images aria-label hash blocks decorative SVGs hidden width/height images existing contrast tokens unchanged (muted #b5b5b5/faint #8f8f8f on #0a0a0a).
+
+Agent: i1
+Status: PASS
+Evidence: python3 /tmp/i1-capture/check.py PASS html well-formed (6 ids15 hrefs) css braces balanced external links5/5 unique URLs HTTP200 (github.com/bulba-os bulba-os/bulbaos release tag both asset URLs) all # anchors resolve existing ids SHA-256+sizes+URLs match GitHub release API both ISOs Playwright375x812 scrollWidth375 overflow false (was402 before fix) 1280→1280 images load1280x800.
+Report Changed site/index.html site/style.css site/README.md copied site/assets/screenshots/settings-xvfb.png installer-welcome-xvfb.png (real captures current build) No git operations Risk site/assets/screenshots/README.md still says "captures pending" outside partition understates reality needs follow-up edit Full desktop captures still require real seat/DRM session.
+
+Reply: findings first (path:line, what breaks, why), then exactly:
+Agent: v2
+Status: PASS | ISSUES | incomplete
+Evidence: <commands and pass/fail/skip counts>
+Issues: <numbered list, or none>
 

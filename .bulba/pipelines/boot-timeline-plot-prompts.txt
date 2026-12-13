@@ -1,22 +1,78 @@
-===== stage 0 'implement' - agent i1 (1 of 1) =====
-Dispatch as: bulba-implementer (fresh context)
-Task boot-timeline-plot - stage 0 'implement' (serial) - agent i1 (1 of 1)
+===== stage 1 'verify' - agent v1 (1 of 2) =====
+Dispatch as: bulba-reviewer (fresh context, read-only)
+Task boot-timeline-plot - stage 1 'verify' (parallel) - agent v1 (1 of 2)
 
-ANGLE: progress vs time series extraction plot harness output
+ANGLE: claims against code tests tampering
 You own only this angle. Other agents cover different angles; do not duplicate them.
 
 RULES
-- Exactly one task, smallest diff. No git commit, push, reset, or checkout.
-- Test-first where practical; run the task's tests and read the real output.
-- Do not tick the plan. Report files, commands, counts, risks.
-- If blocked, stop and name the missing fact.
+- Read-only: never edit, fix, or commit.
+- Run every command yourself. No claim counts without fresh output in your reply.
+- Do not weaken, skip, delete, or xfail a test or fixture.
+- A missing acceptance check is ISSUES. If evidence is unavailable, return incomplete.
+- incomplete does not count as a pass; the stage stays open.
 
-PREVIOUS STAGE REPORTS (inputs; do not re-derive them)
-none (first stage)
+PREVIOUS STAGE REPORTS (claims to verify, not truth)
+### i1 - progress vs time series extraction plot harness output
+# boot-timeline-plot i1 (general) — implementer report
 
-Reply: report first (facts, commands, counts), then exactly:
+Changed file only test/boot-timeline.py (+~290 lines no Makefile/docs edits no git ops).
+What was added:
+- Serial sampler once root ~# shell prompt anchor exists (never earlier typed bytes would hit GRUB/kernel) harness sends printf 'P%s\n' "$(cat /run/bulba/splash-progress 2>/dev/null)" per screendump cadence existing serial socket.
+- P-line parsing ANSI stripping (real shells prefix output OSC/CSI sequences ...cwd=/root\x1b\\P\r) partial lines kept next pump.
+- build_series() per-frame (t_s, progress, black_fraction) monotonic hold garbage/missing ignored regression never applied no reading -> None.
+- report.json now carries progress_samples series progress_stages progress_plot progress_plot_markdown ASCII plot printed harness output Verdict algebra (summarize) untouched.
+- --replot report.json re-renders plot without QEMU --selftest synthetic fixtures.
+Sample plot synthetic ramp gap ignored regression real functions: progress-vs-time 7/9 frames reading t=0.25..8.00s '-' no reading 100|# 90|# # 60|# # # # # # 30|# # # # # # # 10|# # # # # # # 0|---------#----#----#----#----#----#----# stages10@2.00s 30@3.00s 60@5.00s 90@7.00s 100@8.00s.
+Real35s QEMU run build/bulbaos.iso (artifacts /tmp/opencode/bt-run-3) anchors_s={"firmware_loading":2.549,"firmware_starting":2.554,"getty_login":16.949,"grub_entry":3.36,"shell_prompt":17.059} progress-vs-time 0/83 frames reading t=0.25..20.82s '-' no reading 0|---------------------------------------- progress_samples12 recorded all raw '' (file absent this live guest).
+
 Agent: i1
-Status: PASS | incomplete
-Evidence: <commands and pass/fail/skip counts, or sources>
-Report: <findings, files, risks>
+Status: PASS
+Evidence: python3 -m py_compile test/*.py OK (3 files) python3 test/boot-timeline.py --selftest 19 passed0 failed real QEMU runs98/82/83 frames (25/60/35s) 0/0/12 progress samples plot printed --replot stored report OK saved real serial.log parses15 P-lines after ANSI stripping Full make boot-timeline-check (90s gate) skipped Makefile untouched harness exercised directly.
+Report Files test/boot-timeline.py only Plot honest-but-sparse practice sampling only start once root shell exists live ISO never starts bulba-session /run/bulba/splash-progress usually absent there (gaps not fabricated stages) session-booting guest would show10→30→60→90→100 Attribution lags at most one cadence (sample at/before frame time) Multi-line OSC decoration missed (fail-safe no wrong value) Docs not updated prompt file does not authorize docs/BOOT_TIME.md.
+
+Reply: findings first (path:line, what breaks, why), then exactly:
+Agent: v1
+Status: PASS | ISSUES | incomplete
+Evidence: <commands and pass/fail/skip counts>
+Issues: <numbered list, or none>
+
+===== stage 1 'verify' - agent v2 (2 of 2) =====
+Dispatch as: bulba-verifier (fresh context, read-only)
+Task boot-timeline-plot - stage 1 'verify' (parallel) - agent v2 (2 of 2)
+
+ANGLE: behaviour under missing progress file garbage stages no frames
+You own only this angle. Other agents cover different angles; do not duplicate them.
+
+RULES
+- Read-only: never edit, fix, or commit.
+- Run every command yourself. No claim counts without fresh output in your reply.
+- Do not weaken, skip, delete, or xfail a test or fixture.
+- A missing acceptance check is ISSUES. If evidence is unavailable, return incomplete.
+- incomplete does not count as a pass; the stage stays open.
+
+PREVIOUS STAGE REPORTS (claims to verify, not truth)
+### i1 - progress vs time series extraction plot harness output
+# boot-timeline-plot i1 (general) — implementer report
+
+Changed file only test/boot-timeline.py (+~290 lines no Makefile/docs edits no git ops).
+What was added:
+- Serial sampler once root ~# shell prompt anchor exists (never earlier typed bytes would hit GRUB/kernel) harness sends printf 'P%s\n' "$(cat /run/bulba/splash-progress 2>/dev/null)" per screendump cadence existing serial socket.
+- P-line parsing ANSI stripping (real shells prefix output OSC/CSI sequences ...cwd=/root\x1b\\P\r) partial lines kept next pump.
+- build_series() per-frame (t_s, progress, black_fraction) monotonic hold garbage/missing ignored regression never applied no reading -> None.
+- report.json now carries progress_samples series progress_stages progress_plot progress_plot_markdown ASCII plot printed harness output Verdict algebra (summarize) untouched.
+- --replot report.json re-renders plot without QEMU --selftest synthetic fixtures.
+Sample plot synthetic ramp gap ignored regression real functions: progress-vs-time 7/9 frames reading t=0.25..8.00s '-' no reading 100|# 90|# # 60|# # # # # # 30|# # # # # # # 10|# # # # # # # 0|---------#----#----#----#----#----#----# stages10@2.00s 30@3.00s 60@5.00s 90@7.00s 100@8.00s.
+Real35s QEMU run build/bulbaos.iso (artifacts /tmp/opencode/bt-run-3) anchors_s={"firmware_loading":2.549,"firmware_starting":2.554,"getty_login":16.949,"grub_entry":3.36,"shell_prompt":17.059} progress-vs-time 0/83 frames reading t=0.25..20.82s '-' no reading 0|---------------------------------------- progress_samples12 recorded all raw '' (file absent this live guest).
+
+Agent: i1
+Status: PASS
+Evidence: python3 -m py_compile test/*.py OK (3 files) python3 test/boot-timeline.py --selftest 19 passed0 failed real QEMU runs98/82/83 frames (25/60/35s) 0/0/12 progress samples plot printed --replot stored report OK saved real serial.log parses15 P-lines after ANSI stripping Full make boot-timeline-check (90s gate) skipped Makefile untouched harness exercised directly.
+Report Files test/boot-timeline.py only Plot honest-but-sparse practice sampling only start once root shell exists live ISO never starts bulba-session /run/bulba/splash-progress usually absent there (gaps not fabricated stages) session-booting guest would show10→30→60→90→100 Attribution lags at most one cadence (sample at/before frame time) Multi-line OSC decoration missed (fail-safe no wrong value) Docs not updated prompt file does not authorize docs/BOOT_TIME.md.
+
+Reply: findings first (path:line, what breaks, why), then exactly:
+Agent: v2
+Status: PASS | ISSUES | incomplete
+Evidence: <commands and pass/fail/skip counts>
+Issues: <numbered list, or none>
 
