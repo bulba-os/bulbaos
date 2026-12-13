@@ -4,9 +4,9 @@ Minimal Rust UEFI boot-manager prototype for BulbaOS, version 0.2.0.
 
 ## Behavior
 
-- Clears the text console, draws a small orange GOP banner when GOP is available, and renders a scrolling text menu.
+- Clears the text console, draws the embedded Bulba logo (`assets/boot-splash.bmp`, decoded as uncompressed 24-bit BMP, scaled to fit and centred in the GOP mode) as the first GOP frame when GOP is available, falling back to a small orange GOP banner on decode or GOP failure, and renders a scrolling text menu.
 - Discovers regular `*.efi` files in `\EFI\Linux`, skips hidden files and `bulba-boot.efi`, prefers `bulbaos.efi`, sorts the rest case-insensitively, and puts `bulbaos-recovery.efi` last.
-- Auto-boots the first entry after five seconds. Any key cancels the timeout. Up/Down, Home/End, and Enter navigate the menu.
+- Auto-boots the first entry after 1.2 seconds (1200 ms). Any key cancels the timeout. Up/Down, Home/End, and Enter navigate the menu.
 - Holding `R`/`r` with firmware auto-repeat for about 1.5 seconds selects recovery. A recovery scan-code key selects it immediately.
 - Loads the selected PE/COFF image through its full UEFI device path, then calls `StartImage`.
 - Accepts an optional same-stem `.initrd` sidecar for raw Linux EFI-stub kernels. The file must be a non-empty regular file. The loader passes its absolute ESP path through the kernel's `initrd=` option.
@@ -70,7 +70,7 @@ The manager and selected kernel must be on the same ESP. The kernel must be a PE
 3. Build or stage a recovery UKI as `\EFI\Linux\bulbaos-recovery.efi`. Its command line must select the intended recovery behavior.
 4. If Secure Boot is enabled, sign the manager and every kernel/UKI with a key trusted by the firmware, or boot the manager through a correctly configured shim chain.
 5. Create an NVRAM entry with `efibootmgr` pointing to `\EFI\BulbaOS\bulba-boot.efi`, or deliberately install it as the fallback loader.
-6. Verify the five-second default boot, menu navigation, held-`R` recovery, missing/corrupt image errors, recovery selection after a failed normal boot, and the installed root/initramfs on the target firmware and hardware.
+6. Verify the 1.2-second (1200 ms) default boot, menu navigation, held-`R` recovery, missing/corrupt image errors, recovery selection after a failed normal boot, and the installed root/initramfs on the target firmware and hardware.
 
 ## Not implemented
 

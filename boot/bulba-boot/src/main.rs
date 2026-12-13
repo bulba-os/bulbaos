@@ -13,18 +13,23 @@ use uefi::boot::{self, LoadImageSource};
 use uefi::fs::{FileSystem, Path, PathBuf};
 use uefi::prelude::*;
 use uefi::proto::BootPolicy;
-use uefi::proto::console::gop::{BltOp, BltPixel, GraphicsOutput};
+use uefi::proto::console::gop::{BltOp, BltPixel, BltRegion, GraphicsOutput};
 use uefi::proto::console::text::{Color, Input, Key, ScanCode};
 use uefi::proto::device_path::build;
 use uefi::proto::device_path::{DevicePath, DeviceSubType, DeviceType, LoadedImageDevicePath};
 use uefi::proto::loaded_image::LoadedImage;
 use uefi::{CString16, Error, Status, char16, cstr16};
 
+mod decoder;
+
 #[path = "logic.rs"]
 mod logic;
 
+use decoder::{decode_bmp24, fit_rect, scale_pixels};
+
 const LINUX_DIR: &uefi::CStr16 = cstr16!("\\EFI\\Linux");
 const POLL_MS: u64 = 10;
+const LOGO_BMP: &[u8] = include_bytes!("../../../assets/boot-splash.bmp");
 
 // ponytail: uefi-rs 0.41 emits wcslen under LTO; remove when upstream stops requiring it.
 #[unsafe(no_mangle)]
@@ -103,6 +108,10 @@ fn draw_logo() -> uefi::Result {
     let mut gop = boot::open_protocol_exclusive::<GraphicsOutput>(handle)?;
     let (width, height) = gop.current_mode_info().resolution();
 
+    if draw_embedded_logo(&mut gop, width, height).is_ok() {
+        return Ok(());
+    }
+    // Fallback: previous behaviour, black screen plus orange band.
     gop.blt(BltOp::VideoFill {
         color: BltPixel::new(0, 0, 0),
         dest: (0, 0),
@@ -115,6 +124,29 @@ fn draw_logo() -> uefi::Result {
         color: BltPixel::new(255, 140, 0),
         dest: ((width - logo_width) / 2, 0),
         dims: (logo_width, logo_height),
+    })
+}
+
+fn draw_embedded_logo(gop: &mut GraphicsOutput, width: usize, height: usize) -> uefi::Result {
+    let logo = decode_bmp24(LOGO_BMP).ok_or_else(|| Error::new(Status::UNSUPPORTED, ()))?;
+    let (dest_x, dest_y, dest_w, dest_h) = fit_rect(logo.width, logo.height, width, height);
+    if dest_w == 0 || dest_h == 0 {
+        return Err(Status::UNSUPPORTED.into());
+    }
+    let buffer: Vec<BltPixel> = scale_pixels(&logo, dest_w, dest_h)
+        .into_iter()
+        .map(|(r, g, b)| BltPixel::new(r, g, b))
+        .collect();
+    gop.blt(BltOp::VideoFill {
+        color: BltPixel::new(0, 0, 0),
+        dest: (0, 0),
+        dims: (width, height),
+    })?;
+    gop.blt(BltOp::BufferToVideo {
+        buffer: &buffer,
+        src: BltRegion::Full,
+        dest: (dest_x, dest_y),
+        dims: (dest_w, dest_h),
     })
 }
 
