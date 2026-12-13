@@ -1,6 +1,6 @@
-===== stage 1 'verify' - agent v1 (1 of 2) =====
+===== stage 2 'verify' - agent v1 (1 of 2) =====
 Dispatch as: bulba-reviewer (fresh context, read-only)
-Task btrfs-scrub-service - stage 1 'verify' (parallel) - agent v1 (1 of 2)
+Task btrfs-scrub-service - stage 2 'verify' (parallel) - agent v1 (1 of 2)
 
 ANGLE: claims against code tests tampering
 You own only this angle. Other agents cover different angles; do not duplicate them.
@@ -13,19 +13,16 @@ RULES
 - incomplete does not count as a pass; the stage stays open.
 
 PREVIOUS STAGE REPORTS (claims to verify, not truth)
-### i1 - weekly btrfs scrub timer service status repair guidance
-# btrfs-scrub-service i1 (general) — implementer report
+### f1 - fix issues reflected in prompts
+# btrfs-scrub fix f1 (general) — implementer report
 
-Files (all new /home/sehaxe/bulbaos develop no git ops):
-- overlay/usr/bin/bulba-scrub status|start [--force]|cancel [path] helper Guards skip (rc0) discharging/AC-offline battery<30% /sys/class/power_supply (BULBA_SCRUB_SYSFS overridable tests --force overrides battery only) skip btrfs scrub status matches scrub status:[[:space:]]*running skip flock -n /run/bulba-scrub.lock held then foreground btrfs scrub start -B <path> (verified -B="do not background" target binary help) rc propagated /run/bulba-scrub-failed marker written failure/removed success all log lines bulba-scrub:.
-- overlay/etc/systemd/system/bulba-scrub.service oneshot ExecStart=/usr/bin/bulba-scrub start / TimeoutStartSec=infinity idle IO.
-- overlay/etc/systemd/system/bulba-scrub.timer OnCalendar=Sun03:00 RandomizedDelaySec=1h Persistent=true WantedBy=timers.target.
-- overlay/etc/systemd/system/timers.target.wants/bulba-scrub.timer -> ../bulba-scrub.timer enablement mirrors bulba-theme.timer exactly (overlay symlink not post-build) scripts/post-build.sh NOT touched (its current M another session's bulba-firewall line).
+Fixed all4 verifier issues overlay/usr/bin/bulba-scrub only (153 lines +x preserved no git ops) Red suite first46 pass/17 fail all17 in4 issue areas After fix63 pass/0 fail.
+Fixes 1 Stderr save/restore fd pattern bulba-scrub:119-125 (exec3>&2 exec9>"$LOCK"2>/dev/null exec2>&3 exec3>&-) plus subshell pre-check (:>>"$LOCK"):116 unwritable lock writes err+marker even shells failed exec redirection exits before any || handler Single-instance flock -n9 semantics unchanged held lock still skips rc0 (:126). 2 Marker new mark_failed() (:16) writes reason rc=N $FAILED Wired missing-binary (:85 start path only) status-command failure (:102) unparseable status (:105) lock-open failure (:118,:123) start -B failure (:134) Success still removes (:137) skip paths (battery/running/flock) never write status/cancel missing-binary stays marker-free preserving v2-verified cancel behavior. 3 AC semantics (:35-69 design table comment) on AC=online=1 OR BAT status Charging/Full (ac_power) on AC proceeds regardless Discharging report Skip only not on AC AND capacity<MIN_CAP (discharging AC-seen-offline or no AC report) capacity>=30 proceeds any status --force still overrides battery only. 4 Parse fail-safe (:25-33,:96-106) scrub_running returns0=running (incl Status: running in progress: yes)1=recognized idle (not running no stats available Status: finished/idle in progress: no summary lines Error summary:/Total to scrub:/Scrub started:)2=command failed3=unparseable rc2+3 exit1 marker never call start Garbage+empty status both verified no-start+marker.
 
-Agent: i1
+Agent: f1
 Status: PASS
-Evidence: sh -n/bash -n overlay/usr/bin/bulba-scrub OK systemd-analyze verify --root=overlay ...timer ...service rc0 no output Fixture tests (stubbed btrfs PATH fake sysfs /tmp) 9/9 PASS low-battery skip rc0/no start call AC-online start -B / called already-running skip --force overrides battery start rc=3 propagated+marker status forwards cancel forwards no-battery desktop starts discharging50% starts Plus flock-contention skip PASS aligned-column scrub status:       running detection PASS (fix applied after first in-guest run exposed column alignment) Build make -C buildroot rc0 scripts/mkiso.sh rc0 (twice final ISO12:05 contains parse fix target bulba-scrub:24) QEMU installed gate python3 test/uefi-install.py --bootloader systemd-boot PASS (rc0 7 PASS lines incl B03/B12/recovery run pre-parse-fix ISO only delta one regex guard line) Note gate B12 stage truncates installed UKI in-guest timer proof used fresh install→boot harness final ISO PASS systemctl is-active bulba-scrub.timer=active rc0 is-enabled=enabled Active: active (waiting) Trigger: Sun2026-12-20 03:54:50 UTC (03:00+randomized≤1h) Triggers: bulba-scrub.service bulba-scrub status / ran in-guest printing real btrfs status (no stats available … Error summary: no errors found) wants symlink+helper present installed disk.
-Report Guards verified battery<30% skip (rc0 overridable --force) AC/no-battery proceed already-running skip flock single-instance skip failure rc propagation+/run/bulba-scrub-failed marker In-guest timer state enabled+active(waiting) next trigger weekly Sun03:00+≤1h randomized not due boot Risks full uefi gate ran ISO differing only running-parse regex (final ISO re-proven fresh install+boot not full gate rerun) actual scrub execution path (-B foreground real data) not exercised end-to-end only stub+in-guest status concurrent sessions unrelated uncommitted changes tree.
+Evidence: /bin/sh /tmp/f1scrub-test.sh red46 pass/17 fail->green63 pass/0 fail (battery29 skip/30 proceed AC-online+Discharging proceeds Charging/Full proceeds discharging50 proceeds missing-binary marker status-fail marker garbage+empty status no-start+marker start rc=3 stderr bulba-scrub: scrub of / failed rc=3 visible marker rc=3 flock-held rc0 skip success clears marker real idle/finished formats proceed both running formats skip --force battery-only lock-open rc1+marker) bash -n ok sh -n ok shellcheck -s sh rc0 systemd-analyze verify --root=overlay rc0 real host btrfs scrub status / text fed stub start path rc0 start called no marker ISO rebuild+uefi-install gate SKIPPED concurrent make -C buildroot -j20+unrelated uefi-install QEMU gate running mkiso rsyncs overlay into shared buildroot target racing corrupts other session df /home47G avail /tmp1.7G avail Verifier to run gate.
+Report fd fix mechanism save/restore (fd3) around fd-9 open shell's own stderr /dev/null only single exec redirection statement real journal fd again every later err/child diagnostic subshell pre-check covers shells failed exec exits shell Risks marker content changed bare rc→reason rc=N per instruction no-AC-report+cap<30 now skips (fail-closed change original fail-open neither required nor sufficient per discharging flag at>=30) summary-line presence counts recognized idle only after running check.
 
 Reply: findings first (path:line, what breaks, why), then exactly:
 Agent: v1
@@ -33,9 +30,9 @@ Status: PASS | ISSUES | incomplete
 Evidence: <commands and pass/fail/skip counts>
 Issues: <numbered list, or none>
 
-===== stage 1 'verify' - agent v2 (2 of 2) =====
+===== stage 2 'verify' - agent v2 (2 of 2) =====
 Dispatch as: bulba-verifier (fresh context, read-only)
-Task btrfs-scrub-service - stage 1 'verify' (parallel) - agent v2 (2 of 2)
+Task btrfs-scrub-service - stage 2 'verify' (parallel) - agent v2 (2 of 2)
 
 ANGLE: behaviour under battery low disk full scrub running
 You own only this angle. Other agents cover different angles; do not duplicate them.
@@ -48,19 +45,16 @@ RULES
 - incomplete does not count as a pass; the stage stays open.
 
 PREVIOUS STAGE REPORTS (claims to verify, not truth)
-### i1 - weekly btrfs scrub timer service status repair guidance
-# btrfs-scrub-service i1 (general) — implementer report
+### f1 - fix issues reflected in prompts
+# btrfs-scrub fix f1 (general) — implementer report
 
-Files (all new /home/sehaxe/bulbaos develop no git ops):
-- overlay/usr/bin/bulba-scrub status|start [--force]|cancel [path] helper Guards skip (rc0) discharging/AC-offline battery<30% /sys/class/power_supply (BULBA_SCRUB_SYSFS overridable tests --force overrides battery only) skip btrfs scrub status matches scrub status:[[:space:]]*running skip flock -n /run/bulba-scrub.lock held then foreground btrfs scrub start -B <path> (verified -B="do not background" target binary help) rc propagated /run/bulba-scrub-failed marker written failure/removed success all log lines bulba-scrub:.
-- overlay/etc/systemd/system/bulba-scrub.service oneshot ExecStart=/usr/bin/bulba-scrub start / TimeoutStartSec=infinity idle IO.
-- overlay/etc/systemd/system/bulba-scrub.timer OnCalendar=Sun03:00 RandomizedDelaySec=1h Persistent=true WantedBy=timers.target.
-- overlay/etc/systemd/system/timers.target.wants/bulba-scrub.timer -> ../bulba-scrub.timer enablement mirrors bulba-theme.timer exactly (overlay symlink not post-build) scripts/post-build.sh NOT touched (its current M another session's bulba-firewall line).
+Fixed all4 verifier issues overlay/usr/bin/bulba-scrub only (153 lines +x preserved no git ops) Red suite first46 pass/17 fail all17 in4 issue areas After fix63 pass/0 fail.
+Fixes 1 Stderr save/restore fd pattern bulba-scrub:119-125 (exec3>&2 exec9>"$LOCK"2>/dev/null exec2>&3 exec3>&-) plus subshell pre-check (:>>"$LOCK"):116 unwritable lock writes err+marker even shells failed exec redirection exits before any || handler Single-instance flock -n9 semantics unchanged held lock still skips rc0 (:126). 2 Marker new mark_failed() (:16) writes reason rc=N $FAILED Wired missing-binary (:85 start path only) status-command failure (:102) unparseable status (:105) lock-open failure (:118,:123) start -B failure (:134) Success still removes (:137) skip paths (battery/running/flock) never write status/cancel missing-binary stays marker-free preserving v2-verified cancel behavior. 3 AC semantics (:35-69 design table comment) on AC=online=1 OR BAT status Charging/Full (ac_power) on AC proceeds regardless Discharging report Skip only not on AC AND capacity<MIN_CAP (discharging AC-seen-offline or no AC report) capacity>=30 proceeds any status --force still overrides battery only. 4 Parse fail-safe (:25-33,:96-106) scrub_running returns0=running (incl Status: running in progress: yes)1=recognized idle (not running no stats available Status: finished/idle in progress: no summary lines Error summary:/Total to scrub:/Scrub started:)2=command failed3=unparseable rc2+3 exit1 marker never call start Garbage+empty status both verified no-start+marker.
 
-Agent: i1
+Agent: f1
 Status: PASS
-Evidence: sh -n/bash -n overlay/usr/bin/bulba-scrub OK systemd-analyze verify --root=overlay ...timer ...service rc0 no output Fixture tests (stubbed btrfs PATH fake sysfs /tmp) 9/9 PASS low-battery skip rc0/no start call AC-online start -B / called already-running skip --force overrides battery start rc=3 propagated+marker status forwards cancel forwards no-battery desktop starts discharging50% starts Plus flock-contention skip PASS aligned-column scrub status:       running detection PASS (fix applied after first in-guest run exposed column alignment) Build make -C buildroot rc0 scripts/mkiso.sh rc0 (twice final ISO12:05 contains parse fix target bulba-scrub:24) QEMU installed gate python3 test/uefi-install.py --bootloader systemd-boot PASS (rc0 7 PASS lines incl B03/B12/recovery run pre-parse-fix ISO only delta one regex guard line) Note gate B12 stage truncates installed UKI in-guest timer proof used fresh install→boot harness final ISO PASS systemctl is-active bulba-scrub.timer=active rc0 is-enabled=enabled Active: active (waiting) Trigger: Sun2026-12-20 03:54:50 UTC (03:00+randomized≤1h) Triggers: bulba-scrub.service bulba-scrub status / ran in-guest printing real btrfs status (no stats available … Error summary: no errors found) wants symlink+helper present installed disk.
-Report Guards verified battery<30% skip (rc0 overridable --force) AC/no-battery proceed already-running skip flock single-instance skip failure rc propagation+/run/bulba-scrub-failed marker In-guest timer state enabled+active(waiting) next trigger weekly Sun03:00+≤1h randomized not due boot Risks full uefi gate ran ISO differing only running-parse regex (final ISO re-proven fresh install+boot not full gate rerun) actual scrub execution path (-B foreground real data) not exercised end-to-end only stub+in-guest status concurrent sessions unrelated uncommitted changes tree.
+Evidence: /bin/sh /tmp/f1scrub-test.sh red46 pass/17 fail->green63 pass/0 fail (battery29 skip/30 proceed AC-online+Discharging proceeds Charging/Full proceeds discharging50 proceeds missing-binary marker status-fail marker garbage+empty status no-start+marker start rc=3 stderr bulba-scrub: scrub of / failed rc=3 visible marker rc=3 flock-held rc0 skip success clears marker real idle/finished formats proceed both running formats skip --force battery-only lock-open rc1+marker) bash -n ok sh -n ok shellcheck -s sh rc0 systemd-analyze verify --root=overlay rc0 real host btrfs scrub status / text fed stub start path rc0 start called no marker ISO rebuild+uefi-install gate SKIPPED concurrent make -C buildroot -j20+unrelated uefi-install QEMU gate running mkiso rsyncs overlay into shared buildroot target racing corrupts other session df /home47G avail /tmp1.7G avail Verifier to run gate.
+Report fd fix mechanism save/restore (fd3) around fd-9 open shell's own stderr /dev/null only single exec redirection statement real journal fd again every later err/child diagnostic subshell pre-check covers shells failed exec exits shell Risks marker content changed bare rc→reason rc=N per instruction no-AC-report+cap<30 now skips (fail-closed change original fail-open neither required nor sufficient per discharging flag at>=30) summary-line presence counts recognized idle only after running check.
 
 Reply: findings first (path:line, what breaks, why), then exactly:
 Agent: v2
