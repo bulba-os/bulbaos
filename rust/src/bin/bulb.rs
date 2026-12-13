@@ -1,6 +1,6 @@
 use anyhow::{bail, Result};
 use bulb_core::db;
-use bulb_core::install::{InstallPolicy, Installer};
+use bulb_core::install::{reconcile_startup, InstallPolicy, Installer};
 use bulb_core::model::{RepoKind, RepoTrust};
 use bulb_core::{recipe, repo, search};
 use std::path::{Path, PathBuf};
@@ -469,13 +469,8 @@ fn main() -> Result<()> {
         }
         "upgrade" | "-Su" => {
             let (repos, entries) = repo::all(&root, insecure)?;
-            let mut installer = Installer::new_with_policy(
-                &root,
-                &entries,
-                &repos,
-                insecure,
-                policy.clone(),
-            )?;
+            let mut installer =
+                Installer::new_with_policy(&root, &entries, &repos, insecure, policy.clone())?;
             let candidates = if dry_run {
                 installer.upgrade_candidates()
             } else {
@@ -491,6 +486,7 @@ fn main() -> Result<()> {
         }
         _ => {
             let (repos, entries) = repo::all(&root, insecure)?;
+            reconcile_startup(&root)?;
             let state = db::load(&root)?;
             match cmd {
                 "remove" | "rm" | "-R" => {

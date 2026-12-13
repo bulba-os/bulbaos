@@ -480,14 +480,24 @@ impl Transaction {
         }
     }
 
-    pub fn commit(mut self) {
+    pub fn commit(mut self) -> Result<()> {
+        // Clear the journal BEFORE dropping backups: if the clear fails,
+        // the backups must stay on disk so next-startup recover() can
+        // still roll the files back. Leak self on that path: dropping it
+        // would delete the backup tempdirs, and Drop rollback would
+        // clear the journal while callers still hold a pending db state.
+        if let Err(e) = self.clear_journal() {
+            std::mem::forget(self);
+            return Err(e)
+                .context("clear transaction journal on commit; backups preserved for recovery");
+        }
         self.active = false;
         self.backups.clear();
         self.created_paths.clear();
         self.created_dirs.clear();
         self.saved_dir_modes.clear();
         self.checked_dirs.clear();
-        let _ = self.clear_journal();
+        Ok(())
     }
 }
 
@@ -569,7 +579,7 @@ pub fn extract_package(pkg: &Path, root: &Path) -> Result<(Meta, Manifest)> {
     let mut tx = Transaction::new(root)?;
     match extract_package_with_transaction(pkg, &mut tx) {
         Ok(result) => {
-            tx.commit();
+            tx.commit()?;
             Ok(result)
         }
         Err(error) => {
@@ -735,6 +745,60 @@ mod tests {
         assert_eq!(fs::read(&target).unwrap(), b"old");
         assert!(!root.path().join("usr/bin/extra").exists());
         assert!(!root.path().join("var/lib/bulb/tx/journal.json").exists());
+    }
+
+    #[test]
+    fn commit_clears_journal_and_drops_backups() {
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path().join("root");
+        let target = root.join("usr/bin/tool");
+        fs::create_dir_all(target.parent().unwrap()).unwrap();
+        fs::write(&target, b"old").unwrap();
+
+        let mut tx = Transaction::new(&root).unwrap();
+        let dst = tx.prepare("usr/bin/tool", "file").unwrap();
+        fs::write(&dst, b"new").unwrap();
+        tx.commit().unwrap();
+
+        assert_eq!(fs::read(&target).unwrap(), b"new");
+        assert!(!root.join("var/lib/bulb/tx/journal.json").exists());
+        let backups: Vec<_> = fs::read_dir(&root)
+            .unwrap()
+            .filter_map(|e| e.ok())
+            .filter(|e| e.file_name().to_string_lossy().starts_with(".bulb-backup-"))
+            .collect();
+        assert!(backups.is_empty(), "backups dropped after commit");
+    }
+
+    #[test]
+    fn commit_clear_failure_keeps_backups_and_returns_err() {
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path().join("root");
+        let target = root.join("usr/bin/tool");
+        fs::create_dir_all(target.parent().unwrap()).unwrap();
+        fs::write(&target, b"old").unwrap();
+
+        let mut tx = Transaction::new(&root).unwrap();
+        let dst = tx.prepare("usr/bin/tool", "file").unwrap();
+        fs::write(&dst, b"new").unwrap();
+
+        // Read-only tx dir: removing the journal must fail.
+        let tx_dir = root.join("var/lib/bulb/tx");
+        fs::set_permissions(&tx_dir, fs::Permissions::from_mode(0o500)).unwrap();
+        let err = tx.commit().unwrap_err();
+        fs::set_permissions(&tx_dir, fs::Permissions::from_mode(0o755)).unwrap();
+
+        assert!(format!("{err:#}").contains("journal"), "error: {err:#}");
+        // Not rolled back by Drop, journal still present for recover().
+        assert_eq!(fs::read(&target).unwrap(), b"new");
+        assert!(tx_dir.join("journal.json").exists());
+        // Backup of the old file intact on disk.
+        let backup = fs::read_dir(&root)
+            .unwrap()
+            .filter_map(|e| e.ok())
+            .find(|e| e.file_name().to_string_lossy().starts_with(".bulb-backup-"))
+            .expect("backup dir preserved");
+        assert_eq!(fs::read(backup.path().join("path")).unwrap(), b"old");
     }
 
     fn meta(name: &str) -> Meta {

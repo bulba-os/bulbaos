@@ -1,4 +1,4 @@
-use crate::install::{InstallPolicy, Installer};
+use crate::install::{reconcile_startup, InstallPolicy, Installer};
 use crate::model::RepoEntry;
 use crate::repo;
 use crate::search::{search, Hit};
@@ -29,6 +29,7 @@ fn rows(hits: &[Hit]) -> Vec<Row> {
 }
 
 pub fn run(root: &Path, insecure: bool) -> Result<()> {
+    reconcile_startup(root)?;
     let (repos, entries) = repo::all(root, insecure)?;
     let mut state = crate::db::load(root)?;
     let mut query = String::new();
@@ -181,6 +182,7 @@ pub fn pick(
     insecure: bool,
     policy: InstallPolicy,
 ) -> Result<Option<RepoEntry>> {
+    reconcile_startup(root)?;
     let mut state = crate::db::load(root)?;
     let mut selected = 0usize;
     let (repos, _) = repo::all(root, insecure)?;

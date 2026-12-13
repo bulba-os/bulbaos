@@ -60,6 +60,101 @@ impl InstallPolicy {
     }
 }
 
+fn journal_path(root: &Path) -> PathBuf {
+    root.join("var/lib/bulb/tx/journal.json")
+}
+
+fn pending_state_path(root: &Path) -> PathBuf {
+    root.join("var/lib/bulb/tx/pending-state.json")
+}
+
+/// Reconcile a crashed transaction with the db before either is trusted.
+///
+/// Ordering invariant (commit/remove): the next state is written durably to
+/// the pending file BEFORE tx.commit() clears the journal, and the pending
+/// file is removed only after db::save() succeeds. So at startup:
+/// - journal present: the tx never committed; roll its files back and
+///   discard any pending state. state.json (pre-tx) is authoritative.
+///   The pending removal is durable BEFORE recover(): recover deletes
+///   the journal internally, so removing pending afterwards would let a
+///   cut between them promote the pending state over rolled-back files
+///   on the next startup. Pending-first means a cut during recover still
+///   finds the journal and re-runs recover with no pending to promote.
+/// - journal absent but pending present: the tx committed but the db save
+///   did not finish; promote the pending state before db::load.
+/// - neither: state.json is authoritative as-is.
+pub fn reconcile_startup(root: &Path) -> Result<()> {
+    if journal_path(root).exists() {
+        remove_pending_state(root).context("discard pending state before transaction recovery")?;
+        let recovered = pkg::recover(root)?;
+        if recovered > 0 {
+            eprintln!("bulb: rolled back an interrupted transaction ({recovered} paths)");
+        }
+        return Ok(());
+    }
+    let pending = pending_state_path(root);
+    if !pending.exists() {
+        return Ok(());
+    }
+    let data =
+        fs::read(&pending).with_context(|| format!("read pending state {}", pending.display()))?;
+    let state: State = serde_json::from_slice(&data)
+        .with_context(|| format!("parse pending state {}", pending.display()))?;
+    db::save(root, &state)?;
+    if let Some(parent) = db::state_path(root).parent() {
+        crate::util::sync_dir(parent)?;
+    }
+    remove_pending_state(root)?;
+    eprintln!("bulb: recovered committed transaction state from pending db save");
+    Ok(())
+}
+
+fn write_pending_state(root: &Path, state: &State) -> Result<()> {
+    let pending = pending_state_path(root);
+    let data = serde_json::to_vec_pretty(state)?;
+    crate::util::atomic_write(&pending, &data)?;
+    // atomic_write syncs the file only; the pending entry must be durable
+    // before tx.commit() clears the journal.
+    // Residual (accepted in this partition): a panic unwinding between
+    // this write and tx.commit() runs Transaction's Drop rollback, which
+    // clears the journal while the pending file remains, so the next
+    // startup would promote it over rolled-back files. Release builds
+    // set panic = "abort" (Cargo.toml), aborting with the journal intact
+    // instead; unwind builds keep this window. No Drop redesign here.
+    if let Some(parent) = pending.parent() {
+        crate::util::sync_dir(parent)?;
+    }
+    Ok(())
+}
+
+fn remove_pending_state(root: &Path) -> Result<()> {
+    let pending = pending_state_path(root);
+    match fs::remove_file(&pending) {
+        Ok(()) => {}
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(()),
+        Err(e) => return Err(e.into()),
+    }
+    if let Some(parent) = pending.parent() {
+        crate::util::sync_dir(parent)?;
+    }
+    Ok(())
+}
+
+/// Refuse to start a new transaction/save over a journal left by another
+/// (possibly crashed) transaction. Construction via new_with_policy has
+/// already reconciled, so a journal here means a long-lived or manually
+/// built Installer outlived a crash; restart to recover instead of
+/// clobbering the journal in Transaction::new.
+fn ensure_no_journal(root: &Path) -> Result<()> {
+    if journal_path(root).exists() {
+        bail!(
+            "interrupted transaction journal present at {}; restart bulb to recover before modifying the system",
+            journal_path(root).display()
+        );
+    }
+    Ok(())
+}
+
 pub struct Installer<'a> {
     pub root: PathBuf,
     pub state: State,
@@ -88,10 +183,7 @@ impl<'a> Installer<'a> {
         policy: InstallPolicy,
     ) -> Result<Self> {
         let arch = crate::repo::target_arch(repos)?;
-        let recovered = crate::pkg::recover(root)?;
-        if recovered > 0 {
-            eprintln!("bulb: rolled back an interrupted transaction ({recovered} paths)");
-        }
+        reconcile_startup(root)?;
         Ok(Self {
             root: root.to_path_buf(),
             state: db::load(root)?,
@@ -363,6 +455,7 @@ impl<'a> Installer<'a> {
         reqs: &[String],
         explicit: bool,
     ) -> Result<Vec<RepoEntry>> {
+        ensure_no_journal(&self.root)?;
         let owners = self.state.owners();
         let mut claimed = owners.clone();
         for (e, _, manifest) in &prepared {
@@ -437,25 +530,71 @@ impl<'a> Installer<'a> {
                 });
                 done.push(e);
             }
-            db::save(&self.root, &next_state)?;
             Ok(())
         })();
         match result {
             Ok(()) => {
-                self.state = next_state;
-                tx.commit();
+                self.finish_transaction(tx, next_state)?;
                 Ok(done)
             }
             Err(e) => {
                 if let Err(rollback) = tx.rollback() {
                     bail!("{e:#}; rollback failed: {rollback:#}");
                 }
+                let _ = remove_pending_state(&self.root);
                 Err(e)
             }
         }
     }
 
+    /// Commit `tx`, then save the db. The pending next-state is durable
+    /// before the journal is cleared, so a power cut after commit but
+    /// before/during the db save reconciles to the new state on next
+    /// startup instead of silently trusting the stale db; a cut before
+    /// the journal clears rolls files back and discards the pending
+    /// state (see reconcile_startup). On any failure before tx.commit()
+    /// the tx rolls back and the db is never saved.
+    fn finish_transaction(&mut self, tx: pkg::Transaction, next_state: State) -> Result<()> {
+        if let Err(e) = write_pending_state(&self.root, &next_state) {
+            // Discard pending (durably) BEFORE rollback clears the journal,
+            // mirroring reconcile_startup: a cut after the journal clears
+            // must not leave a pending state to promote over rolled-back
+            // files. If removal itself fails, leak the tx (no Drop
+            // rollback) so the journal stays for next-startup recovery.
+            if let Err(rm) = remove_pending_state(&self.root) {
+                std::mem::forget(tx);
+                bail!("{e:#}; removing pending state before rollback failed: {rm:#}; transaction journal preserved for next-startup recovery");
+            }
+            let mut tx = tx;
+            if let Err(rollback) = tx.rollback() {
+                bail!("{e:#}; rollback failed: {rollback:#}");
+            }
+            return Err(e);
+        }
+        tx.commit().context(
+            "transaction commit failed; pending state preserved for next-startup reconciliation",
+        )?;
+        if let Err(e) = db::save(&self.root, &next_state) {
+            bail!(
+                "transaction committed but db save failed; pending state at {} will be reconciled on next startup: {e:#}",
+                pending_state_path(&self.root).display()
+            );
+        }
+        // db::save syncs the file only; sync its parent dir before the
+        // pending marker is removed, mirroring the promotion path in
+        // reconcile_startup, so a durable cut cannot resurrect the old db.
+        if let Some(parent) = db::state_path(&self.root).parent() {
+            crate::util::sync_dir(parent).context(
+                "sync state dir after db save; pending state preserved for next-startup reconciliation",
+            )?;
+        }
+        remove_pending_state(&self.root).context("db saved but pending state cleanup failed")?;
+        self.state = next_state;
+        Ok(())
+    }
+
     pub fn adopt(&mut self, names: &[String]) -> Result<Vec<String>> {
+        ensure_no_journal(&self.root)?;
         let mut next_state = self.state.clone();
         for name in names {
             let e = Solver {
@@ -494,6 +633,7 @@ impl<'a> Installer<'a> {
     }
 
     pub fn remove(&mut self, names: &[String]) -> Result<Vec<String>> {
+        ensure_no_journal(&self.root)?;
         let order = Solver {
             entries: self.entries,
             state: &self.state,
@@ -527,19 +667,18 @@ impl<'a> Installer<'a> {
                 }
                 next_state.remove(name);
             }
-            db::save(&self.root, &next_state)?;
             Ok(())
         })();
         match result {
             Ok(()) => {
-                self.state = next_state;
-                tx.commit();
+                self.finish_transaction(tx, next_state)?;
                 Ok(order)
             }
             Err(e) => {
                 if let Err(rollback) = tx.rollback() {
                     bail!("{e:#}; rollback failed: {rollback:#}");
                 }
+                let _ = remove_pending_state(&self.root);
                 Err(e)
             }
         }
@@ -1291,5 +1430,136 @@ mod tests {
         );
         inst.ensure_allowed(&[entry("local", Some(RepoTrust::Local))], false)
             .unwrap();
+    }
+
+    #[test]
+    fn committed_pending_state_is_promoted_before_db_load() {
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path().join("root");
+        let good = package(tmp.path(), "good", "usr/bin/good");
+        let mut inst = installer(&root, InstallPolicy::default());
+        inst.commit(vec![good], &["good".into()], true).unwrap();
+        let committed_state = fs::read(db::state_path(&root)).unwrap();
+
+        // Simulate a power cut after tx.commit() cleared the journal but
+        // before db::save() replaced state.json: stale db, durable pending.
+        db::save(&root, &State::default()).unwrap();
+        let journal = root.join("var/lib/bulb/tx/journal.json");
+        let pending = root.join("var/lib/bulb/tx/pending-state.json");
+        assert!(!journal.exists());
+        fs::create_dir_all(pending.parent().unwrap()).unwrap();
+        fs::write(&pending, &committed_state).unwrap();
+
+        let reconciled = installer(&root, InstallPolicy::default());
+        assert!(reconciled.state.get("good").is_some());
+        assert_eq!(reconciled.verify().unwrap().0, 0);
+        assert!(db::load(&root).unwrap().get("good").is_some());
+        assert!(!pending.exists());
+    }
+
+    #[test]
+    fn journal_at_start_rolls_back_and_discards_pending_state() {
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path().join("root");
+        let good = package(tmp.path(), "good", "usr/bin/good");
+        let mut inst = installer(&root, InstallPolicy::default());
+        inst.commit(vec![good], &["good".into()], true).unwrap();
+
+        // Interrupted tx (journal present): files roll back, the pending
+        // state written before that tx committed must be discarded and the
+        // pre-tx db stays authoritative.
+        let mut tx = pkg::Transaction::new(&root).unwrap();
+        let dst = tx.prepare("usr/bin/good", "file").unwrap();
+        fs::write(&dst, b"corrupt").unwrap();
+        std::mem::forget(tx);
+        let pending = root.join("var/lib/bulb/tx/pending-state.json");
+        fs::write(
+            &pending,
+            serde_json::to_vec_pretty(&State::default()).unwrap(),
+        )
+        .unwrap();
+
+        let reconciled = installer(&root, InstallPolicy::default());
+        assert_eq!(fs::read(root.join("usr/bin/good")).unwrap(), b"payload");
+        assert!(reconciled.state.get("good").is_some());
+        assert_eq!(reconciled.verify().unwrap().0, 0);
+        assert!(!pending.exists());
+        assert!(!root.join("var/lib/bulb/tx/journal.json").exists());
+    }
+
+    #[test]
+    fn reconcile_removes_pending_before_recover_attempt() {
+        // Ordering proof: a corrupt journal makes recover() fail before it
+        // touches anything. Pending must already be gone (removed before
+        // recover), while the corrupt journal is preserved for diagnosis.
+        // If recover ran first, pending would survive here and could be
+        // promoted over rolled-back files on the next startup.
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path().join("root");
+        let tx_dir = root.join("var/lib/bulb/tx");
+        fs::create_dir_all(&tx_dir).unwrap();
+        let journal = tx_dir.join("journal.json");
+        fs::write(&journal, b"{not json").unwrap();
+        let pending = tx_dir.join("pending-state.json");
+        fs::write(
+            &pending,
+            serde_json::to_vec_pretty(&State::default()).unwrap(),
+        )
+        .unwrap();
+
+        let err = reconcile_startup(&root).unwrap_err();
+        assert!(format!("{err:#}").contains("journal"), "error: {err:#}");
+        assert!(!pending.exists(), "pending must be removed before recover");
+        assert!(journal.exists(), "corrupt journal must be preserved");
+    }
+
+    #[test]
+    fn db_save_failure_after_commit_keeps_pending_until_next_startup() {
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path().join("root");
+        let good = package(tmp.path(), "good", "usr/bin/good");
+        let mut inst = installer(&root, InstallPolicy::default());
+        // state.json as a directory: the db save after tx.commit fails.
+        fs::create_dir_all(db::state_path(&root)).unwrap();
+
+        let err = inst.commit(vec![good], &["good".into()], true).unwrap_err();
+        assert!(format!("{err:#}").contains("pending"), "error: {err:#}");
+        let journal = root.join("var/lib/bulb/tx/journal.json");
+        let pending = root.join("var/lib/bulb/tx/pending-state.json");
+        assert!(!journal.exists());
+        assert!(pending.exists());
+        assert!(root.join("usr/bin/good").exists());
+        assert!(inst.state.get("good").is_none());
+
+        fs::remove_dir(db::state_path(&root)).unwrap();
+        let reconciled = installer(&root, InstallPolicy::default());
+        assert!(reconciled.state.get("good").is_some());
+        assert_eq!(reconciled.verify().unwrap().0, 0);
+        assert!(!pending.exists());
+    }
+
+    #[test]
+    fn remove_db_save_failure_after_commit_keeps_pending_until_next_startup() {
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path().join("root");
+        let good = package(tmp.path(), "good", "usr/bin/good");
+        let mut inst = installer(&root, InstallPolicy::default());
+        inst.commit(vec![good], &["good".into()], true).unwrap();
+        fs::remove_file(db::state_path(&root)).unwrap();
+        fs::create_dir_all(db::state_path(&root)).unwrap();
+
+        let err = inst.remove(&["good".into()]).unwrap_err();
+        assert!(format!("{err:#}").contains("pending"), "error: {err:#}");
+        let journal = root.join("var/lib/bulb/tx/journal.json");
+        let pending = root.join("var/lib/bulb/tx/pending-state.json");
+        assert!(!journal.exists());
+        assert!(pending.exists());
+        assert!(!root.join("usr/bin/good").exists());
+        assert!(inst.state.get("good").is_some());
+
+        fs::remove_dir(db::state_path(&root)).unwrap();
+        let reconciled = installer(&root, InstallPolicy::default());
+        assert!(reconciled.state.get("good").is_none());
+        assert!(!pending.exists());
     }
 }
