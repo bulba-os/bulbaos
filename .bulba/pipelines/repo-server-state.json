@@ -8,9 +8,9 @@
       "report": ".bulba/pipelines/repo-server-i1.md"
     },
     "v1": {
-      "status": "pending",
-      "verdict": "",
-      "report": ""
+      "status": "done",
+      "verdict": "PASS",
+      "report": ".bulba/pipelines/repo-server-v1.md"
     },
     "v2": {
       "status": "pending",

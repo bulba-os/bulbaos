@@ -1,0 +1,11 @@
+# pkg-repo-server v1 — claims against code tests tampering
+
+No blocking defect. Wire format matches publish.sh:281 index only via bulb-dev repo-add --key…$STAGING "${staged_bulbs[@]}" (explicit staged binaries no direct index write) repo.rs:430,462 repo_add calls write_signed repo.rs:421 128-hex Ed25519 exact index bytes index.json.sig version:2 repo.rs:458 Publish re-checks 128-hex sig (publish.sh:290) version2 (:318).
+BLAKE3 real not SHA-256-labelled repo.rs:435 sha256_file blake3::Hasher util.rs:52 client re-hashes blake3::hash repo.rs:361 Independent python check rerun tree version2 5pkgs sig128hex all sizes match (no b3sum/blake3 module host proof code chain+successful client install).
+http:// accepted (repo.rs:219,225) keyless fail-closed (repo.rs:275) atomicity publish.sh:253 same-fs mktemp staging :369 sync rename live→.$arch.old.$$→staging→live rollback (:383-393) post-swap sync (:400) manifest sha256(index) (:403-409) Lock bug fix correct LOCK_DIR recorded only after successful mkdir (publish.sh:244-247) cleanup guards non-empty LOCK_DIR (:235).
+BULBA_REPO_KEY inside repo-root refused publish.sh:219-221 (spot-checked harness does not cover) Python3 immutable-JSON check required publish.sh:199 used:300 stated code preflight not spelled README prerequisite (README only python3 serving README:136) non-blocking doc nit failure clean preflight before writes.
+
+Agent: v1
+Status: PASS
+Evidence: bash -n ok shellcheck exit0 reran /tmp/opencode/repo-server-test/run.sh RESULT pass88 fail0 T=/tmp/opencode/repo-server-test.KYWZo3 (curl byte-identical tampered index rejected signature tampered package rejected corrupt/immutable/same-filename refusals live-unchanged idempotent republish carry-forward3→4→5 community1 SIGKILL live-intact+second-publisher lock refusal keyless sync refused) Own /tmp spot key-inside-root exit1 (www/inside.key) nested exit1 no live index dry-run existing live tree exit0 tree hash unchanged ff579566… index check version2 pkgs5 siglen128 sizes ok Tamper git diff HEAD --name-only -- rust/ empty git ls-files --others -- server/ exactly publish.sh+README.md (413+181 lines exec ok) git diff HEAD --name-only -- server/ empty new files untracked.
+Issues: none
