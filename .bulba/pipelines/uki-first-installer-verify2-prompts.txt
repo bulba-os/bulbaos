@@ -1,0 +1,58 @@
+===== stage 2 'verify' - agent v1 (1 of 2) =====
+Dispatch as: bulba-reviewer (fresh context, read-only)
+Task uki-first-installer - stage 2 'verify' (parallel) - agent v1 (1 of 2)
+
+ANGLE: claims against code tests tampering
+You own only this angle. Other agents cover different angles; do not duplicate them.
+
+RULES
+- Read-only: never edit, fix, or commit.
+- Run every command yourself. No claim counts without fresh output in your reply.
+- Do not weaken, skip, delete, or xfail a test or fixture.
+- A missing acceptance check is ISSUES. If evidence is unavailable, return incomplete.
+- incomplete does not count as a pass; the stage stays open.
+
+PREVIOUS STAGE REPORTS (claims to verify, not truth)
+### f1 - update uefi test UKI cmdline label polling timeout
+# uki-first-installer fix f1 — implementer report
+
+Agent: f1
+Status: PASS
+Evidence: python3 -m py_compile test/uefi-install.py PY_COMPILE_OK. Stub loop check (pidof stubbed fail sleep stubbed instant) T:wl=0 T:comp=1 attempt=30. Existing ISO as-is no rebuild (test-only): ls build/bulbaos.iso 1.7G Dec13 03:21. systemd-boot gate python3 test/uefi-install.py --iso build/bulbaos.iso --bootloader systemd-boot PASS: live install and persistent-NVRAM installed boot (systemd-boot) EXIT=0 (artifacts build/test-tmp/bulba-uefi-test-5wg_3sec). rEFInd attempt1 EXIT=1 FAIL: installed system checks failed: wl=1, comp=0 after full poll shell=0 zen=0 same report (artifacts bulba-uefi-test-trubr7vu). rEFInd attempt2 same ISO+test PASS (refind) EXIT=0 (bulba-uefi-test-4vvvd52a). Disk 67G start 61G end. No git mutations status 4 pre-existing i1 files untouched plus test/uefi-install.py.
+Report: Only test/uefi-install.py changed (+10/-4). (1) :181 grep root=PARTUUID=→root=LABEL=BULBAOS-A matching installed UKI build-uki:64. cmdline=$? marker + required cmdline=0 unchanged needed tuple (:199) fail-if-absent semantics kept. (2) Polling marker-collection layer: fixed sleep10 + single wl/comp (old186-188) replaced inside same installed-boot report script run_command, single report marker names check order python needed unchanged no duplicated checks. Loop attempt1..30 glob /run/bulba-session/wayland-* socket pidof bulba-comp set wl/comp break wl=1 comp=0 else sleep2 (29 max ~58s+check ~60s bound). Timeout emits last wl/comp FAIL same markers. shell/zen after loop + 240s run_command timeout unchanged. Risks disclosed rEFInd attempt1 guest can exceed60s some boots (bulba-session exits after own 30-try retry systemd restarts service:20-21 shell=0 right after poll fits later restart just past poll). Prescribed 60s implemented raising deliberately not done. Follow-ups outside partition deterministic DRM-master takeover bulba-session (noted script), widening socket glob none.
+
+Reply: findings first (path:line, what breaks, why), then exactly:
+Agent: v1
+Status: PASS | ISSUES | incomplete
+Evidence: <commands and pass/fail/skip counts>
+Issues: <numbered list, or none>
+
+===== stage 2 'verify' - agent v2 (2 of 2) =====
+Dispatch as: bulba-verifier (fresh context, read-only)
+Task uki-first-installer - stage 2 'verify' (parallel) - agent v2 (2 of 2)
+
+ANGLE: behaviour under live UKI wrong-label fallback unsigned artifact
+You own only this angle. Other agents cover different angles; do not duplicate them.
+
+RULES
+- Read-only: never edit, fix, or commit.
+- Run every command yourself. No claim counts without fresh output in your reply.
+- Do not weaken, skip, delete, or xfail a test or fixture.
+- A missing acceptance check is ISSUES. If evidence is unavailable, return incomplete.
+- incomplete does not count as a pass; the stage stays open.
+
+PREVIOUS STAGE REPORTS (claims to verify, not truth)
+### f1 - update uefi test UKI cmdline label polling timeout
+# uki-first-installer fix f1 — implementer report
+
+Agent: f1
+Status: PASS
+Evidence: python3 -m py_compile test/uefi-install.py PY_COMPILE_OK. Stub loop check (pidof stubbed fail sleep stubbed instant) T:wl=0 T:comp=1 attempt=30. Existing ISO as-is no rebuild (test-only): ls build/bulbaos.iso 1.7G Dec13 03:21. systemd-boot gate python3 test/uefi-install.py --iso build/bulbaos.iso --bootloader systemd-boot PASS: live install and persistent-NVRAM installed boot (systemd-boot) EXIT=0 (artifacts build/test-tmp/bulba-uefi-test-5wg_3sec). rEFInd attempt1 EXIT=1 FAIL: installed system checks failed: wl=1, comp=0 after full poll shell=0 zen=0 same report (artifacts bulba-uefi-test-trubr7vu). rEFInd attempt2 same ISO+test PASS (refind) EXIT=0 (bulba-uefi-test-4vvvd52a). Disk 67G start 61G end. No git mutations status 4 pre-existing i1 files untouched plus test/uefi-install.py.
+Report: Only test/uefi-install.py changed (+10/-4). (1) :181 grep root=PARTUUID=→root=LABEL=BULBAOS-A matching installed UKI build-uki:64. cmdline=$? marker + required cmdline=0 unchanged needed tuple (:199) fail-if-absent semantics kept. (2) Polling marker-collection layer: fixed sleep10 + single wl/comp (old186-188) replaced inside same installed-boot report script run_command, single report marker names check order python needed unchanged no duplicated checks. Loop attempt1..30 glob /run/bulba-session/wayland-* socket pidof bulba-comp set wl/comp break wl=1 comp=0 else sleep2 (29 max ~58s+check ~60s bound). Timeout emits last wl/comp FAIL same markers. shell/zen after loop + 240s run_command timeout unchanged. Risks disclosed rEFInd attempt1 guest can exceed60s some boots (bulba-session exits after own 30-try retry systemd restarts service:20-21 shell=0 right after poll fits later restart just past poll). Prescribed 60s implemented raising deliberately not done. Follow-ups outside partition deterministic DRM-master takeover bulba-session (noted script), widening socket glob none.
+
+Reply: findings first (path:line, what breaks, why), then exactly:
+Agent: v2
+Status: PASS | ISSUES | incomplete
+Evidence: <commands and pass/fail/skip counts>
+Issues: <numbered list, or none>
+
