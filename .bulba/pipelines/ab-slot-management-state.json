@@ -8,9 +8,9 @@
       "report": ".bulba/pipelines/ab-slot-management-i1.md"
     },
     "v1": {
-      "status": "done",
-      "verdict": "PASS",
-      "report": ".bulba/pipelines/ab-slot-management-v1r.md"
+      "status": "pending",
+      "verdict": "",
+      "report": ""
     },
     "v2": {
       "status": "pending",
@@ -21,6 +21,11 @@
       "status": "done",
       "verdict": "PASS",
       "report": ".bulba/pipelines/ab-slot-management-f1.md"
+    },
+    "f2": {
+      "status": "pending",
+      "verdict": "",
+      "report": ""
     }
   }
 }
