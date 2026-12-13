@@ -13,14 +13,160 @@ USB_WAKE=
 mem=
 delay=
 
-vendor=$(cat /sys/class/dmi/id/sys_vendor 2>/dev/null | tr ' ' '_' || echo unknown)
-product=$(cat /sys/class/dmi/id/product_name 2>/dev/null | tr ' ' '_' || echo unknown)
-quirk=/usr/lib/bulba/sleep/quirks/${vendor}-${product}.conf
-[ -f "$quirk" ] && . "$quirk"
-[ -n "${mem:-}" ] && MEM_SLEEP=$mem
-[ -n "${delay:-}" ] && HIBERNATE_DELAY=$delay
+# Per-model sleep quirks (F17): data files, NEVER sourced/executed.
+# Dirs: /etc/bulba/sleep-quirks.d/*.conf (user) then
+# /usr/share/bulba/sleep-quirks.d/*.conf (shipped; may not exist).
+# Format (one MODEL per file, first wins; '#' full-line comments only):
+#   MODEL=<exact "sys_vendor product_name" | glob (* ? [) | default>
+#   MEM_SLEEP=auto|deep|shallow|s2idle
+#   HIBERNATE_DELAY=<one systemd span token starting with a digit, e.g. 3h>
+#   USB_WAKE=keep|mask
+#   EVIDENCE=<free text: both-arms test evidence>  (warn if matched w/o)
+# Legacy lowercase mem=/delay= aliases accepted. Unknown keys, malformed
+# lines and invalid values are ignored and counted (quirk_ignored), never
+# executed. Match string: "<sys_vendor> <product_name>" from DMI fields
+# sys_vendor/product_name/product_version/board_name (missing tolerated),
+# each sanitized to [A-Za-z0-9 ._-] and capped at 128 chars. Precedence
+# per key: built-in defaults < /etc/bulba/sleep.conf < matched quirk.
+# Match priority: exact > glob (lexical file order, first win) > default;
+# no match = safe defaults, quirk=none. User dir beats shipped dir
+# within the same match class. sleep.conf above stays F12-sourced (the
+# user's own root config); shipped quirk data files are never code.
+qk_dmi_root=/sys/devices/virtual/dmi/id
+qk_dmi_alt=/sys/class/dmi/id
+quirk_user_dir=/etc/bulba/sleep-quirks.d
+quirk_ship_dir=/usr/share/bulba/sleep-quirks.d
+quirk_file=
 quirk_label=none
-[ -f "$quirk" ] && quirk_label=$quirk
+quirk_ignored=0
+qk_no_evidence=0
+qk_match=
+qk_cr=$(printf '\r')
+qk_tab=$(printf '\t')
+LC_ALL=C
+export LC_ALL
+
+qk_trim() { # $1 -> trimmed value in $qk_t (spaces/tabs at both ends)
+	qk_t=$1
+	while :; do
+		case "$qk_t" in
+		' '*) qk_t=${qk_t#?} ;;
+		"$qk_tab"*) qk_t=${qk_t#?} ;;
+		*) break ;;
+		esac
+	done
+	while :; do
+		case "$qk_t" in
+		*' ') qk_t=${qk_t%?} ;;
+		*"$qk_tab") qk_t=${qk_t%?} ;;
+		*) break ;;
+		esac
+	done
+}
+
+qk_dmi() { # field -> sanitized value on stdout (virtual path, then class/)
+	qk_raw=
+	if [ -f "$qk_dmi_root/$1" ]; then
+		qk_raw=$(cat "$qk_dmi_root/$1" 2>/dev/null)
+	elif [ -f "$qk_dmi_alt/$1" ]; then
+		qk_raw=$(cat "$qk_dmi_alt/$1" 2>/dev/null)
+	fi
+	qk_raw=$(printf '%s' "$qk_raw" | tr -cd 'A-Za-z0-9 ._-')
+	while [ "${#qk_raw}" -gt 128 ]; do qk_raw=${qk_raw%?}; done
+	printf '%s' "$qk_raw"
+}
+
+qk_model_of() { # file -> first MODEL value in $qk_model (empty if none)
+	qk_model=
+	while read -r qk_line || [ -n "${qk_line:-}" ]; do
+		case "$qk_line" in *"$qk_cr") qk_line=${qk_line%?} ;; esac
+		case "$qk_line" in '#'*) continue ;; *=*) ;; *) continue ;; esac
+		qk_key=${qk_line%%=*}
+		qk_trim "$qk_key"; qk_key=$qk_t
+		[ "$qk_key" = MODEL ] || continue
+		qk_trim "${qk_line#*=}"; qk_model=$qk_t
+		break
+	done < "$1"
+}
+
+qk_vendor=$(qk_dmi sys_vendor)
+qk_product=$(qk_dmi product_name)
+qk_version=$(qk_dmi product_version)
+qk_board=$(qk_dmi board_name)
+: "$qk_version" "$qk_board" # read+sanitized per spec; match uses vendor+product
+qk_dmi_str=$qk_vendor
+[ -n "$qk_product" ] && qk_dmi_str="$qk_vendor $qk_product"
+qk_trim "$qk_dmi_str"; qk_dmi_str=$qk_t
+
+for qk_pass in exact glob default; do
+	[ -n "$qk_match" ] && break
+	for qk_dir in "$quirk_user_dir" "$quirk_ship_dir"; do
+		[ -n "$qk_match" ] && break
+		[ -d "$qk_dir" ] || continue
+		for qk_f in "$qk_dir"/*.conf; do
+			[ -f "$qk_f" ] || continue
+			qk_model_of "$qk_f"
+			qk_cls=none
+			if [ "$qk_model" = default ] || [ "${qk_f##*/}" = default.conf ]; then
+				qk_cls=default
+			elif [ -n "$qk_model" ]; then
+				case "$qk_model" in
+				*\** | *\?* | *\[*) qk_cls=glob ;;
+				*) qk_cls=exact ;;
+				esac
+			fi
+			[ "$qk_cls" = "$qk_pass" ] || continue
+			case "$qk_cls" in
+			exact) [ "$qk_model" = "$qk_dmi_str" ] && qk_match=$qk_f ;;
+			glob)
+				if [ -n "$qk_dmi_str" ]; then
+					# shellcheck disable=SC2254 # quirk MODEL is a glob pattern by design
+					case "$qk_dmi_str" in
+					$qk_model) qk_match=$qk_f ;;
+					esac
+				fi ;;
+			default) qk_match=$qk_f ;;
+			esac
+			[ -n "$qk_match" ] && break
+		done
+	done
+done
+
+if [ -n "$qk_match" ]; then
+	quirk_file=$qk_match
+	quirk_label=$qk_match
+	qk_evidence=0
+	while read -r qk_line || [ -n "${qk_line:-}" ]; do
+		case "$qk_line" in *"$qk_cr") qk_line=${qk_line%?} ;; esac
+		case "$qk_line" in '' | '#'*) continue ;; esac
+		case "$qk_line" in *=*) ;; *) quirk_ignored=$((quirk_ignored + 1)); continue ;; esac
+		qk_key=${qk_line%%=*}
+		qk_trim "$qk_key"; qk_key=$qk_t
+		qk_val=${qk_line#*=}
+		qk_trim "$qk_val"; qk_val=$qk_t
+		case "$qk_key" in
+		MODEL) ;; # already used for matching
+		EVIDENCE) [ -n "$qk_val" ] && qk_evidence=1 ;;
+		MEM_SLEEP | mem)
+			case "$qk_val" in
+			auto | deep | shallow | s2idle) MEM_SLEEP=$qk_val ;;
+			*) quirk_ignored=$((quirk_ignored + 1)) ;;
+			esac ;;
+		HIBERNATE_DELAY | delay)
+			case "$qk_val" in
+			'' | *[!0-9A-Za-z.:_-]* | [!0-9]*) quirk_ignored=$((quirk_ignored + 1)) ;;
+			*) HIBERNATE_DELAY=$qk_val ;;
+			esac ;;
+		USB_WAKE)
+			case "$qk_val" in
+			keep | mask) USB_WAKE=$qk_val ;;
+			*) quirk_ignored=$((quirk_ignored + 1)) ;;
+			esac ;;
+		*) quirk_ignored=$((quirk_ignored + 1)) ;;
+		esac
+	done < "$quirk_file"
+	[ "$qk_evidence" = 0 ] && qk_no_evidence=1
+fi
 
 battery=""
 for b in /sys/class/power_supply/BAT*; do [ -e "$b/capacity" ] && battery=$b && break; done
@@ -177,11 +323,15 @@ wake_lockdown() {
 case "${1:-apply}" in
 apply)
 	[ "$MEM_SLEEP" != auto ] && echo "$MEM_SLEEP" > /sys/power/mem_sleep 2>/dev/null || true
+	[ -n "$quirk_file" ] && [ "$qk_no_evidence" = 1 ] && echo "sleep: quirk $quirk_file matched without EVIDENCE"
+	[ "$quirk_ignored" -gt 0 ] && echo "sleep: quirk $quirk_file ignored_keys=$quirk_ignored"
 	write_delay
 	wake_lockdown
 	echo "sleep: mem=$(cat /sys/power/mem_sleep 2>/dev/null) hibernate=$HIBERNATE_DELAY quirk=$quirk_label"
 	;;
 apply-delay)
+	[ -n "$quirk_file" ] && [ "$qk_no_evidence" = 1 ] && echo "sleep: quirk $quirk_file matched without EVIDENCE"
+	[ "$quirk_ignored" -gt 0 ] && echo "sleep: quirk $quirk_file ignored_keys=$quirk_ignored"
 	write_delay
 	echo "sleep: hibernate=$HIBERNATE_DELAY quirk=$quirk_label"
 	;;
@@ -253,6 +403,13 @@ report)
 	fi
 	;;
 test) exec /usr/bin/bulba-sleep-test "${2:-60}" ;;
-status) echo "mem=$(cat /sys/power/mem_sleep 2>/dev/null)"; echo "HibernateDelaySec=$(effective_delay)"; echo "quirk=$quirk_label"; cat /etc/systemd/sleep.conf.d/zz-bulba-local.conf 2>/dev/null; /usr/bin/bulba-sleep report 2>/dev/null || true ;;
+status)
+	echo "mem=$(cat /sys/power/mem_sleep 2>/dev/null)"
+	echo "HibernateDelaySec=$(effective_delay)"
+	echo "quirk=$quirk_label"
+	[ -n "$quirk_file" ] && echo "quirk_ignored=$quirk_ignored"
+	cat /etc/systemd/sleep.conf.d/zz-bulba-local.conf 2>/dev/null
+	/usr/bin/bulba-sleep report 2>/dev/null || true ;;
+
 *) echo "usage: bulba-sleep [apply|apply-delay|report|test [sec]|status]" >&2; exit 2 ;;
 esac
