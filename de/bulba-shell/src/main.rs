@@ -1235,13 +1235,31 @@ fn load_palette(light: bool) -> Palette {
     fallback_palette(light)
 }
 
+fn relative_luminance(r: u8, g: u8, b: u8) -> f64 {
+    let channel = |c: u8| {
+        let c = f64::from(c) / 255.0;
+        if c <= 0.04045 {
+            c / 12.92
+        } else {
+            ((c + 0.055) / 1.055).powf(2.4)
+        }
+    };
+    0.2126 * channel(r) + 0.7152 * channel(g) + 0.0722 * channel(b)
+}
+
+fn contrast_ratio(a: f64, b: f64) -> f64 {
+    let (lighter, darker) = if a > b { (a, b) } else { (b, a) };
+    (lighter + 0.05) / (darker + 0.05)
+}
+
 fn accent_fg_color(accent: &str) -> &'static str {
     let rgb = |start: usize| u8::from_str_radix(accent.get(start..start + 2)?, 16).ok();
     let (Some(r), Some(g), Some(b)) = (rgb(0), rgb(2), rgb(4)) else {
         return "000000";
     };
-    let luminance = 0.2126 * f64::from(r) + 0.7152 * f64::from(g) + 0.0722 * f64::from(b);
-    if luminance > 165.0 {
+    let background = relative_luminance(r, g, b);
+    // WCAG contrast: whichever of black/white reads better on the accent.
+    if contrast_ratio(0.0, background) >= contrast_ratio(1.0, background) {
         "000000"
     } else {
         "ffffff"
@@ -1607,10 +1625,25 @@ mod tests {
     }
 
     #[test]
-    fn accent_fg_follows_luminance() {
-        assert_eq!(accent_fg_color("ffa62b"), "000000");
-        assert_eq!(accent_fg_color("000000"), "ffffff");
+    fn accent_fg_picks_best_contrast() {
+        for (accent, expected) in [
+            ("ffa62b", "000000"),
+            ("ff8a00", "000000"),
+            ("000000", "ffffff"),
+            ("ffffff", "000000"),
+            ("3f3f48", "ffffff"),
+        ] {
+            assert_eq!(accent_fg_color(accent), expected, "accent {accent}");
+        }
         assert_eq!(accent_fg_color("not-hex"), "000000");
+        // 767676 is the black/white crossover: both ratios are compared and
+        // black wins only by a hair, so check the comparison, not just the pick.
+        let boundary = relative_luminance(0x76, 0x76, 0x76);
+        let (black, white) = (contrast_ratio(0.0, boundary), contrast_ratio(1.0, boundary));
+        assert_eq!(accent_fg_color("767676"), "000000");
+        assert!(black >= white);
+        assert!((black - white).abs() < 0.1);
+        assert_eq!(accent_fg_color("757575"), "ffffff");
     }
 
     #[test]
