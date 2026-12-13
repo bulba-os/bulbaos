@@ -1,0 +1,12 @@
+{
+  "task": "ab-update-plan",
+  "stages": [
+    {"name": "implement", "parallel": false, "agents": [
+      {"id": "i1", "angle": "bulb os plan-update bundle verify dry-run no apply"}
+    ]},
+    {"name": "verify", "parallel": true, "agents": [
+      {"id": "v1", "angle": "claims against code tests tampering"},
+      {"id": "v2", "angle": "behaviour under corrupt unsigned bundle wrong slot"}
+    ]}
+  ]
+}
