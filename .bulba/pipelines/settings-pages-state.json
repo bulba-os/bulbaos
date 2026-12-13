@@ -8,11 +8,16 @@
       "report": ".bulba/pipelines/settings-pages-i1.md"
     },
     "v1": {
-      "status": "done",
-      "verdict": "PASS",
-      "report": ".bulba/pipelines/settings-pages-v1.md"
+      "status": "pending",
+      "verdict": "",
+      "report": ""
     },
     "v2": {
+      "status": "pending",
+      "verdict": "",
+      "report": ""
+    },
+    "f1": {
       "status": "pending",
       "verdict": "",
       "report": ""
