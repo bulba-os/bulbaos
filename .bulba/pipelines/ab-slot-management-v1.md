@@ -1,0 +1,11 @@
+# ab-slot-management v1 (retry) — claims against code tests tampering
+
+1 os.rs:1365-1374 with os.rs:2142-2157 interrupted rollback cannot be retried After rollback writes restoring <prev> power dies before first rename next run @root+prev snapshot both present recover_ab_state no branch that case journal stays Restoring rollback finds no RollbackSource refuses "nothing to roll back" test os.rs:3377-3391 asserts stuck state comment "keep the journal so a retry finishes it" but no retry path finishes it only later update overwrites journal Continuing restore (or resetting Confirmed) when root+prev both exist would close power-cut window.
+2 No zero-write test confirm --plan or rollback --plan only update --plan covered (update_dry_run_writes_nothing os.rs:3503) Also rollback --plan not pure plan calls require_live_root (os.rs:2103) AbTop::open (os.rs:2122) mounts btrfs top level before dry-run branch can never exercised fixture root.
+3 recover_ab_state branches without tests Pending promote/broken Confirmed promote/broken Idle promote Rotating broken (os.rs:1324-1384 tests end os.rs:3415) function handles plausibly by inspection "each state case" not covered.
+4 os.rs:5-7 module doc still says installer creates only @root @home @var @snapshots slot B reports absent until update while this same commit makes installer create @root-next (installer/bulba-install.sh:290) Stale text no behavior impact.
+
+Agent: v1
+Status: ISSUES
+Evidence: cargo test --all-targets rust/124 passed0 failed0 ignored (115 lib+6+3) baseline112 (103+6+3) os.rs24→34 (+10 real tests no weakened/deleted) repo.rs20→22 cargo fmt --check os.rs+bulb.rs clean only pre-existing recipe.rs diffs cargo clippy --all-targets exit0 11 warnings all pre-existing pkg.rs:252 os.rs:38-40 os.rs:805×2 recipe.rs:556 bulb.rs:342-345 none new AB code bash -n installer/bulba-install.sh sh -n scripts/boot-cmdline.sh exit0 systemd-analyze verify bulba-ab-fallback.service parses (host lacks /usr/bin/bulb) No runtime btrfs/UEFI exercise exists static evidence only.
+Issues: 1 Interrupted rollback (restoring+root+prev) dead end retry refuses. 2 confirm --plan/rollback --plan no zero-write tests rollback --plan mounts btrfs top level. 3 Untested recover_ab_state branches. 4 Stale os.rs module doc lines5-7.
