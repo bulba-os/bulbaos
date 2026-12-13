@@ -33,13 +33,7 @@ KNOWN_ONLY_IN_TREE=(
 )
 
 # KNOWN drift: pristine-only files absent from the tree.
-# - mesa3d 0004/0005: upstream patches present in buildroot-2026.08.2 but
-#   absent in the tree (patch-integrity finding). Reported under KNOWN so
-#   the absence stays visible without failing the audit.
-KNOWN_ONLY_IN_PRISTINE=(
-  "package/mesa3d/0004-src-util-u_math.c-do-not-use-arm-fpu-instructions-if.patch"
-  "package/mesa3d/0005-src-intel-compiler-jay-jay_ir.h-do-not-used-typed-en.patch"
-)
+KNOWN_ONLY_IN_PRISTINE=()
 
 fail() {
   printf 'patch-audit: error: %s\n' "$*" >&2

@@ -190,3 +190,111 @@ index 04112ee..6c7703f 100644
  MESA3D_VULKAN_DRIVERS-$(BR2_PACKAGE_MESA3D_VULKAN_DRIVER_PANFROST) += panfrost
  HOST_MESA3D_VULKAN_DRIVERS-$(BR2_PACKAGE_MESA3D_VULKAN_DRIVER_PANFROST) += panfrost
  MESA3D_VULKAN_DRIVERS-$(BR2_PACKAGE_MESA3D_VULKAN_DRIVER_SWRAST) += swrast
+diff --git a/package/mesa3d/0004-src-util-u_math.c-do-not-use-arm-fpu-instructions-if.patch b/package/mesa3d/0004-src-util-u_math.c-do-not-use-arm-fpu-instructions-if.patch
+deleted file mode 100644
+index 96d1902..0000000
+--- a/package/mesa3d/0004-src-util-u_math.c-do-not-use-arm-fpu-instructions-if.patch
++++ /dev/null
+@@ -1,55 +0,0 @@
+-From 345b14a820a557b72f218637cb37ef39947b1f50 Mon Sep 17 00:00:00 2001
+-From: Alexander Kanavin <alex@linutronix.de>
+-Date: Wed, 1 Jul 2026 22:48:15 +0200
+-Subject: [PATCH] src/util/u_math.c: do not use arm fpu instructions if fpu is
+- not available
+-
+-Signed-off-by: Alexander Kanavin <alex@linutronix.de>
+-Part-of: <https://gitlab.freedesktop.org/mesa/mesa/-/merge_requests/42682>
+-
+-Upstream: https://gitlab.freedesktop.org/mesa/mesa/-/merge_requests/42682
+-
+-Signed-off-by: Bernd Kuhls <bernd@kuhls.net>
+----
+- src/util/u_math.c | 4 ++++
+- 1 file changed, 4 insertions(+)
+-
+-diff --git a/src/util/u_math.c b/src/util/u_math.c
+-index 722eac7f733..5683766a417 100644
+---- a/src/util/u_math.c
+-+++ b/src/util/u_math.c
+-@@ -87,6 +87,7 @@ util_fpstate_get(void)
+-    }
+- #endif
+- #if DETECT_ARCH_ARM
+-+#if !defined(__SOFTFP__)
+-    if (util_get_cpu_caps()->has_neon) {
+- #ifdef HAVE___BUILTIN_ARM_GET_FPSCR
+-       fpstate = __builtin_arm_get_fpscr();
+-@@ -94,6 +95,7 @@ util_fpstate_get(void)
+-       __asm__ volatile("vmrs %0, fpscr" : "=r"(fpstate));
+- #endif
+-    }
+-+#endif
+- #elif DETECT_ARCH_AARCH64
+-    {
+- #ifdef HAVE___BUILTIN_AARCH64_GET_FPCR
+-@@ -154,6 +156,7 @@ util_fpstate_set(unsigned fpstate)
+-    }
+- #endif
+- #if DETECT_ARCH_ARM
+-+#if !defined(__SOFTFP__)
+-    if (util_get_cpu_caps()->has_neon) {
+- #ifdef HAVE___BUILTIN_ARM_SET_FPSCR
+-       __builtin_arm_set_fpscr(fpstate);
+-@@ -161,6 +164,7 @@ util_fpstate_set(unsigned fpstate)
+-       __asm__ volatile("vmsr fpscr, %0" :: "r"(fpstate));
+- #endif
+-    }
+-+#endif
+- #elif DETECT_ARCH_AARCH64
+-    {
+- #ifdef HAVE___BUILTIN_AARCH64_SET_FPCR
+--- 
+-2.47.3
+-
+diff --git a/package/mesa3d/0005-src-intel-compiler-jay-jay_ir.h-do-not-used-typed-en.patch b/package/mesa3d/0005-src-intel-compiler-jay-jay_ir.h-do-not-used-typed-en.patch
+deleted file mode 100644
+index af06628..0000000
+--- a/package/mesa3d/0005-src-intel-compiler-jay-jay_ir.h-do-not-used-typed-en.patch
++++ /dev/null
+@@ -1,41 +0,0 @@
+-From 345ccf93e9d00dfd0f71085832a7df0170b74f74 Mon Sep 17 00:00:00 2001
+-From: Alexander Kanavin <alex@linutronix.de>
+-Date: Sun, 14 Jun 2026 17:42:19 +0200
+-Subject: [PATCH] src/intel/compiler/jay/jay_ir.h: do not used typed enum
+-
+-This is a C23 feature and not supported by gcc < 13, which
+-many host distros still have (e.g. Debian 12).
+-
+-Upstream-Status: Inappropriate [yocto host distro requirements]
+-Signed-off-by: Alexander Kanavin <alex@linutronix.de>
+-Upstream: N/A, code completely changed upstream
+-Signed-off-by: Thomas Petazzoni <thomas.petazzoni@bootlin.com>
+----
+- src/intel/compiler/jay/jay_ir.h | 4 ++--
+- 1 file changed, 2 insertions(+), 2 deletions(-)
+-
+-diff --git a/src/intel/compiler/jay/jay_ir.h b/src/intel/compiler/jay/jay_ir.h
+-index 8307044ef8a..abf175a71bf 100644
+---- a/src/intel/compiler/jay/jay_ir.h
+-+++ b/src/intel/compiler/jay/jay_ir.h
+-@@ -579,7 +579,7 @@ jay_type_is_any_float(enum jay_type t)
+-    return jay_base_type(t) == JAY_TYPE_F || jay_base_type(t) == JAY_TYPE_BF;
+- }
+- 
+--enum jay_predication : uint8_t {
+-+enum jay_predication {
+-    /** No predication. */
+-    JAY_NOT_PREDICATED = 0,
+- 
+-@@ -634,7 +634,7 @@ typedef struct jay_inst {
+-    bool decrement_dep:1;
+-    unsigned padding  :12;
+- 
+--   enum jay_predication predication;
+-+   uint8_t predication;
+-    enum jay_conditional_mod conditional_mod;
+- 
+-    jay_def cond_flag; /**< conditional flag */
+--- 
+-2.55.0
+-
