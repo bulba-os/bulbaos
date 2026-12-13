@@ -1,12 +1,39 @@
 {
   "task": "ab-os-status",
   "stages": [
-    {"name": "implement", "parallel": false, "agents": [
-      {"id": "i1", "angle": "bulb os status slots read-only A/B slice tests"}
-    ]},
-    {"name": "verify", "parallel": true, "agents": [
-      {"id": "v1", "angle": "claims against code tests tampering"},
-      {"id": "v2", "angle": "behaviour under label mismatch live medium missing UKI"}
-    ]}
+    {
+      "name": "implement",
+      "parallel": false,
+      "agents": [
+        {
+          "id": "i1",
+          "angle": "bulb os status slots read-only A/B slice tests"
+        }
+      ]
+    },
+    {
+      "name": "fix",
+      "parallel": false,
+      "agents": [
+        {
+          "id": "f1",
+          "angle": "enumeration honesty sbverify gate cmdline label evidence"
+        }
+      ]
+    },
+    {
+      "name": "verify",
+      "parallel": true,
+      "agents": [
+        {
+          "id": "v1",
+          "angle": "claims against code tests tampering"
+        },
+        {
+          "id": "v2",
+          "angle": "behaviour under label mismatch live medium missing UKI"
+        }
+      ]
+    }
   ]
 }

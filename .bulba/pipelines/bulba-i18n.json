@@ -1,0 +1,12 @@
+{
+  "task": "bulba-i18n-crate",
+  "stages": [
+    {"name": "implement", "parallel": false, "agents": [
+      {"id": "i1", "angle": "shared i18n crate catalogs detect persist tests"}
+    ]},
+    {"name": "verify", "parallel": true, "agents": [
+      {"id": "v1", "angle": "claims against code tests tampering"},
+      {"id": "v2", "angle": "behaviour under missing catalog fallback chain corrupt locale"}
+    ]}
+  ]
+}

@@ -1,0 +1,12 @@
+{
+  "task": "pkg-repo-server",
+  "stages": [
+    {"name": "implement", "parallel": false, "agents": [
+      {"id": "i1", "angle": "static repo server layout atomic publish local serve test"}
+    ]},
+    {"name": "verify", "parallel": true, "agents": [
+      {"id": "v1", "angle": "claims against code tests tampering"},
+      {"id": "v2", "angle": "behaviour under partial publish corrupt index rollback"}
+    ]}
+  ]
+}

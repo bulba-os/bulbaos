@@ -1,0 +1,12 @@
+# ab-os-status v2 — behaviour under label mismatch live medium missing UKI
+
+All fixtures CLI --root exit0:
+1. os.rs:489 enumeration_available=mounts_known||subvolume_output.is_some() mounts_known=file readable os.rs:330 treats any readable mounts as subvolume enumeration regardless content/fstype. Live fixture (root=LABEL=BULBAOS-ROOT squashfs+overlay / no btrfs mount cmdline no subvol) prints slots: A absent, B absent (not yet created) while subvolumes: unavailable (not probed non-host --root) targetdisk slots never inspected absent/not-yet-created guessed contradicting unknown-labelling claim os.rs:13-16. Same root cause garbage+empty mounts fixtures A absent B absent (not yet created) + esp: not mounted (os.rs:542-545,438) instead unknowns only wholly missing root correctly unknowns. Garbage expectation baked passing unit test os.rs:809-811.
+2. os.rs:478-483 cmdline subvol= added observed unconditionally live variant rootflags=subvol=@root overlay root prints A present (@root) although no btrfs subvolume mounted.
+3. Label mismatch root line honest (root: LABEL=BULBAOS-B (/ mount source: UUID=…; resolution not probed beyond /proc/mounts) os.rs:382-384) cmdline LABEL=BULBAOS-B ignored slots (labels only blkid/mount sources os.rs:393-409,491,503-504) identical cmdline B absent (not yet created) UUID mount source vs B present (label BULBAOS-B) LABEL=BULBAOS-B mount source.
+Passing: missing ESP esp: not mounted missing efivars setup-mode: unknown (efivar not readable) garbage/invalid-UTF-8 no panic exit0 root lines unknown (cmdline unavailable) B-present fixture B present (@root-next) ESP listing A-absent fixture (only @root-next no label) A absent, B present (@root-next) per stated algebra.
+
+Agent: v2
+Status: ISSUES
+Evidence: cargo test full86 passed os:: subset10 passed cargo build ok 9 own CLI fixture runs /tmp/opencode/v2os (f1 mismatch f1b mount-label f2 live f2b live+subvol f3 no-ESP/no-efivars f4 garbage f4b empty f5 B-present f6 A-absent plus missing-root) all exit0 outputs quoted above.
+Issues: 1 Live-medium garbage/empty-mounts fixtures claim A absent, B absent (not yet created) + esp: not mounted instead unknown mounts-file readability alone counts subvolume enumeration (os.rs:330,489,496-508). 2 Cmdline subvol= alone yields A present (@root) live overlay root no btrfs mounted (os.rs:478-483). 3 Cmdline root=LABEL=BULBAOS-B ignored slot-label evidence label-mismatch fixture B absent (not yet created) against only label evidence available (os.rs:393-409,503-504).

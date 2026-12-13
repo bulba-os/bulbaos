@@ -1,22 +1,62 @@
-===== stage 0 'implement' - agent i1 (1 of 1) =====
-Dispatch as: bulba-implementer (fresh context)
-Task site-scaffold - stage 0 'implement' (serial) - agent i1 (1 of 1)
+===== stage 1 'verify' - agent v1 (1 of 2) =====
+Dispatch as: bulba-reviewer (fresh context, read-only)
+Task site-scaffold - stage 1 'verify' (parallel) - agent v1 (1 of 2)
 
-ANGLE: static site scaffold download screenshots render verify
+ANGLE: claims against code tests tampering
 You own only this angle. Other agents cover different angles; do not duplicate them.
 
 RULES
-- Exactly one task, smallest diff. No git commit, push, reset, or checkout.
-- Test-first where practical; run the task's tests and read the real output.
-- Do not tick the plan. Report files, commands, counts, risks.
-- If blocked, stop and name the missing fact.
+- Read-only: never edit, fix, or commit.
+- Run every command yourself. No claim counts without fresh output in your reply.
+- Do not weaken, skip, delete, or xfail a test or fixture.
+- A missing acceptance check is ISSUES. If evidence is unavailable, return incomplete.
+- incomplete does not count as a pass; the stage stays open.
 
-PREVIOUS STAGE REPORTS (inputs; do not re-derive them)
-none (first stage)
+PREVIOUS STAGE REPORTS (claims to verify, not truth)
+### i1 - static site scaffold download screenshots render verify
+# site-scaffold i1 (general) — implementer report
 
-Reply: report first (facts, commands, counts), then exactly:
+Facts site/ created only (git status ?? site/ no git ops df48G avail). No BulbaOS screenshots repo (find excl buildroot/build/overlay icons none assets/banner.png referenced README absent) inline SVG potato only leaf removed after first render read as fruit. Palette #000+#ee9736 sampled assets/boot-splash.bmp (1280×660 dominant orange238,151,54).
+
 Agent: i1
-Status: PASS | incomplete
-Evidence: <commands and pass/fail/skip counts, or sources>
-Report: <findings, files, risks>
+Status: PASS
+Evidence: Screenshots (chromium158 headless) /tmp/site-shots/desktop-1440.png (1440×1100 viewed no overflow 2-col download/3-col features+steps /tmp/site-shots/desktop-full2-1440.png) /tmp/site-shots/mobile-390.png (390×1100 viewed stacked header full-width buttons no horizontal overflow tall mobile shot clipped viewport height only) local python3 -m http.server 200/200 / + style.css. Validation tidy absent python html.parser 0 errors/unclosed no <img> (SVG role=img+aria-labels) CSS zero external refs no webfonts/CDN. Links curl github.com/bulba-os200 bulba-os/bulbaos200 releases/tag/v0.2.0200 both ISO download URLs302→release-assets (uefi200 after redirect live API sizes/hashes match .bulba/state.md:28-31) bulbaos.org000 (dead unlinked footer noted planned). Grep no lorem/fake claims hashes page match state.md exactly.
+Report Files site/index.html site/style.css site/README.md site/assets/screenshots/README.md. Sections hero (honest development-preview/QEMU caveat) Download v0.2.0 both ISOs sizes+SHA256+verify box 6 real feature cards (bulb own PK/KEK/db Secure Boot btrfs zstd:15 @root/@home Smithay bulba-comp live+GTK installer rEFInd-not-ready caveat glibc/systemd/PipeWire stack) 3 install steps screenshots-pending placeholder footer GitHub links. Asset honesty zero screenshots shipped/copied none faked captures pending assets/screenshots/README.md rules. Risks Pages/custom-domain deploy not partition (bulbaos.org 404 until deployed) hashes/sizes bumped together per-dev release.
+
+Reply: findings first (path:line, what breaks, why), then exactly:
+Agent: v1
+Status: PASS | ISSUES | incomplete
+Evidence: <commands and pass/fail/skip counts>
+Issues: <numbered list, or none>
+
+===== stage 1 'verify' - agent v2 (2 of 2) =====
+Dispatch as: bulba-verifier (fresh context, read-only)
+Task site-scaffold - stage 1 'verify' (parallel) - agent v2 (2 of 2)
+
+ANGLE: behaviour under broken links missing assets mobile render
+You own only this angle. Other agents cover different angles; do not duplicate them.
+
+RULES
+- Read-only: never edit, fix, or commit.
+- Run every command yourself. No claim counts without fresh output in your reply.
+- Do not weaken, skip, delete, or xfail a test or fixture.
+- A missing acceptance check is ISSUES. If evidence is unavailable, return incomplete.
+- incomplete does not count as a pass; the stage stays open.
+
+PREVIOUS STAGE REPORTS (claims to verify, not truth)
+### i1 - static site scaffold download screenshots render verify
+# site-scaffold i1 (general) — implementer report
+
+Facts site/ created only (git status ?? site/ no git ops df48G avail). No BulbaOS screenshots repo (find excl buildroot/build/overlay icons none assets/banner.png referenced README absent) inline SVG potato only leaf removed after first render read as fruit. Palette #000+#ee9736 sampled assets/boot-splash.bmp (1280×660 dominant orange238,151,54).
+
+Agent: i1
+Status: PASS
+Evidence: Screenshots (chromium158 headless) /tmp/site-shots/desktop-1440.png (1440×1100 viewed no overflow 2-col download/3-col features+steps /tmp/site-shots/desktop-full2-1440.png) /tmp/site-shots/mobile-390.png (390×1100 viewed stacked header full-width buttons no horizontal overflow tall mobile shot clipped viewport height only) local python3 -m http.server 200/200 / + style.css. Validation tidy absent python html.parser 0 errors/unclosed no <img> (SVG role=img+aria-labels) CSS zero external refs no webfonts/CDN. Links curl github.com/bulba-os200 bulba-os/bulbaos200 releases/tag/v0.2.0200 both ISO download URLs302→release-assets (uefi200 after redirect live API sizes/hashes match .bulba/state.md:28-31) bulbaos.org000 (dead unlinked footer noted planned). Grep no lorem/fake claims hashes page match state.md exactly.
+Report Files site/index.html site/style.css site/README.md site/assets/screenshots/README.md. Sections hero (honest development-preview/QEMU caveat) Download v0.2.0 both ISOs sizes+SHA256+verify box 6 real feature cards (bulb own PK/KEK/db Secure Boot btrfs zstd:15 @root/@home Smithay bulba-comp live+GTK installer rEFInd-not-ready caveat glibc/systemd/PipeWire stack) 3 install steps screenshots-pending placeholder footer GitHub links. Asset honesty zero screenshots shipped/copied none faked captures pending assets/screenshots/README.md rules. Risks Pages/custom-domain deploy not partition (bulbaos.org 404 until deployed) hashes/sizes bumped together per-dev release.
+
+Reply: findings first (path:line, what breaks, why), then exactly:
+Agent: v2
+Status: PASS | ISSUES | incomplete
+Evidence: <commands and pass/fail/skip counts>
+Issues: <numbered list, or none>
 

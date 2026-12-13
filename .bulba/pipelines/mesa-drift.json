@@ -1,0 +1,12 @@
+{
+  "task": "mesa-drift-restore",
+  "stages": [
+    {"name": "implement", "parallel": false, "agents": [
+      {"id": "i1", "angle": "restore mesa upstream patch files tree audit clean"}
+    ]},
+    {"name": "verify", "parallel": true, "agents": [
+      {"id": "v1", "angle": "claims against code tests tampering"},
+      {"id": "v2", "angle": "behaviour under patch audit mesa build configure"}
+    ]}
+  ]
+}
