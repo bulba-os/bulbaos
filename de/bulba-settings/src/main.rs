@@ -2028,13 +2028,16 @@ fn make_wifi_row(state: &Rc<RefCell<NetworkState>>) -> WifiRowWidgets {
         let state = state.clone();
         let ssid = ssid.clone();
         let secured = secured.clone();
-        button.connect_clicked(move |_| {
+        button.connect_clicked(move |button| {
             let ssid = ssid.borrow().clone();
             if ssid.is_empty() {
                 return;
             }
             if secured.get() {
-                prompt_wifi_password(&state, &ssid);
+                let window = button
+                    .root()
+                    .and_then(|root| root.downcast::<gtk::Window>().ok());
+                prompt_wifi_password(&state, &ssid, window.as_ref());
             } else {
                 connect_wifi(&state, &ssid, None);
             }
@@ -2049,9 +2052,13 @@ fn make_wifi_row(state: &Rc<RefCell<NetworkState>>) -> WifiRowWidgets {
     }
 }
 
-fn prompt_wifi_password(state: &Rc<RefCell<NetworkState>>, ssid: &str) {
+fn prompt_wifi_password(
+    state: &Rc<RefCell<NetworkState>>,
+    ssid: &str,
+    parent: Option<&gtk::Window>,
+) {
     let dialog = adw::MessageDialog::new(
-        None::<&gtk::Window>,
+        parent,
         Some(&format!("Connect to {ssid}")),
         Some("Enter the Wi-Fi password."),
     );
@@ -3247,6 +3254,9 @@ fn main() -> glib::ExitCode {
         sidebar_content.append(&sidebar_scroll);
 
         let split = adw::NavigationSplitView::new();
+        // Fill the window height; with stack.set_vhomogeneous(false) the split
+        // would otherwise shrink to the visible page's natural height.
+        split.set_vexpand(true);
         let side_page = adw::NavigationPage::new(&sidebar_content, "Settings");
         let content_page = adw::NavigationPage::new(&stack, PAGES[0].title);
         split.set_sidebar(Some(&side_page));
