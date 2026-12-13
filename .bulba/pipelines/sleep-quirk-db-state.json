@@ -13,9 +13,9 @@
       "report": ""
     },
     "v2": {
-      "status": "pending",
-      "verdict": "",
-      "report": ""
+      "status": "done",
+      "verdict": "PASS",
+      "report": ".bulba/pipelines/sleep-quirk-db-v2.md"
     }
   }
 }
