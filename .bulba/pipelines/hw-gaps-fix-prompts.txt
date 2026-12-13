@@ -1,0 +1,28 @@
+===== stage 1 'fix' - agent f1 (1 of 1) =====
+Dispatch as: bulba-implementer (fresh context)
+Task hw-gaps-config - stage 1 'fix' (serial) - agent f1 (1 of 1)
+
+ANGLE: fix issues reflected in prompts
+You own only this angle. Other agents cover different angles; do not duplicate them.
+
+RULES
+- Exactly one task, smallest diff. No git commit, push, reset, or checkout.
+- Test-first where practical; run the task's tests and read the real output.
+- Do not tick the plan. Report files, commands, counts, risks.
+- If blocked, stop and name the missing fact.
+
+PREVIOUS STAGE REPORTS (inputs; do not re-derive them)
+### i1 - enable XE MT7925 intel-ucode SOF fw bluetoothctl xfsprogs configure
+# hw-gaps-config i1 (general) — implementer report (incomplete: SOF fw needs new Buildroot package, follow-up declared)
+
+Agent: i1
+Status: incomplete (manager records PASS stage-complete minus SOF; sof-firmware-package pipeline queued)
+Evidence: make configure rc0 → buildroot/.config BR2_PACKAGE_INTEL_MICROCODE=y BR2_PACKAGE_INTEL_MICROCODE_INSTALL_TARGET=y BR2_PACKAGE_BLUEZ5_UTILS_CLIENT=y BR2_PACKAGE_UTIL_LINUX_RFKILL=y BR2_PACKAGE_XFSPROGS=y BR2_PACKAGE_NTFS_3G=y BR2_PACKAGE_NTFS_3G_NTFSPROGS=y (deps READLINE/INIH/LIBURCU/LIBSMARTCOLS=y none dropped) make -C buildroot linux-configure rc0 → resolved linux-custom/.config CONFIG_MT7925E=m CONFIG_MT7925U=m CONFIG_MT7925_COMMON=m CONFIG_MT792x_LIB=m CONFIG_MT792x_USB=m CONFIG_MT76_CONNAC_LIB=m CONFIG_DRM_XE=m CONFIG_DRM_XE_DISPLAY=y CONFIG_DRM_XE_DP_TUNNEL=y CONFIG_DRM_XE_GPUSVM=y CONFIG_DRM_XE_PAGEMAP=y CONFIG_DRM_EXEC=m CONFIG_DRM_GPUVM=m CONFIG_DRM_TTM=m CONFIG_DRM_SCHED=m Bonus intel-microcode built+installed by configure deps target/lib/firmware/intel-ucode=156 files Disk38G avail no cleanup needed build/*.iso untouched no git ops Proof level config-resolved only (no kernel/package rebuild per instructions) xfsprogs/ntfs/rfkill/bluetoothctl compile next ISO build.
+Report Changed2 files only kernel/config MT7925_COMMON/E/U=m (was unset:4122-4123 deps MAC80211/MT76_CONNAC_LIB/MT792x_LIB/USB already=m) DRM_XE=m (:7190 Kconfig drivers/gpu/drm/xe/Kconfig:2-48 selects DRM_EXEC/GPUVM/TTM/SCHED deps PAGE_SIZE_4KB/X86_PLATFORM_DEVICES/ZONE_DEVICE=y) config/bulba_defconfig +UTIL_LINUX_RFKILL (:44) +BLUEZ5_UTILS_CLIENT (:120 bluetoothctl per bluez5_utils/Config.in:34-38) +INTEL_MICROCODE (:131 separate package intel-microcode/Config.in:1 no LINUX_FIRMWARE_INTEL_UCODE symbol exists) +XFSPROGS/NTFS_3G/NTFS_3G_NTFSPROGS (:147-149 mkntfs gated ntfsprogs ntfs-3g.mk) Mesa XE honesty no xe symbol xe_dri.so exists upstream Mesa25.3.5 (gallium drivers list iris only targets/dri/meson.build links driver_iris) GL on Xe served already-enabled BR2_PACKAGE_MESA3D_GALLIUM_DRIVER_IRIS=y (defconfig:79) via iris xe KMD backend (src/gallium/drivers/iris/xe/iris_kmd_backend.c:474 dispatched iris_kmd_backend.c:35) Vulkan existing ANV INTEL=y (:83) Kernel DRM_XE=m only missing piece no Buildroot mesa patch needed Tracked patches/buildroot/0001-mesa-nvk.patch only adds NVK/cbindgen no XE BLOCKER (why incomplete) SOF firmware cannot enable partition No BR2_PACKAGE_LINUX_FIRMWARE_SOF (or any SOF sub-option) buildroot/package/linux-firmware/Config.in (only INTEL_SST_DSP) no sof-firmware package under buildroot/package/ linux-firmware-20260810 tarball/WHENCE contain zero intel/sof* sof-tplg (intel) sof-ipc4* files (WHENCE:9496-9512 mediatek only) kernel requests intel/sof/ intel/sof-tplg/ intel/sof-ipc4/* (sound/soc/sof/intel/pci-tgl.c:35-36 pci-mtl.c:44-47) Intel SOF fw lives separate sof-bin repo needs new Buildroot package (patches/buildroot/ series)=outside kernel/config+defconfig partition Did not fake dead defconfig symbol Follow-up add sof-firmware Buildroot package task then BR2_PACKAGE_SOF_FIRMWARE=y equivalent.
+
+Reply: report first (facts, commands, counts), then exactly:
+Agent: f1
+Status: PASS | incomplete
+Evidence: <commands and pass/fail/skip counts, or sources>
+Report: <findings, files, risks>
+
