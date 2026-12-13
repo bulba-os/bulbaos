@@ -1,0 +1,429 @@
+#!/bin/sh
+# bulba-secureboot-enroll - enroll BulbaOS PK -> KEK -> db in UEFI firmware.
+#
+# Mechanism (chosen from what the target image actually ships): the target
+# has efivar/efibootmgr but no openssl, python3, sbsign or sbverify binary,
+# so signing cannot happen on-device. The image instead carries public
+# EFI_VARIABLE_AUTHENTICATION_2 payloads (.auth files, generated host-side
+# by scripts/gen-secureboot-keys.sh via sign-efi-sig-list with the PK/KEK
+# keys that never enter the image). This tool enrolls those payloads with
+# efivar in the only safe order - PK first (setup mode or self-signed),
+# then KEK (signed by PK), then db (signed by KEK) - verifying the firmware
+# read-back after each step before touching the next variable. When only
+# PK.crt is present it builds the unsigned setup-mode ESL payload itself.
+# Private keys are never read or handled: public certs/payloads only.
+#
+# Idempotent: a variable already holding the expected cert is a no-op; a
+# variable holding a different cert makes the whole run refuse before any
+# write. EFI_VARIABLE_AUTHENTICATION_2 payloads are validated (timestamp,
+# WIN_CERTIFICATE_UEFI_GUID header, PKCS#7 length, ESL cert fingerprint)
+# before use.
+set -u
+
+GLOBAL_GUID=8be4df61-93ca-11d2-aa0d-00e098032b8c
+PKCS7_GUID_HEX=9dd2af4adf68ee498aa9347d375665a7
+X509_GUID_HEX=a159c0a5e494a74a87b5ab155c2bf072
+SHA256_GUID_HEX=9130053b9f6ccc04b1ace2a51e3be5f5
+X509_GUID_PRINTF='\xa1\x59\xc0\xa5\xe4\x94\xa7\x4a\x87\xb5\xab\x15\x5c\x2b\xf0\x72'
+
+EFIVARS_DIR=${EFIVARS_DIR:-/sys/firmware/efi/efivars}
+EFIVAR_CMD=${EFIVAR_CMD:-efivar}
+MODE=enroll
+
+die() { printf 'bulba-secureboot-enroll: %s\n' "$*" >&2; exit 1; }
+info() { printf '%s\n' "$*"; }
+
+usage() {
+	cat <<'EOF'
+Usage: bulba-secureboot-enroll [--check|--dry-run] [--cert-dir DIR]
+
+Enroll the BulbaOS Secure Boot PK -> KEK -> db certs from public certs
+and signed .auth payloads in $BULBA_SECUREBOOT_DIR (default: first of
+/boot/efi/EFI/bulba/secureboot, /EFI/bulba/secureboot,
+/usr/share/bulba/secureboot) into firmware variables via efivar, in
+PK -> KEK -> db order, verifying read-back after each step.
+
+  --check     report enrolled vs expected fingerprints, write nothing;
+              exit 0 only when all three match
+  --dry-run   print the plan, write nothing; exit 1 if the plan refuses
+  --cert-dir  directory holding PK.crt/KEK.crt/db.crt and *.auth payloads
+
+Already-enrolled same cert: no-op. Different cert present: refuse,
+nothing is overwritten. Private keys are never read; KEK/db require
+their pre-signed .auth payloads. Requires root for real writes.
+
+Env overrides (fixture tests): EFIVARS_DIR (default
+/sys/firmware/efi/efivars), EFIVAR_CMD (default efivar),
+BULBA_SECUREBOOT_DIR (same as --cert-dir).
+EOF
+}
+
+while [ $# -gt 0 ]; do
+	case $1 in
+	--check) MODE=check ;;
+	--dry-run) MODE=dry-run ;;
+	--cert-dir)
+		[ $# -ge 2 ] || die "--cert-dir needs a directory"
+		BULBA_SECUREBOOT_DIR=$2; shift ;;
+	-h|--help) usage; exit 0 ;;
+	*) die "unknown argument: $1 (try --help)" ;;
+	esac
+	shift
+done
+
+if [ -n "${BULBA_SECUREBOOT_DIR:-}" ]; then
+	CERT_DIR=$BULBA_SECUREBOOT_DIR
+elif [ -d /boot/efi/EFI/bulba/secureboot ]; then
+	CERT_DIR=/boot/efi/EFI/bulba/secureboot
+elif [ -d /EFI/bulba/secureboot ]; then
+	CERT_DIR=/EFI/bulba/secureboot
+else
+	CERT_DIR=/usr/share/bulba/secureboot
+fi
+
+for cmd in dd od sha256sum base64 sed grep tr wc cut cat mktemp; do
+	command -v "$cmd" >/dev/null 2>&1 || die "required tool is missing: $cmd"
+done
+
+TMP=$(mktemp -d "${TMPDIR:-/tmp}/bulba-secureboot-enroll.XXXXXX") || die "cannot create temporary directory"
+trap 'rm -rf "$TMP"' 0 1 2 15
+
+trim() { printf '%s' "$1" | tr -d ' \n'; }
+
+# u32le_at FILE OFFSET -> $U32LE_VALUE
+u32le_at() {
+	_u32_bytes=$(dd if="$1" bs=1 skip="$2" count=4 2>/dev/null | od -An -tu1)
+	# shellcheck disable=SC2086 # intentional word splitting of od bytes
+	set -- $_u32_bytes
+	[ "$#" -eq 4 ] || return 1
+	U32LE_VALUE=$(( $1 + $2 * 256 + $3 * 65536 + $4 * 16777216 ))
+}
+
+# hex_at FILE OFFSET COUNT -> $HEX_VALUE (lowercase, no separators)
+hex_at() {
+	HEX_VALUE=$(dd if="$1" bs=1 skip="$2" count="$3" 2>/dev/null | od -An -tx1 | tr -d ' \n')
+}
+
+# u32le_print VALUE -> little-endian bytes on stdout
+u32le_print() {
+	_u32_fmt=
+	for _u32_b in $(( $1 % 256 )) $(( ($1 / 256) % 256 )) $(( ($1 / 65536) % 256 )) $(( ($1 / 16777216) % 256 )); do
+		_u32_fmt="$_u32_fmt\\x$(printf '%02x' "$_u32_b")"
+	done
+	# shellcheck disable=SC2059 # format carries \x byte escapes by design
+	printf "$_u32_fmt"
+}
+
+# pem_to_der CRT OUTFILE: PEM decode, or copy when already DER.
+pem_to_der() {
+	if grep -q 'BEGIN CERTIFICATE' "$1"; then
+		sed -n '/BEGIN CERTIFICATE/,/END CERTIFICATE/p' "$1" \
+			| sed '/BEGIN CERTIFICATE/d;/END CERTIFICATE/d' > "$TMP/cert.b64" || return 1
+		base64 -d "$TMP/cert.b64" > "$2" 2>/dev/null || return 1
+	else
+		cat "$1" > "$2" || return 1
+	fi
+	hex_at "$2" 0 1
+	[ "$HEX_VALUE" = 30 ] || return 1
+}
+
+# cert_fingerprint CRT -> $FP_VALUE (sha256 of DER, lowercase hex)
+cert_fingerprint() {
+	pem_to_der "$1" "$TMP/cert.der" || return 1
+	FP_VALUE=$(sha256sum "$TMP/cert.der" | cut -d' ' -f1)
+}
+
+# parse_esl FILE STARTOFF: print one fingerprint per line for every X.509
+# cert entry (sha256 of DER) and every EFI_CERT_SHA256 entry (the hash
+# itself, which equals that fingerprint). Returns 1 on corrupt structure.
+# List header layout (as written by cert-to-efi-sig-list and stored by
+# firmware): GUID, SignatureListSize u32, word at +20, SignatureSize u32
+# at +24; entries (owner GUID + data) start at +28. The +20/+24 order is
+# accepted either way when exactly one holds a plausible SignatureSize.
+parse_esl() {
+	_pe_file=$1
+	_pe_pos=$2
+	_pe_size=$(trim "$(wc -c < "$_pe_file")")
+	while [ "$_pe_pos" -lt "$_pe_size" ]; do
+		[ $(( _pe_pos + 28 )) -le "$_pe_size" ] || return 1
+		hex_at "$_pe_file" "$_pe_pos" 16
+		_pe_type=$HEX_VALUE
+		u32le_at "$_pe_file" $(( _pe_pos + 16 )) || return 1
+		_pe_list=$U32LE_VALUE
+		u32le_at "$_pe_file" $(( _pe_pos + 20 )) || return 1
+		_pe_b=$U32LE_VALUE
+		u32le_at "$_pe_file" $(( _pe_pos + 24 )) || return 1
+		_pe_c=$U32LE_VALUE
+		[ "$_pe_list" -ge 28 ] || return 1
+		[ $(( _pe_pos + _pe_list )) -le "$_pe_size" ] || return 1
+		_pe_sig=0
+		if [ "$_pe_c" -ge 16 ] && [ $(( _pe_pos + 28 + _pe_c )) -le $(( _pe_pos + _pe_list )) ]; then
+			_pe_sig=$_pe_c
+		elif [ "$_pe_b" -ge 16 ] && [ $(( _pe_pos + 28 + _pe_b )) -le $(( _pe_pos + _pe_list )) ]; then
+			_pe_sig=$_pe_b
+		else
+			return 1
+		fi
+		_pe_entry=$(( _pe_pos + 28 ))
+		_pe_end=$(( _pe_pos + _pe_list ))
+		while [ $(( _pe_entry + _pe_sig )) -le "$_pe_end" ]; do
+			case $_pe_type in
+			"$X509_GUID_HEX")
+				dd if="$_pe_file" bs=1 skip=$(( _pe_entry + 16 )) count=$(( _pe_sig - 16 )) 2>/dev/null \
+					| sha256sum | cut -d' ' -f1 ;;
+			"$SHA256_GUID_HEX")
+				if [ "$_pe_sig" -eq 48 ]; then
+					hex_at "$_pe_file" $(( _pe_entry + 16 )) 32
+					printf '%s\n' "$HEX_VALUE"
+				fi ;;
+			esac
+			_pe_entry=$(( _pe_entry + _pe_sig ))
+		done
+		_pe_pos=$(( _pe_pos + _pe_list ))
+	done
+}
+
+# enrolled_fps VAR: prints fingerprints of the firmware variable, if the
+# efivars file exists. Returns 1 when the variable is absent.
+enrolled_fps() {
+	_ef_file=$EFIVARS_DIR/$GLOBAL_GUID-$1
+	[ -f "$_ef_file" ] || return 1
+	parse_esl "$_ef_file" 4
+}
+
+contains_fp() {
+	printf '%s\n' "$1" | grep -qx "$2"
+}
+
+# validate_auth AUTH EXPECTED_FP: check the EFI_VARIABLE_AUTHENTICATION_2
+# header (WIN_CERTIFICATE_UEFI_GUID, revision 0x0200, type 0xEF1), the
+# PKCS#7 DER length against DwLength, and the payload ESL cert.
+validate_auth() {
+	_va_file=$1
+	_va_size=$(trim "$(wc -c < "$_va_file")")
+	[ "$_va_size" -gt 40 ] || return 1
+	u32le_at "$_va_file" 16 || return 1
+	_va_dw=$U32LE_VALUE
+	[ "$_va_dw" -ge 24 ] && [ $(( 16 + _va_dw )) -lt "$_va_size" ] || return 1
+	hex_at "$_va_file" 20 4
+	[ "$HEX_VALUE" = 0002f10e ] || return 1
+	hex_at "$_va_file" 24 16
+	[ "$HEX_VALUE" = "$PKCS7_GUID_HEX" ] || return 1
+	hex_at "$_va_file" 40 1
+	[ "$HEX_VALUE" = 30 ] || return 1
+	hex_at "$_va_file" 41 1
+	_va_lenbyte=$(printf '%d' "0x$HEX_VALUE")
+	_va_derheader=2
+	if [ "$_va_lenbyte" -ge 128 ]; then
+		_va_n=$(( _va_lenbyte - 128 ))
+		[ "$_va_n" -ge 1 ] && [ "$_va_n" -le 4 ] || return 1
+		_va_len=0
+		_va_i=0
+		while [ "$_va_i" -lt "$_va_n" ]; do
+			hex_at "$_va_file" $(( 42 + _va_i )) 1
+			_va_len=$(( _va_len * 256 + $(printf '%d' "0x$HEX_VALUE") ))
+			_va_i=$(( _va_i + 1 ))
+		done
+		_va_derheader=$(( 2 + _va_n ))
+	else
+		_va_len=$_va_lenbyte
+	fi
+	[ $(( 40 + _va_derheader + _va_len )) -eq $(( 16 + _va_dw )) ] || return 1
+	_va_payload_fps=$(parse_esl "$_va_file" $(( 16 + _va_dw ))) || return 1
+	[ -n "$_va_payload_fps" ] || return 1
+	contains_fp "$_va_payload_fps" "$2"
+}
+
+# build_unsigned_esl CRT OUTFILE: setup-mode PK payload (ESL, no auth
+# header) holding exactly the given cert. Only valid for PK in setup
+# mode, where firmware accepts an unsigned PK update.
+build_unsigned_esl() {
+	pem_to_der "$1" "$TMP/pk.der" || return 1
+	_be_derlen=$(trim "$(wc -c < "$TMP/pk.der")")
+	{
+		# shellcheck disable=SC2059 # format carries \x byte escapes by design
+		printf "$X509_GUID_PRINTF"
+		u32le_print $(( 44 + _be_derlen ))
+		u32le_print 0
+		u32le_print $(( 16 + _be_derlen ))
+		_be_i=0
+		while [ "$_be_i" -lt 16 ]; do
+			printf '\000'
+			_be_i=$(( _be_i + 1 ))
+		done
+		cat "$TMP/pk.der"
+	} > "$2" || return 1
+}
+
+# preflight_var VAR: sets PV_FP, PV_STATE (enroll|noop|refuse),
+# PV_SOURCE, PV_PAYLOAD, PV_ERR for one variable.
+preflight_var() {
+	PV_FP=
+	PV_STATE=enroll
+	PV_SOURCE=
+	PV_PAYLOAD=
+	PV_ERR=
+	_pv_var=$1
+	_pv_crt=$CERT_DIR/$_pv_var.crt
+	_pv_auth=$CERT_DIR/$_pv_var.auth
+	if [ ! -f "$_pv_crt" ]; then
+		PV_STATE=refuse
+		PV_ERR="missing certificate $_pv_crt"
+		return 0
+	fi
+	if ! cert_fingerprint "$_pv_crt"; then
+		PV_STATE=refuse
+		PV_ERR="cannot parse certificate $_pv_crt"
+		return 0
+	fi
+	PV_FP=$FP_VALUE
+	if [ -f "$_pv_auth" ]; then
+		PV_SOURCE="signed .auth payload"
+		PV_PAYLOAD=$_pv_auth
+		if ! validate_auth "$_pv_auth" "$PV_FP"; then
+			PV_STATE=refuse
+			PV_ERR="invalid or mismatched authentication payload $_pv_auth for $PV_FP"
+			return 0
+		fi
+	elif [ "$_pv_var" = PK ]; then
+		PV_SOURCE="unsigned setup-mode payload built from PK.crt"
+		PV_PAYLOAD=$TMP/PK.unsigned.esl
+		if ! build_unsigned_esl "$_pv_crt" "$PV_PAYLOAD"; then
+			PV_STATE=refuse
+			PV_ERR="cannot build unsigned PK payload from $_pv_crt"
+			return 0
+		fi
+		_pv_built_fps=$(parse_esl "$PV_PAYLOAD" 0) || {
+			PV_STATE=refuse; PV_ERR="built PK payload does not parse"; return 0; }
+		if ! contains_fp "$_pv_built_fps" "$PV_FP"; then
+			PV_STATE=refuse
+			PV_ERR="built PK payload fingerprint mismatch"
+			return 0
+		fi
+	else
+		PV_STATE=refuse
+		PV_ERR="missing $_pv_auth (public signed payload required; this tool never uses private keys - regenerate it host-side with scripts/gen-secureboot-keys.sh)"
+		return 0
+	fi
+	if _pv_enrolled=$(enrolled_fps "$_pv_var"); then
+		if contains_fp "$_pv_enrolled" "$PV_FP"; then
+			PV_STATE=noop
+		else
+			PV_STATE=refuse
+			PV_ERR="a different certificate is enrolled in $GLOBAL_GUID-$_pv_var; refusing to overwrite -- enrolled fingerprint(s): $(printf '%s' "$_pv_enrolled" | tr '\n' ' ')"
+		fi
+	else
+		PV_STATE=enroll
+	fi
+}
+
+copy_preflight() {
+	case $1 in
+	PK)  PRE_PK_FP=$PV_FP; PRE_PK_STATE=$PV_STATE; PRE_PK_SOURCE=$PV_SOURCE; PRE_PK_PAYLOAD=$PV_PAYLOAD; PRE_PK_ERR=$PV_ERR ;;
+	KEK) PRE_KEK_FP=$PV_FP; PRE_KEK_STATE=$PV_STATE; PRE_KEK_SOURCE=$PV_SOURCE; PRE_KEK_PAYLOAD=$PV_PAYLOAD; PRE_KEK_ERR=$PV_ERR ;;
+	db)  PRE_db_FP=$PV_FP; PRE_db_STATE=$PV_STATE; PRE_db_SOURCE=$PV_SOURCE; PRE_db_PAYLOAD=$PV_PAYLOAD; PRE_db_ERR=$PV_ERR ;;
+	esac
+}
+
+plan_line() {
+	case $1 in
+	PK)  _pl_fp=$PRE_PK_FP; _pl_state=$PRE_PK_STATE; _pl_source=$PRE_PK_SOURCE; _pl_err=$PRE_PK_ERR ;;
+	KEK) _pl_fp=$PRE_KEK_FP; _pl_state=$PRE_KEK_STATE; _pl_source=$PRE_KEK_SOURCE; _pl_err=$PRE_KEK_ERR ;;
+	db)  _pl_fp=$PRE_db_FP; _pl_state=$PRE_db_STATE; _pl_source=$PRE_db_SOURCE; _pl_err=$PRE_db_ERR ;;
+	esac
+	case $_pl_state in
+	enroll) info "$1: enroll ($_pl_source, fingerprint $_pl_fp)" ;;
+	noop) info "$1: already enrolled (fingerprint $_pl_fp), no-op" ;;
+	refuse) info "$1: REFUSE ($_pl_err)" ;;
+	esac
+}
+
+get_preflight() {
+	case $1 in
+	PK)  GP_FP=$PRE_PK_FP; GP_STATE=$PRE_PK_STATE; GP_PAYLOAD=$PRE_PK_PAYLOAD ;;
+	KEK) GP_FP=$PRE_KEK_FP; GP_STATE=$PRE_KEK_STATE; GP_PAYLOAD=$PRE_KEK_PAYLOAD ;;
+	db)  GP_FP=$PRE_db_FP; GP_STATE=$PRE_db_STATE; GP_PAYLOAD=$PRE_db_PAYLOAD ;;
+	esac
+}
+
+if [ "$MODE" = check ]; then
+	_check_failed=0
+	for _var in PK KEK db; do
+		_crt=$CERT_DIR/$_var.crt
+		info "$_var:"
+		if [ -f "$_crt" ] && cert_fingerprint "$_crt"; then
+			info "  expected ($_crt): $FP_VALUE"
+			_expect=$FP_VALUE
+		else
+			info "  expected ($_crt): missing or unparseable"
+			_expect=
+			_check_failed=1
+		fi
+		if _enrolled=$(enrolled_fps "$_var"); then
+			info "  enrolled: $(printf '%s' "$_enrolled" | tr '\n' ' ')"
+			if [ -n "$_expect" ] && contains_fp "$_enrolled" "$_expect"; then
+				info "  status: MATCH"
+			else
+				info "  status: DIFFERENT"
+				_check_failed=1
+			fi
+		else
+			info "  enrolled: (none)"
+			info "  status: MISSING"
+			_check_failed=1
+		fi
+	done
+	exit $_check_failed
+fi
+
+# Preflight all three variables before any write: a conflict or a bad
+# payload anywhere refuses the whole run with nothing touched.
+preflight_var PK; copy_preflight PK
+preflight_var KEK; copy_preflight KEK
+preflight_var db; copy_preflight db
+
+info "Secure Boot enrollment plan (cert dir: $CERT_DIR)"
+info "order: PK -> KEK -> db"
+plan_line PK
+plan_line KEK
+plan_line db
+
+if [ "$PRE_PK_STATE" = refuse ] || [ "$PRE_KEK_STATE" = refuse ] || [ "$PRE_db_STATE" = refuse ]; then
+	die "refusing to enroll (see REFUSE lines above); no firmware variable was written"
+fi
+
+if [ "$MODE" = dry-run ]; then
+	info "dry-run: no firmware variable was written"
+	exit 0
+fi
+
+if [ "$PRE_PK_STATE" = noop ] && [ "$PRE_KEK_STATE" = noop ] && [ "$PRE_db_STATE" = noop ]; then
+	info "PK, KEK and db are already enrolled with the expected certs; nothing to do"
+	exit 0
+fi
+
+command -v "$EFIVAR_CMD" >/dev/null 2>&1 || die "efivar command not found: $EFIVAR_CMD"
+if [ "$EFIVARS_DIR" = /sys/firmware/efi/efivars ]; then
+	[ "$(id -u)" -eq 0 ] || die "must run as root to write firmware variables"
+	[ -d "$EFIVARS_DIR" ] || die "efivarfs is not mounted at $EFIVARS_DIR"
+fi
+
+for _var in PK KEK db; do
+	get_preflight "$_var"
+	if [ "$GP_STATE" = noop ]; then
+		info "$_var: already enrolled, skipping"
+		continue
+	fi
+	info "$_var: writing $GP_PAYLOAD via $EFIVAR_CMD"
+	if ! "$EFIVAR_CMD" -n "$GLOBAL_GUID-$_var" -w -f "$GP_PAYLOAD" 2>"$TMP/efivar.err"; then
+		cat "$TMP/efivar.err" >&2
+		die "efivar failed for $_var; stopping, later variables were not touched (causes seen in practice: stale .auth timestamp - regenerate payloads host-side; or firmware without Secure Boot variable support, which rejects PK/KEK/db writes outright)"
+	fi
+	if ! _now=$(enrolled_fps "$_var") || ! contains_fp "$_now" "$GP_FP"; then
+		die "read-back mismatch for $_var after write; stopping, later variables were not touched"
+	fi
+	info "$_var: enrolled $GP_FP"
+done
+
+info "Secure Boot enrollment complete: PK -> KEK -> db"
+info "verify with: bulba-secureboot-enroll --check"

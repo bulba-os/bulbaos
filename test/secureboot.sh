@@ -187,4 +187,155 @@ done
 osirrox -indev "$TMP/test.iso" -extract /boot/vmlinuz-linux "$TMP/final-kernel" >/dev/null
 verify_efi "$TMP/final-kernel"
 
+# --- B08 Secure Boot enrollment (bulba-secureboot-enroll) ---
+# Distinct throwaway PK/KEK/db (fixtures above reuse one cert), real
+# .esl/.auth payloads from the host sbsigntools, and a stub efivar that
+# strips the AUTH2 header the way firmware does and records write order.
+for tool in cert-to-efi-sig-list sign-efi-sig-list; do
+	command -v "$tool" >/dev/null 2>&1 || fail "$tool not installed (enrollment test)"
+done
+ENROLL_TOOL="$ROOT/overlay/usr/bin/bulba-secureboot-enroll"
+[ -x "$ENROLL_TOOL" ] || fail "enroll tool missing or not executable: $ENROLL_TOOL"
+sh -n "$ENROLL_TOOL" || fail "enroll tool has a syntax error"
+if command -v bash >/dev/null 2>&1; then
+	bash -n "$ENROLL_TOOL" || fail "enroll tool fails bash -n"
+	bash -n "$ROOT/installer/bulba-install.sh" || fail "installer has a syntax error"
+fi
+ENROLL_KEYS="$TMP/enroll-keys"
+ENROLL_CERTS="$TMP/enroll-certs"
+ENROLL_BIN="$TMP/enroll-bin"
+ENROLL_EFIVARS="$TMP/enroll-efivars"
+mkdir -p "$ENROLL_KEYS" "$ENROLL_CERTS" "$ENROLL_BIN" "$ENROLL_EFIVARS"
+for name in PK KEK db; do
+	openssl req -new -x509 -newkey rsa:2048 -nodes -sha256 -days 1 \
+		-subj "/CN=BulbaOS enrollment test $name/" \
+		-keyout "$ENROLL_KEYS/$name.key" -out "$ENROLL_CERTS/$name.crt" >/dev/null 2>&1
+	cert-to-efi-sig-list "$ENROLL_CERTS/$name.crt" "$ENROLL_CERTS/$name.esl" >/dev/null
+done
+sign-efi-sig-list -k "$ENROLL_KEYS/PK.key" -c "$ENROLL_CERTS/PK.crt" PK "$ENROLL_CERTS/PK.esl" "$ENROLL_CERTS/PK.auth" >/dev/null
+sign-efi-sig-list -k "$ENROLL_KEYS/PK.key" -c "$ENROLL_CERTS/PK.crt" KEK "$ENROLL_CERTS/KEK.esl" "$ENROLL_CERTS/KEK.auth" >/dev/null
+sign-efi-sig-list -k "$ENROLL_KEYS/KEK.key" -c "$ENROLL_CERTS/KEK.crt" db "$ENROLL_CERTS/db.esl" "$ENROLL_CERTS/db.auth" >/dev/null
+cat > "$ENROLL_BIN/efivar" <<'STUB'
+#!/bin/sh
+set -eu
+name=; file=; write=0
+while [ $# -gt 0 ]; do
+	case "$1" in
+	-n) name=$2; shift 2 ;;
+	-f) file=$2; shift 2 ;;
+	-w) write=1; shift ;;
+	*) shift ;;
+	esac
+done
+[ "$write" -eq 1 ] && [ -n "$name" ] && [ -n "$file" ] || { echo "stub efivar: unsupported invocation" >&2; exit 1; }
+printf '%s\n' "${name##*-}" >> "$EFIVAR_LOG"
+dw=$(dd if="$file" bs=1 skip=16 count=4 2>/dev/null | od -An -tu1); set -- $dw; dw=$(( $1 + $2 * 256 + $3 * 65536 + $4 * 16777216 ))
+revtype=$(dd if="$file" bs=1 skip=20 count=4 2>/dev/null | od -An -tx1 | tr -d ' \n')
+{ printf '\007\000\000\000'; if [ "$revtype" = "0002f10e" ]; then dd if="$file" bs=1 skip=$((16 + dw)) 2>/dev/null; else cat "$file"; fi; } > "$EFIVARS_DIR/$name.tmp"
+mv "$EFIVARS_DIR/$name.tmp" "$EFIVARS_DIR/$name"
+STUB
+chmod +x "$ENROLL_BIN/efivar"
+ENROLL_LOG="$TMP/enroll-efivar.log"
+: > "$ENROLL_LOG"
+GLOBAL_GUID=8be4df61-93ca-11d2-aa0d-00e098032b8c
+run_enroll() {
+	env PATH="$ENROLL_BIN:$PATH" EFIVARS_DIR="$ENROLL_EFIVARS" EFIVAR_LOG="$ENROLL_LOG" \
+		BULBA_SECUREBOOT_DIR="$ENROLL_CERTS" "$ENROLL_TOOL" "$@"
+}
+
+# Payload construction parses: WIN_CERTIFICATE_UEFI_GUID header, PKCS#7
+# DER start, X.509 ESL type, and the payload cert fingerprint == .crt.
+for name in PK KEK db; do
+	auth="$ENROLL_CERTS/$name.auth"
+	dw_bytes=$(dd if="$auth" bs=1 skip=16 count=4 2>/dev/null | od -An -tu1); # shellcheck disable=SC2086
+	set -- $dw_bytes
+	dw=$(( $1 + $2 * 256 + $3 * 65536 + $4 * 16777216 ))
+	[ "$(dd if="$auth" bs=1 skip=20 count=4 2>/dev/null | od -An -tx1 | tr -d ' \n')" = "0002f10e" ] || fail "$name.auth: bad WIN_CERT revision/type"
+	[ "$(dd if="$auth" bs=1 skip=24 count=16 2>/dev/null | od -An -tx1 | tr -d ' \n')" = "9dd2af4adf68ee498aa9347d375665a7" ] || fail "$name.auth: bad WIN_CERTIFICATE_UEFI_GUID"
+	[ "$(dd if="$auth" bs=1 skip=40 count=1 2>/dev/null | od -An -tx1 | tr -d ' \n')" = "30" ] || fail "$name.auth: PKCS#7 signature does not start with DER SEQUENCE"
+	payload_off=$((16 + dw))
+	[ "$(dd if="$auth" bs=1 skip="$payload_off" count=16 2>/dev/null | od -An -tx1 | tr -d ' \n')" = "a159c0a5e494a74a87b5ab155c2bf072" ] || fail "$name.auth: payload is not an X.509 signature list"
+	sig_bytes=$(dd if="$auth" bs=1 skip=$((payload_off + 24)) count=4 2>/dev/null | od -An -tu1); # shellcheck disable=SC2086
+	set -- $sig_bytes
+	sig_size=$(( $1 + $2 * 256 + $3 * 65536 + $4 * 16777216 ))
+	payload_fp=$(dd if="$auth" bs=1 skip=$((payload_off + 44)) count=$((sig_size - 16)) 2>/dev/null | sha256sum | cut -d' ' -f1)
+	crt_fp=$(openssl x509 -in "$ENROLL_CERTS/$name.crt" -outform DER | sha256sum | cut -d' ' -f1)
+	[ "$payload_fp" = "$crt_fp" ] || fail "$name.auth payload cert fingerprint != $name.crt fingerprint"
+done
+
+# Dry-run: plan only, PK before KEK before db, nothing written.
+run_enroll --dry-run > "$TMP/enroll-dryrun.log"
+[ ! -s "$ENROLL_LOG" ] || fail "dry-run called efivar -w"
+[ -z "$(ls -A "$ENROLL_EFIVARS")" ] || fail "dry-run wrote fixture efivars"
+pk_ln=$(grep -n '^PK:' "$TMP/enroll-dryrun.log" | cut -d: -f1)
+kek_ln=$(grep -n '^KEK:' "$TMP/enroll-dryrun.log" | cut -d: -f1)
+db_ln=$(grep -n '^db:' "$TMP/enroll-dryrun.log" | cut -d: -f1)
+[ -n "$pk_ln" ] && [ -n "$kek_ln" ] && [ -n "$db_ln" ] || fail "dry-run plan is missing a variable line"
+[ "$pk_ln" -lt "$kek_ln" ] && [ "$kek_ln" -lt "$db_ln" ] || fail "dry-run plan order is not PK -> KEK -> db"
+
+expect_fail run_enroll --check
+
+# Enroll: stub must record exactly PK, KEK, db in that order.
+run_enroll > "$TMP/enroll-run.log"
+printf 'PK\nKEK\ndb\n' > "$TMP/enroll-expected.log"
+cmp -s "$ENROLL_LOG" "$TMP/enroll-expected.log" || fail "enrollment write order is not PK, KEK, db: $(cat "$ENROLL_LOG" | tr '\n' ' ')"
+run_enroll --check > "$TMP/enroll-check.log"
+grep -q 'status: MATCH' "$TMP/enroll-check.log" || fail "--check after enrollment does not report MATCH"
+
+# Stored db variable is exactly the .auth ESL payload (AUTH2 stripped).
+dw_bytes=$(dd if="$ENROLL_CERTS/db.auth" bs=1 skip=16 count=4 2>/dev/null | od -An -tu1); # shellcheck disable=SC2086
+	set -- $dw_bytes
+dw=$(( $1 + $2 * 256 + $3 * 65536 + $4 * 16777216 ))
+dd if="$ENROLL_EFIVARS/$GLOBAL_GUID-db" bs=1 skip=4 of="$TMP/stored-db.esl" 2>/dev/null
+dd if="$ENROLL_CERTS/db.auth" bs=1 skip=$((16 + dw)) of="$TMP/auth-db.esl" 2>/dev/null
+cmp -s "$TMP/stored-db.esl" "$TMP/auth-db.esl" || fail "stored db variable != db.auth payload"
+
+# Idempotent rerun: success, no further writes.
+run_enroll > "$TMP/enroll-rerun.log"
+[ "$(wc -l < "$ENROLL_LOG" | tr -d ' ')" = "3" ] || fail "idempotent rerun wrote to firmware again"
+grep -q 'already enrolled' "$TMP/enroll-rerun.log" || fail "idempotent rerun did not report already-enrolled no-op"
+
+# Different PK enrolled: refuse before any write, seeded file unchanged.
+WRONG_EFIVARS="$TMP/enroll-wrong-efivars"
+WRONG_LOG="$TMP/enroll-wrong.log"
+mkdir -p "$WRONG_EFIVARS"
+openssl req -new -x509 -newkey rsa:2048 -nodes -sha256 -days 1 \
+	-subj '/CN=BulbaOS enrollment wrong PK/' -keyout "$TMP/wrong-pk.key" -out "$TMP/wrong-pk.crt" >/dev/null 2>&1
+cert-to-efi-sig-list "$TMP/wrong-pk.crt" "$TMP/wrong-pk.esl" >/dev/null
+{ printf '\007\000\000\000'; cat "$TMP/wrong-pk.esl"; } > "$WRONG_EFIVARS/$GLOBAL_GUID-PK"
+before=$(sha256sum "$WRONG_EFIVARS/$GLOBAL_GUID-PK")
+: > "$WRONG_LOG"
+expect_fail env PATH="$ENROLL_BIN:$PATH" EFIVARS_DIR="$WRONG_EFIVARS" EFIVAR_LOG="$WRONG_LOG" \
+	BULBA_SECUREBOOT_DIR="$ENROLL_CERTS" "$ENROLL_TOOL"
+[ ! -s "$WRONG_LOG" ] || fail "refused run (different PK) still wrote to firmware"
+[ "$before" = "$(sha256sum "$WRONG_EFIVARS/$GLOBAL_GUID-PK")" ] || fail "refused run (different PK) changed the seeded PK variable"
+
+# Missing db.auth: refuse before any write (never enroll db without KEK
+# chain payloads, never handle private keys to improvise one).
+NODB_CERTS="$TMP/enroll-nodb-certs"
+NODB_EFIVARS="$TMP/enroll-nodb-efivars"
+NODB_LOG="$TMP/enroll-nodb.log"
+mkdir -p "$NODB_CERTS" "$NODB_EFIVARS"
+cp "$ENROLL_CERTS/PK.crt" "$ENROLL_CERTS/KEK.crt" "$ENROLL_CERTS/db.crt" "$ENROLL_CERTS/PK.auth" "$ENROLL_CERTS/KEK.auth" "$NODB_CERTS/"
+: > "$NODB_LOG"
+expect_fail env PATH="$ENROLL_BIN:$PATH" EFIVARS_DIR="$NODB_EFIVARS" EFIVAR_LOG="$NODB_LOG" \
+	BULBA_SECUREBOOT_DIR="$NODB_CERTS" "$ENROLL_TOOL"
+[ ! -s "$NODB_LOG" ] || fail "missing-db.auth run still wrote to firmware"
+[ -z "$(ls -A "$NODB_EFIVARS")" ] || fail "missing-db.auth run wrote fixture efivars"
+
+# PK.crt only: unsigned setup-mode PK payload is built and enrolls, in
+# PK -> KEK -> db order, and reads back matching.
+NOPKAUTH_CERTS="$TMP/enroll-nopkauth-certs"
+NOPKAUTH_EFIVARS="$TMP/enroll-nopkauth-efivars"
+NOPKAUTH_LOG="$TMP/enroll-nopkauth.log"
+mkdir -p "$NOPKAUTH_CERTS" "$NOPKAUTH_EFIVARS"
+cp "$ENROLL_CERTS/PK.crt" "$ENROLL_CERTS/KEK.crt" "$ENROLL_CERTS/db.crt" "$ENROLL_CERTS/KEK.auth" "$ENROLL_CERTS/db.auth" "$NOPKAUTH_CERTS/"
+: > "$NOPKAUTH_LOG"
+env PATH="$ENROLL_BIN:$PATH" EFIVARS_DIR="$NOPKAUTH_EFIVARS" EFIVAR_LOG="$NOPKAUTH_LOG" \
+	BULBA_SECUREBOOT_DIR="$NOPKAUTH_CERTS" "$ENROLL_TOOL" > "$TMP/enroll-nopkauth-run.log"
+cmp -s "$NOPKAUTH_LOG" "$TMP/enroll-expected.log" || fail "PK.crt-only enrollment order is not PK, KEK, db"
+env PATH="$ENROLL_BIN:$PATH" EFIVARS_DIR="$NOPKAUTH_EFIVARS" EFIVAR_LOG="$NOPKAUTH_LOG" \
+	BULBA_SECUREBOOT_DIR="$NOPKAUTH_CERTS" "$ENROLL_TOOL" --check > "$TMP/enroll-nopkauth-check.log"
+grep -q 'status: MATCH' "$TMP/enroll-nopkauth-check.log" || fail "PK.crt-only enrollment does not read back matching"
+
 echo "secureboot tests passed"

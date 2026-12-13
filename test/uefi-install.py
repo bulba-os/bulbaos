@@ -160,8 +160,8 @@ def main():
             test -x /mnt/check/usr/bin/bulba-oobe &&
             test -f /mnt/check/usr/lib/booster/init &&
             case '%s' in
-                systemd-boot) test -f /mnt/esp/loader/entries/bulba.conf && test -f /mnt/esp/loader/entries/bulba-recovery.conf && grep -qx 'default bulba' /mnt/esp/loader/loader.conf && grep -qx 'linux /EFI/Linux/bulbaos-recovery.efi' /mnt/esp/loader/entries/bulba-recovery.conf && test -s /mnt/esp/EFI/Linux/bulbaos-recovery.efi && ! grep -qE '^(initrd|options) ' /mnt/esp/loader/entries/bulba-recovery.conf ;;
-                refind) test -f /mnt/esp/EFI/refind/refind.conf && test -f /mnt/esp/EFI/refind/refind_x64.efi && test -s /mnt/esp/EFI/Linux/bulbaos-recovery.efi && grep -q 'menuentry "BulbaOS recovery"' /mnt/esp/EFI/refind/refind.conf && grep -q 'loader /EFI/Linux/bulbaos-recovery.efi' /mnt/esp/EFI/refind/refind.conf && ! grep -q 'options' /mnt/esp/EFI/refind/refind.conf ;;
+                systemd-boot) test -f /mnt/esp/loader/entries/bulba.conf && test -f /mnt/esp/loader/entries/bulba-recovery.conf && grep -qx 'default bulba.conf' /mnt/esp/loader/loader.conf && grep -qx 'linux /EFI/Linux/bulbaos-recovery.efi' /mnt/esp/loader/entries/bulba-recovery.conf && test -s /mnt/esp/EFI/Linux/bulbaos-recovery.efi && ! grep -qE '^(initrd|options) ' /mnt/esp/loader/entries/bulba-recovery.conf ;;
+                refind) test -f /mnt/esp/EFI/refind/refind.conf && test -f /mnt/esp/EFI/refind/refind_x64.efi && test -s /mnt/esp/EFI/Linux/bulbaos-recovery.efi && grep -q 'default_selection bulbaos.efi' /mnt/esp/EFI/refind/refind.conf && grep -q 'menuentry "BulbaOS recovery"' /mnt/esp/EFI/refind/refind.conf && grep -q 'loader /EFI/Linux/bulbaos-recovery.efi' /mnt/esp/EFI/refind/refind.conf && ! grep -q 'options' /mnt/esp/EFI/refind/refind.conf ;;
             esac &&
             test "$(stat -c %%a /mnt/check/usr/bin/sudo)" = 4755 &&
             umount /mnt/esp && umount /mnt/check/home && umount /mnt/check""" % args.bootloader,
@@ -216,22 +216,26 @@ def main():
         # if /boot/efi is not the ESP (avoid double-mounting the vfat ESP).
         # systemd-boot `default` is a glob matched against the entry id
         # including the .conf suffix (loader.conf(5)), hence
-        # bulba-recovery.conf below; the installer's own `default bulba`
+        # bulba-recovery.conf below; the installer's own `default bulba.conf`
         # line is left as installed until this test switches it.
         if args.bootloader == "systemd-boot":
             switch_chain = (
-                "SUDO grep -qx 'default bulba' \"$ESP/loader/loader.conf\" && "
+                "SUDO grep -qx 'default bulba.conf' \"$ESP/loader/loader.conf\" && "
                 "SUDO test -f \"$ESP/loader/entries/bulba-recovery.conf\" && "
                 "SUDO grep -qx 'linux /EFI/Linux/bulbaos-recovery.efi' \"$ESP/loader/entries/bulba-recovery.conf\" && "
                 "! SUDO grep -qE '^(initrd|options) ' \"$ESP/loader/entries/bulba-recovery.conf\" && "
-                "SUDO sed -i 's/^default bulba$/default bulba-recovery.conf/' \"$ESP/loader/loader.conf\" && "
+                "SUDO sed -i 's/^default bulba\\.conf$/default bulba-recovery.conf/' \"$ESP/loader/loader.conf\" && "
                 "SUDO grep -qx 'default bulba-recovery.conf' \"$ESP/loader/loader.conf\""
             )
         else:
+            # Stage the appended line in /tmp first: piping it into
+            # `SUDO tee` loses it, because SUDO feeds the password to
+            # `sudo -S` on stdin and tee then inherits that spent pipe.
             switch_chain = (
                 "SUDO grep -q 'menuentry \"BulbaOS recovery\"' \"$ESP/EFI/refind/refind.conf\" && "
                 "SUDO grep -q 'loader /EFI/Linux/bulbaos-recovery.efi' \"$ESP/EFI/refind/refind.conf\" && "
-                "printf '%s\\n' 'default_selection \"BulbaOS recovery\"' | SUDO tee -a \"$ESP/EFI/refind/refind.conf\" \"$ESP/EFI/BOOT/refind.conf\" >/dev/null && "
+                "printf '%s\\n' 'default_selection \"BulbaOS recovery\"' > /tmp/refind-default && "
+                "SUDO sh -c 'cat /tmp/refind-default >> \"$1\" && cat /tmp/refind-default >> \"$2\"' _ \"$ESP/EFI/refind/refind.conf\" \"$ESP/EFI/BOOT/refind.conf\" && "
                 "SUDO grep -q 'default_selection \"BulbaOS recovery\"' \"$ESP/EFI/refind/refind.conf\" && "
                 "SUDO grep -q 'default_selection \"BulbaOS recovery\"' \"$ESP/EFI/BOOT/refind.conf\""
             )

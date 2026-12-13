@@ -16,6 +16,7 @@ SYS_LANG="C.UTF-8"
 SYS_TZ="UTC"
 SYS_KEYMAP="us"
 ERASE=0
+ENROLL_SECUREBOOT=0
 OOBE_MODE=1
 BOOTLOADER=systemd-boot
 TARGET=/mnt/bulba
@@ -34,6 +35,7 @@ while [ $# -gt 0 ]; do
 	--keymap) SYS_KEYMAP=${2:-}; shift 2 ;;
 	--bootloader) BOOTLOADER=${2:-}; shift 2 ;;
 	--yes) ERASE=1; shift ;;
+	--enroll-secureboot) ENROLL_SECUREBOOT=1; shift ;;
 	*) fail "unknown argument: $1" ;;
 	esac
 done
@@ -245,6 +247,20 @@ if [ -d "$TARGET/usr/share/bulba/secureboot" ]; then
 	mkdir -p "$BOOT/EFI/bulba/secureboot"
 	cp -a "$TARGET/usr/share/bulba/secureboot/." "$BOOT/EFI/bulba/secureboot/" 2>/dev/null || true
 fi
+# Opt-in firmware enrollment (B08): PK -> KEK -> db via the public .auth
+# payloads just copied to the ESP. Non-fatal by design: on refusal or
+# firmware rejection the certs stay on the ESP for manual enrollment and
+# the install itself is not failed.
+if [ "$ENROLL_SECUREBOOT" -eq 1 ]; then
+	ENROLL_TOOL="$TARGET/usr/bin/bulba-secureboot-enroll"
+	[ -x "$ENROLL_TOOL" ] || ENROLL_TOOL=$(command -v bulba-secureboot-enroll || true)
+	if [ -n "$ENROLL_TOOL" ] && [ -x "$ENROLL_TOOL" ]; then
+		log "enrolling BulbaOS Secure Boot keys in firmware (PK -> KEK -> db)"
+		BULBA_SECUREBOOT_DIR="$BOOT/EFI/bulba/secureboot" "$ENROLL_TOOL" || log "Secure Boot enrollment failed or refused; certs remain on the ESP at /EFI/bulba/secureboot for manual enrollment (bulba-secureboot-enroll --check)"
+	else
+		log "bulba-secureboot-enroll not found in the live image; skipping firmware Secure Boot enrollment"
+	fi
+fi
 # UKI-first: copy only the prebuilt signed installed UKI. Raw kernel and
 # initrd are deliberately not copied to the ESP; the regenerated booster
 # initramfs stays in $TARGET/boot for in-system use. Loader entries
@@ -260,7 +276,7 @@ systemd-boot)
 	install -Dm644 "$SB" "$BOOT/EFI/systemd/systemd-bootx64.efi"
 	install -Dm644 "$SB" "$BOOT/EFI/BOOT/BOOTX64.EFI"
 	cat > "$BOOT/loader/loader.conf" <<'EOF'
-default bulba
+default bulba.conf
 timeout 0
 editor no
 EOF
@@ -269,7 +285,7 @@ EOF
 		printf 'linux /EFI/Linux/bulbaos.efi\n'
 	} > "$BOOT/loader/entries/bulba.conf"
 	# Recovery entry (B07): UKI carries rescue.target in its cmdline, so
-	# no initrd=/options lines. loader.conf default stays `bulba` above.
+	# no initrd=/options lines. loader.conf default stays `bulba.conf` above.
 	{
 		printf 'title BulbaOS recovery\n'
 		printf 'linux /EFI/Linux/bulbaos-recovery.efi\n'
@@ -282,11 +298,15 @@ refind)
 	cp -a "$REFIND/." "$BOOT/EFI/refind/"
 	install -Dm644 "$REFIND/refind_x64.efi" "$BOOT/EFI/BOOT/BOOTX64.EFI"
 	{
-		printf 'timeout 5\nmenuentry "BulbaOS" {\n'
+		printf 'timeout 5\ndefault_selection bulbaos.efi\nmenuentry "BulbaOS" {\n'
 		printf '    loader /EFI/Linux/bulbaos.efi\n'
 		printf '}\n'
 		# Recovery entry (B07): UKI carries rescue.target itself; no options.
-		# BulbaOS stays the first entry, so the default boot is unchanged.
+		# Explicit default_selection by loader filename: without it rEFInd's
+		# scan/default picked bulbaos-recovery.efi first on the installed boot
+		# (serial evidence), and the title "BulbaOS" substring-matches the
+		# recovery title too. bulbaos.efi occurs only in the normal loader
+		# path. A later default_selection line appended by a user/test wins.
 		printf 'menuentry "BulbaOS recovery" {\n'
 		printf '    loader /EFI/Linux/bulbaos-recovery.efi\n'
 		printf '}\n'
