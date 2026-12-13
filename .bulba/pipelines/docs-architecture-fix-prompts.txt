@@ -1,0 +1,32 @@
+===== stage 1 'fix' - agent f1 (1 of 1) =====
+Dispatch as: bulba-implementer (fresh context)
+Task docs-architecture - stage 1 'fix' (serial) - agent f1 (1 of 1)
+
+ANGLE: INDEX stale note test enumeration arch-config tracked
+You own only this angle. Other agents cover different angles; do not duplicate them.
+
+RULES
+- Exactly one task, smallest diff. No git commit, push, reset, or checkout.
+- Test-first where practical; run the task's tests and read the real output.
+- Do not tick the plan. Report files, commands, counts, risks.
+- If blocked, stop and name the missing fact.
+
+PREVIOUS STAGE REPORTS (inputs; do not re-derive them)
+### i1 - docs ARCHITECTURE.md refreshed from code
+# docs-architecture i1 (general) — implementer report
+
+Готово Создан docs/ARCHITECTURE.md (459 строк) слои загрузки сессия ядро раскладки bulb сборка A/B recovery подпись.
+Проверки markdown parse PASS пути документа62 проверено0 отсутствует маркеры TODO/FIXME/TBD/placeholder0 ссылки file:line240 проверено0 вне диапазона scripts/patch-audit.sh RESULT PASS patches applied10 identical15289 different0 unknown drift0.
+Расхождения найдены по ходу бриф сказано9 патчей диске+аудите10 br2-external дереве нет патчи применяются обычному дереву Buildroot (Makefile:16-37) docs/ROADMAP.md:271-276 устарел утверждает установщик не создаёт @root-next хотя installer/bulba-install.sh:290 его создаёт счётчики рецептов README+ROADMAP (43/55) не совпадают деревом (65) вынесены recipes/INDEX.toml.
+Риск номера строк привязаны снимку2026-12-13 дерево активно меняется.
+Agent: i1
+Status: PASS
+Evidence: markdown PASS paths checked62 missing0 markers0 line refs240 bad0 patch-audit RESULT PASS (10 patches identical15289 different0 only-in-pristine0)
+Report created docs/ARCHITECTURE.md sections1-11 (overview boot chain init/session/desktop kernel policy storage layouts bulb build system A/B updates recovery Secure Boot chain status summary) discrepancies documented above no git operations.
+
+Reply: report first (facts, commands, counts), then exactly:
+Agent: f1
+Status: PASS | incomplete
+Evidence: <commands and pass/fail/skip counts, or sources>
+Report: <findings, files, risks>
+
