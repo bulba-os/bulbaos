@@ -1,0 +1,33 @@
+===== stage 1 'verify' - agent v2 (2 of 2) =====
+NOTE: previous outcome for v2 was incomplete - not a pass; re-run this angle.
+
+Dispatch as: bulba-verifier (fresh context, read-only)
+Task bulb-lazy-index - stage 1 'verify' (parallel) - agent v2 (2 of 2)
+
+ANGLE: behaviour under keyless repo local commands sync requirement
+You own only this angle. Other agents cover different angles; do not duplicate them.
+
+RULES
+- Read-only: never edit, fix, or commit.
+- Run every command yourself. No claim counts without fresh output in your reply.
+- Do not weaken, skip, delete, or xfail a test or fixture.
+- A missing acceptance check is ISSUES. If evidence is unavailable, return incomplete.
+- incomplete does not count as a pass; the stage stays open.
+
+PREVIOUS STAGE REPORTS (claims to verify, not truth)
+### i1 - lazy repo index load commands without index need
+# bulb-lazy-index i1 (general retry) — implementer report
+
+Agent: i1
+Status: PASS
+Evidence: cargo test --release rust/: lib67 passed bulb bin6 passed bulb-dev3 passed doc0 total76 passed 0 failed 0 ignored (baseline70+6 new). cargo fmt --check bulb.rs/tui.rs clean. CLI smoke keyless enabled official repo + broken index.json (not json): list exit0 verify exit0 owns correct no-owner exit1 no-repos list exit0; search/install/upgrade all exit1 "no trusted key"; --insecure search reaches index parse fails there. Scoped git diff only rust/src/bin/bulb.rs (+479/-148 net area 337 insertions total across both) rust/src/tui.rs (6 lines); repo.rs install.rs db.rs untouched.
+Report: Partial-state first previous agent uncommitted diff structurally complete correct kept unchanged (zero retry edits verified only). Adds IndexNeed/index_need classification (bulb.rs:350) local_command (bulb.rs:364) empty-entry Installer (constructor still reconciles before db::load install.rs:178-197 E04 preserved) or explicit reconcile_startup→db::load for list; Package branch loads repo::all once (bulb.rs:586) before reconcile/db::load as before; tui::pick no longer re-loads index internally receives repos already-loaded caller (tui.rs:178-185 bulb.rs:680) tui::run loads once itself (tui.rs:33). No git ops.
+Classification: help/-h/version/no-args non-tty local none pre-dispatch; repo add/list/remove local config only (repo::repos no index); recipe search/info local re package index recipe catalog only (repo::recipes bulb:280/305); build <file> local none build <name> remote recipe catalog only (:214); install/add/-S package repo::all install_command (:451); upgrade/-Su package repo::all (:566); tui bare tty package repo::all tui::run (tui:33); search/find/-Ss info sync/-Sy adopt bare-word package repo::all (:586) sync also recipe catalog (:633); remove/rm/-R list/ls verify owns files local none state-only Installer; update/-Syu stub unknown flags local none (reconcile-only stub/usage exit2).
+All repo::all sites post-change bulb.rs:451,566,586 tui.rs:33 only need-packages branches. E06 semantics preserved repo.rs untouched (load_index keyless bail repo:275 bad-sig fingerprint unchanged) existing E06 lib tests green in 67. New tests bulb.rs classification both directions local commands succeed keyless+broken-index fixture (precondition repo::all itself errors) remove works db state keyless broken repo install still refuses keyless local commands succeed no repos. Risks: install_command still loads index even local-file-only installs (preserved deliberately dispatch install package-needing Installer arch derives repos); update stub no longer db::loads before printing (reconcile still runs); index_need("tui") dead-but-documented classifier entry tui arm dispatches earlier; pre-existing unused_mut pkg:252 untouched outside partition.
+
+Reply: findings first (path:line, what breaks, why), then exactly:
+Agent: v2
+Status: PASS | ISSUES | incomplete
+Evidence: <commands and pass/fail/skip counts>
+Issues: <numbered list, or none>
+

@@ -13,8 +13,8 @@
       "report": ".bulba/pipelines/bulb-lazy-index-v1.md"
     },
     "v2": {
-      "status": "pending",
-      "verdict": "",
+      "status": "done",
+      "verdict": "incomplete",
       "report": ""
     }
   }
