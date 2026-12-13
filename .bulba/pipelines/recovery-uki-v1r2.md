@@ -1,0 +1,8 @@
+# recovery-uki reverify3 v1 — claims against code tests tampering
+
+No blocking. Trap audit reading: build-uki:11-13 initializes TARGET/IMAGES/UKI_OK empty before trap :49 (set -u safe); :31-32 quarantine guards empty paths; :41-47 on_exit saves status first clears traps cleanup/quarantine ||true rm failures cannot mask quarantines only nonzero UKI_OK empty exits saved status; :50-53 signal traps exit129/130/131/143 EXIT trap; :55-67 --check exits CHECK_* before TARGET/IMAGES assignment :71-72 quarantine no-ops; :157 UKI_OK=1 only after final build_one status0 never quarantines.
+
+Agent: v1
+Status: PASS
+Evidence: bash -n+sh -n build-uki/mkiso/mkiso-uefi exit0. sh /tmp/opencode/uki-fix-test.sh RESULT pass63 fail0 EXIT0 (missing/empty initrd preflight kernel-missing verify-fail mkdir-fail exit7 preserved recovery ABSENT TARGET+IMAGES live/installed byte-identical ukify0/0/0/1/0 ukify-fail-3rd recovery absent both live/installed fresh signed normal 3 signed embedded initrd). Own probes /tmp/opencode/v1-own-probe.sh pass15 fail0 (--check pass exit0 + --check kernel-missing exit1 both leave recovery intact no set-u unbound; SIGTERM ukify exit143 recovery absent both live/installed intact). Real build-uki --check exit0 build-uki exit0 4.899s sbverify 6/6 exit0 sigcount1 each (50649280B) cmp TARGET==IMAGES3/3 ukify live root=LABEL=BULBAOS-ROOT installed BULBAOS-A subvol=@root recovery +rescue.target .initrd sha a93d2a53... == target initramfs all3 (28107639B) no .bulba-uki leftovers df71G. Tampering git diff HEAD --name-only only 3 scoped scripts git diff '*test*' 0 lines harness sentinels_intact (/tmp...:85-93) asserts live/installed identical + recovery absent strengthened not weakened. Skipped0 all suites ISO/QEMU not run scope.
+Issues: none
