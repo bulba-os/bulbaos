@@ -1,6 +1,6 @@
 {
   "task": "macbook-port-research",
-  "stage": 2,
+  "stage": 3,
   "agents": {
     "r24": {
       "status": "done",
@@ -13,14 +13,14 @@
       "report": ".bulba/pipelines/macbook-research-r25.md"
     },
     "v1": {
-      "status": "pending",
-      "verdict": "",
-      "report": ""
+      "status": "done",
+      "verdict": "PASS",
+      "report": ".bulba/pipelines/macbook-research-v1f.md"
     },
     "v2": {
-      "status": "pending",
-      "verdict": "",
-      "report": ""
+      "status": "done",
+      "verdict": "PASS",
+      "report": ".bulba/pipelines/macbook-research-v2f.md"
     },
     "f1": {
       "status": "done",
