@@ -1,6 +1,6 @@
 use crate::install::{reconcile_startup, InstallPolicy, Installer};
 use crate::model::RepoEntry;
-use crate::repo;
+use crate::repo::{self, Repo};
 use crate::search::{search, Hit};
 use anyhow::Result;
 use crossterm::event::{self, Event, KeyCode, KeyEventKind};
@@ -178,6 +178,7 @@ pub fn run(root: &Path, insecure: bool) -> Result<()> {
 pub fn pick(
     entries: &[RepoEntry],
     hits: &[Hit],
+    repos: &[Repo],
     root: &Path,
     insecure: bool,
     policy: InstallPolicy,
@@ -185,7 +186,6 @@ pub fn pick(
     reconcile_startup(root)?;
     let mut state = crate::db::load(root)?;
     let mut selected = 0usize;
-    let (repos, _) = repo::all(root, insecure)?;
     let mut terminal = ratatui::init();
     let mut chosen = None;
     let result = (|| -> Result<()> {
@@ -239,7 +239,7 @@ pub fn pick(
             }
         }
         if let Some(c) = &chosen {
-            let mut inst = Installer::new_with_policy(root, entries, &repos, insecure, policy)?;
+            let mut inst = Installer::new_with_policy(root, entries, repos, insecure, policy)?;
             inst.install(std::slice::from_ref(&c.meta.name), true)?;
             state = crate::db::load(root)?;
             let _ = state;

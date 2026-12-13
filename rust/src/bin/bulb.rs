@@ -327,6 +327,101 @@ fn recipe_command(root: &Path, args: &[String], insecure: bool) -> Result<()> {
     }
 }
 
+/// Whether a catch-all command resolves packages against the repository
+/// index (`repo::all`) or works purely on local db state. Audited against
+/// every dispatch arm in `main`:
+/// - Local: `remove`/`list`/`verify`/`owns`/`files` read only
+///   `state.json` (via `Installer`, which reconciles a crashed tx before
+///   the db load, or an explicit `reconcile_startup` before `db::load`);
+///   `update`/`-Syu` is a stub; unknown flags are usage errors.
+/// - Package: `search`/`info`/`sync`/`adopt` resolve against the index,
+///   as does the bare-word search/install fallback; `tui` loads the index
+///   inside `tui::run` and is dispatched before the catch-all.
+/// Commands dispatched outside the catch-all never reach this fn:
+/// help/version and `repo` are local config only, `recipe` and remote
+/// `build` load the recipe catalog (not the package index), and
+/// `install`/`upgrade` load the package index in their own arms.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum IndexNeed {
+    Local,
+    Package,
+}
+
+fn index_need(cmd: &str) -> IndexNeed {
+    match cmd {
+        "remove" | "rm" | "-R" | "list" | "ls" | "verify" | "owns" | "files" | "update"
+        | "-Syu" => IndexNeed::Local,
+        "search" | "find" | "-Ss" | "info" | "sync" | "-Sy" | "adopt" | "tui" => IndexNeed::Package,
+        _ if cmd.starts_with('-') => IndexNeed::Local,
+        _ => IndexNeed::Package,
+    }
+}
+
+/// Local-state commands (`IndexNeed::Local`): no repository index is
+/// loaded, parsed, or synced. `Installer` is built with empty
+/// entries/repos; its constructor still reconciles a crashed
+/// transaction before loading the db (unchanged ordering).
+fn local_command(root: &Path, cmd: &str, rest: &[String], insecure: bool) -> Result<()> {
+    match cmd {
+        "remove" | "rm" | "-R" => {
+            if rest.is_empty() {
+                bail!("usage: bulb remove <package...>");
+            }
+            let mut inst = Installer::new(root, &[], &[], insecure)?;
+            let gone = inst.remove(rest)?;
+            println!("removed {}", gone.join(", "));
+        }
+        "list" | "ls" => {
+            reconcile_startup(root)?;
+            let state = db::load(root)?;
+            for (name, inst) in &state.packages {
+                println!("{name} {}", inst.meta.version);
+            }
+        }
+        "verify" => {
+            let inst = Installer::new(root, &[], &[], insecure)?;
+            let (bad, total) = inst.verify()?;
+            if bad == 0 {
+                println!("verified {total} file(s), all good");
+            } else {
+                println!("{bad} of {total} file(s) failed verification");
+                std::process::exit(1);
+            }
+        }
+        "owns" => {
+            let path = rest
+                .first()
+                .map(|s| s.trim_start_matches('/'))
+                .unwrap_or("");
+            let inst = Installer::new(root, &[], &[], insecure)?;
+            let owners = inst.owners();
+            match owners.get(path) {
+                Some(n) => println!("{n}"),
+                None => {
+                    println!("no owner for {path}");
+                    std::process::exit(1);
+                }
+            }
+        }
+        "files" => {
+            let name = rest.first().map(|s| s.as_str()).unwrap_or("");
+            let inst = Installer::new(root, &[], &[], insecure)?;
+            for f in inst.files(name)? {
+                println!("{f}");
+            }
+        }
+        "-Syu" | "update" => {
+            reconcile_startup(root)?;
+            println!("update is not wired to transactions yet");
+        }
+        _ => {
+            help();
+            std::process::exit(2);
+        }
+    }
+    Ok(())
+}
+
 fn local_path(value: &str) -> bool {
     value.starts_with('/')
         || value.starts_with("./")
@@ -484,165 +579,259 @@ fn main() -> Result<()> {
                 }
             }
         }
-        _ => {
-            let (repos, entries) = repo::all(&root, insecure)?;
-            reconcile_startup(&root)?;
-            let state = db::load(&root)?;
-            match cmd {
-                "remove" | "rm" | "-R" => {
-                    if rest.is_empty() {
-                        bail!("usage: bulb remove <package...>");
-                    }
-                    let mut inst = Installer::new(&root, &entries, &repos, insecure)?;
-                    let gone = inst.remove(rest)?;
-                    println!("removed {}", gone.join(", "));
-                }
-                "search" | "find" | "-Ss" => {
-                    let q = rest.join(" ");
-                    let hits = search::search(&entries, &state, &q);
-                    if hits.is_empty() {
-                        println!("no matches for {q}");
-                        return Ok(());
-                    }
-                    for h in hits {
-                        let mark = if h.installed { "●" } else { " " };
-                        println!(
-                            "{mark} {:<28} {:<14} {:<10} {:<16} {}",
-                            h.entry.meta.name,
-                            h.entry.meta.version,
-                            h.entry.trust.map(|t| t.as_str()).unwrap_or("unknown"),
-                            h.entry.repo,
-                            h.entry.meta.desc
-                        );
-                    }
-                }
-                "info" => {
-                    let q = rest.first().map(|s| s.as_str()).unwrap_or("");
-                    let hits = search::search(&entries, &state, q);
-                    if let Some(h) = search::exact(&hits, q) {
-                        println!("{} {}", h.entry.meta.name, h.entry.meta.version);
-                        println!("{}", h.entry.meta.desc);
-                        println!(
-                            "source: {} (trust: {})",
-                            h.entry.repo,
-                            h.entry.trust.map(|t| t.as_str()).unwrap_or("unknown")
-                        );
-                        if !h.entry.meta.deps.is_empty() {
-                            println!("depends: {}", h.entry.meta.deps.join(", "));
-                        }
-                        println!(
-                            "file: {} ({})",
-                            h.entry.file,
-                            bulb_core::util::fmt_size(h.entry.size)
-                        );
-                    } else {
-                        println!("not found: {q}");
-                    }
-                }
-                "list" | "ls" => {
-                    for (name, inst) in &state.packages {
-                        println!("{name} {}", inst.meta.version);
-                    }
-                }
-                "sync" | "-Sy" => {
-                    let (recipe_repos, recipe_entries) = repo::recipes(&root, insecure)?;
-                    println!(
-                        "synced {} package repo(s), {} package(s), {} recipe repo(s), {} recipe(s)",
-                        repos.len(),
-                        entries.len(),
-                        recipe_repos.len(),
-                        recipe_entries.len()
-                    );
-                }
-                "verify" => {
-                    let inst = Installer::new(&root, &entries, &repos, insecure)?;
-                    let (bad, total) = inst.verify()?;
-                    if bad == 0 {
-                        println!("verified {total} file(s), all good");
-                    } else {
-                        println!("{bad} of {total} file(s) failed verification");
-                        std::process::exit(1);
-                    }
-                }
-                "owns" => {
-                    let path = rest
-                        .first()
-                        .map(|s| s.trim_start_matches('/'))
-                        .unwrap_or("");
-                    let inst = Installer::new(&root, &entries, &repos, insecure)?;
-                    let owners = inst.owners();
-                    match owners.get(path) {
-                        Some(n) => println!("{n}"),
-                        None => {
-                            println!("no owner for {path}");
-                            std::process::exit(1);
-                        }
-                    }
-                }
-                "files" => {
-                    let name = rest.first().map(|s| s.as_str()).unwrap_or("");
-                    let inst = Installer::new(&root, &entries, &repos, insecure)?;
-                    for f in inst.files(name)? {
-                        println!("{f}");
-                    }
-                }
-                "adopt" => {
-                    let mut inst = Installer::new_with_policy(
-                        &root,
-                        &entries,
-                        &repos,
-                        insecure,
-                        policy.clone(),
-                    )?;
-                    let n = inst.adopt(rest)?.len();
-                    println!("adopted {n} package(s)");
-                }
-                "tui" => bulb_core::tui::run(&root, insecure)?,
-                "-Syu" | "update" => {
-                    println!("update is not wired to transactions yet");
-                }
-                _ if cmd.starts_with('-') => {
-                    help();
-                    std::process::exit(2);
-                }
-                _ => {
-                    let q = args.join(" ");
-                    let hits = search::search(&entries, &state, &q);
-                    if hits.is_empty() {
-                        println!("no matches for {q}");
-                        std::process::exit(1);
-                    }
-                    if let Some(h) = search::exact(&hits, &q) {
-                        if dry_run {
-                            println!(
-                                "would install {} {}",
-                                h.entry.meta.name, h.entry.meta.version
-                            );
+        "tui" => bulb_core::tui::run(&root, insecure)?,
+        _ => match index_need(cmd) {
+            IndexNeed::Local => local_command(&root, cmd, rest, insecure)?,
+            IndexNeed::Package => {
+                let (repos, entries) = repo::all(&root, insecure)?;
+                reconcile_startup(&root)?;
+                let state = db::load(&root)?;
+                match cmd {
+                    "search" | "find" | "-Ss" => {
+                        let q = rest.join(" ");
+                        let hits = search::search(&entries, &state, &q);
+                        if hits.is_empty() {
+                            println!("no matches for {q}");
                             return Ok(());
                         }
-                        let mut inst =
-                            Installer::new_with_policy(&root, &entries, &repos, insecure, policy)?;
-                        let t = std::time::Instant::now();
-                        let done = inst.install(std::slice::from_ref(&h.entry.meta.name), true)?;
-                        println!(
-                            "installed {} package(s) in {:.0} ms",
-                            done.len(),
-                            t.elapsed().as_secs_f64() * 1000.0
-                        );
-                    } else if std::io::IsTerminal::is_terminal(&std::io::stdin()) {
-                        if bulb_core::tui::pick(&entries, &hits, &root, insecure, policy)?.is_some()
-                        {
-                            println!("installed");
-                        }
-                    } else {
                         for h in hits {
-                            println!("{} {}", h.entry.meta.name, h.entry.meta.version);
+                            let mark = if h.installed { "●" } else { " " };
+                            println!(
+                                "{mark} {:<28} {:<14} {:<10} {:<16} {}",
+                                h.entry.meta.name,
+                                h.entry.meta.version,
+                                h.entry.trust.map(|t| t.as_str()).unwrap_or("unknown"),
+                                h.entry.repo,
+                                h.entry.meta.desc
+                            );
                         }
-                        std::process::exit(2);
+                    }
+                    "info" => {
+                        let q = rest.first().map(|s| s.as_str()).unwrap_or("");
+                        let hits = search::search(&entries, &state, q);
+                        if let Some(h) = search::exact(&hits, q) {
+                            println!("{} {}", h.entry.meta.name, h.entry.meta.version);
+                            println!("{}", h.entry.meta.desc);
+                            println!(
+                                "source: {} (trust: {})",
+                                h.entry.repo,
+                                h.entry.trust.map(|t| t.as_str()).unwrap_or("unknown")
+                            );
+                            if !h.entry.meta.deps.is_empty() {
+                                println!("depends: {}", h.entry.meta.deps.join(", "));
+                            }
+                            println!(
+                                "file: {} ({})",
+                                h.entry.file,
+                                bulb_core::util::fmt_size(h.entry.size)
+                            );
+                        } else {
+                            println!("not found: {q}");
+                        }
+                    }
+                    "sync" | "-Sy" => {
+                        let (recipe_repos, recipe_entries) = repo::recipes(&root, insecure)?;
+                        println!(
+                            "synced {} package repo(s), {} package(s), {} recipe repo(s), {} recipe(s)",
+                            repos.len(),
+                            entries.len(),
+                            recipe_repos.len(),
+                            recipe_entries.len()
+                        );
+                    }
+                    "adopt" => {
+                        let mut inst = Installer::new_with_policy(
+                            &root,
+                            &entries,
+                            &repos,
+                            insecure,
+                            policy.clone(),
+                        )?;
+                        let n = inst.adopt(rest)?.len();
+                        println!("adopted {n} package(s)");
+                    }
+                    _ => {
+                        let q = args.join(" ");
+                        let hits = search::search(&entries, &state, &q);
+                        if hits.is_empty() {
+                            println!("no matches for {q}");
+                            std::process::exit(1);
+                        }
+                        if let Some(h) = search::exact(&hits, &q) {
+                            if dry_run {
+                                println!(
+                                    "would install {} {}",
+                                    h.entry.meta.name, h.entry.meta.version
+                                );
+                                return Ok(());
+                            }
+                            let mut inst = Installer::new_with_policy(
+                                &root, &entries, &repos, insecure, policy,
+                            )?;
+                            let t = std::time::Instant::now();
+                            let done =
+                                inst.install(std::slice::from_ref(&h.entry.meta.name), true)?;
+                            println!(
+                                "installed {} package(s) in {:.0} ms",
+                                done.len(),
+                                t.elapsed().as_secs_f64() * 1000.0
+                            );
+                        } else if std::io::IsTerminal::is_terminal(&std::io::stdin()) {
+                            if bulb_core::tui::pick(
+                                &entries, &hits, &repos, &root, insecure, policy,
+                            )?
+                            .is_some()
+                            {
+                                println!("installed");
+                            }
+                        } else {
+                            for h in hits {
+                                println!("{} {}", h.entry.meta.name, h.entry.meta.version);
+                            }
+                            std::process::exit(2);
+                        }
                     }
                 }
             }
-        }
+        },
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use bulb_core::model::{FileEntry, Installed, Meta, RepoTrust, State};
+    use std::os::unix::fs::PermissionsExt;
+
+    #[test]
+    fn local_state_commands_do_not_need_package_index() {
+        for cmd in [
+            "remove", "rm", "-R", "list", "ls", "verify", "owns", "files",
+        ] {
+            assert_eq!(index_need(cmd), IndexNeed::Local, "{cmd}");
+        }
+        // Stub and usage errors consult neither state nor the index.
+        assert_eq!(index_need("update"), IndexNeed::Local);
+        assert_eq!(index_need("-Syu"), IndexNeed::Local);
+        assert_eq!(index_need("--bogus"), IndexNeed::Local);
+    }
+
+    #[test]
+    fn repository_commands_need_package_index() {
+        for cmd in [
+            "search", "find", "-Ss", "info", "sync", "-Sy", "adopt", "tui",
+        ] {
+            assert_eq!(index_need(cmd), IndexNeed::Package, "{cmd}");
+        }
+        // Bare word: search/install disambiguation resolves against the index.
+        assert_eq!(index_need("firefox"), IndexNeed::Package);
+    }
+
+    /// Root with one installed package and an enabled keyless repo whose
+    /// index.json is broken. Any `repo::all` call without --insecure fails
+    /// closed on the missing key before parsing, so local-state commands
+    /// succeeding here prove they never consult the index.
+    fn keyless_root() -> tempfile::TempDir {
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path();
+        let repo_dir = root.join("repo");
+        std::fs::create_dir_all(&repo_dir).unwrap();
+        std::fs::write(repo_dir.join("index.json"), b"not json").unwrap();
+        repo::save_configs(
+            root,
+            &[repo::RepoConfig {
+                name: "core".into(),
+                url: format!("file://{}", repo_dir.display()),
+                trust: RepoTrust::Official,
+                kind: RepoKind::Package,
+                enabled: true,
+                arch: "x86_64".into(),
+                key: None,
+                key_fingerprint: None,
+            }],
+        )
+        .unwrap();
+        let file = root.join("usr/share/hello.txt");
+        std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+        std::fs::write(&file, b"hello\n").unwrap();
+        std::fs::set_permissions(&file, std::fs::Permissions::from_mode(0o644)).unwrap();
+        let (blake3, size) = bulb_core::util::sha256_file(&file).unwrap();
+        let mut state = State::default();
+        state.insert(Installed {
+            meta: Meta {
+                name: "hello".into(),
+                version: "1.0".into(),
+                arch: "x86_64".into(),
+                ..Default::default()
+            },
+            files: vec![FileEntry {
+                path: "usr/share/hello.txt".into(),
+                kind: "file".into(),
+                mode: 0o644,
+                size,
+                blake3,
+                link: String::new(),
+            }],
+            explicit: true,
+        });
+        db::save(root, &state).unwrap();
+        tmp
+    }
+
+    #[test]
+    fn local_commands_succeed_with_keyless_broken_repo() {
+        let tmp = keyless_root();
+        let root = tmp.path();
+        // Precondition: the index path really is refused on this fixture,
+        // so success below cannot pass by the fixture being harmless.
+        let err = repo::all(root, false).unwrap_err();
+        assert!(err.to_string().contains("no trusted key"), "{err}");
+        assert_eq!(index_need("list"), IndexNeed::Local);
+        local_command(root, "list", &[], false).unwrap();
+        local_command(root, "verify", &[], false).unwrap();
+        local_command(root, "owns", &["usr/share/hello.txt".into()], false).unwrap();
+        local_command(root, "files", &["hello".into()], false).unwrap();
+    }
+
+    #[test]
+    fn remove_uses_db_state_with_keyless_broken_repo() {
+        let tmp = keyless_root();
+        let root = tmp.path();
+        assert!(repo::all(root, false).is_err());
+        local_command(root, "remove", &["hello".into()], false).unwrap();
+        assert!(!root.join("usr/share/hello.txt").exists());
+        let state = db::load(root).unwrap();
+        assert!(state.packages.is_empty());
+    }
+
+    #[test]
+    fn install_still_refuses_keyless_repo() {
+        let tmp = keyless_root();
+        let root = tmp.path();
+        let err = install_command(
+            root,
+            &["hello".to_string()],
+            false,
+            false,
+            InstallPolicy::default(),
+        )
+        .unwrap_err();
+        assert!(err.to_string().contains("no trusted key"), "{err}");
+    }
+
+    #[test]
+    fn local_commands_succeed_with_no_repos_configured() {
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path();
+        let mut state = State::default();
+        let mut inst = Installed::default();
+        inst.meta.name = "hello".into();
+        inst.meta.version = "1.0".into();
+        state.insert(inst);
+        db::save(root, &state).unwrap();
+        local_command(root, "list", &[], false).unwrap();
+        let loaded = db::load(root).unwrap();
+        assert!(loaded.packages.contains_key("hello"));
+    }
 }
