@@ -440,3 +440,58 @@ the same sha to `iso.sha256` in the artifacts dir (post-gate sha
 unchanged at 2026-12-13T07:59:41+03:00; concurrent rebuilds after this
 run do not move the recorded tie). Boot-timeline standard run not run
 in f1 (optional).
+
+## Boot budgets and release gate (M09, 2026-12-13)
+
+Budgets (docs/TASKS-100.md M09): first logo <1.0 s after loader entry;
+live interactive <=5 s; installed desktop <=3 s. Gate: `make check`
+runs, in order, `sh -n` over `scripts/*.sh test/*.sh`,
+`python3 -m py_compile test/*.py`, then `make boot-timeline-check`
+(reused as-is; its verdict logic is not duplicated in `check`). That target
+exits nonzero unless `report.json` `summary.verdict` is `PASS`:
+FAIL, INCONCLUSIVE, GUEST_EXITED and harness errors all fail
+`make check`. Full suites stay separate: `make test` (cargo test +
+`test/e2e.sh`) and `make test-uefi` are not part of `check`.
+`BOOT_TIMELINE_ISO=<iso> make check` selects the ISO (default
+`build/bulbaos-uefi.iso`, report `build/test-tmp/boot-timeline-gate/`).
+A red `make check` on the current ISO is the correct state until the
+black-gap FAIL below is fixed; it is a regression signal, not a
+harness failure (the harness itself exits 0 on a measured FAIL).
+
+Anchor definitions (harness `test/boot-timeline.py`, all timestamps
+monotonic seconds from QEMU launch):
+
+- Loader entry: first present serial anchor in preference order
+  `grub_entry` > `firmware_starting` > `firmware_loading`
+  (`LOADER_ANCHOR_PREFERENCE`). First-logo budget is
+  `first_logo_t_s - loader_anchor_t_s` for the first `logo_like`
+  frame at/after that anchor; earlier logo-like frames are reported
+  separately as `pre_loader_logo_like` and do not count.
+- Live interactive: time from launch to the first desktop serial
+  anchor `getty_login` or `shell_prompt` (`DESKTOP_ANCHORS`; capture
+  stops 2 s after it). This is a serial login/shell anchor, not a
+  graphical first-frame anchor: the harness has no desktop-frame
+  detector.
+- Installed desktop: no anchor. The harness only boots a live ISO
+  (`-cdrom <iso> -boot once=d`); it never boots an installed disk,
+  so this budget is NOT MEASURED by the harness (see table). No
+  number is recorded for it here.
+
+| Budget | Limit | Anchor | Current measured (per ISO, M08 numbers above) | Verdict |
+|---|---|---|---|---|
+| First logo after loader entry | <1.0 s | `first_logo_t_s - loader_anchor_t_s` | UEFI, current `make check` run (started 2026-12-13T08:04:23Z, `build/test-tmp/boot-timeline-gate/report.json`): ISO sha256 `3a2361993387cc274767ccc464da895870ad900971c63a248da01b94d344f213`, 2.763 - 2.637 (`firmware_starting`) = 0.126 s. Earlier UEFI sha256 `ba5e5899599a23881304d352a8878199e003fa944e48f994c8815d4b82ece6f2` (2026-12-13T04:09:01Z): 0.147 s. Standard ISO sha256 `09d0e80728d298dfc0b6b163cab0f58967750f63f0e15c422c71b20056d417eb` (2026-12-13T04:08:37Z run): 3.237 - 3.052 (`grub_entry`) = 0.185 s | Within budget on all recorded runs |
+| Live interactive | <=5 s | launch to first `getty_login`/`shell_prompt` | UEFI current (sha above): no desktop anchor in 90.117 s capture (>90 s; only `firmware_loading` 2.633 s, `firmware_starting` 2.637 s). Standard (sha above): `getty_login` 10.906 s, `shell_prompt` 11.055 s | FAIL both (also FAIL via black-gap verdict below) |
+| Installed desktop | <=3 s | (none in live-only harness) | NOT MEASURED by `test/boot-timeline.py`; installed boot is exercised only by `test/uefi-install.py`, which records no frame timeline | Gap: budget unenforced until the harness is extended to boot the installed disk |
+
+Black-gap regression gate (the enforced part of `make check`):
+verdict vs the 0.5 s QEMU gate. UEFI current run FAIL (verbatim
+`boot-timeline-check verdict=FAIL`, `make check` exit 2; open-ended
+pure black observed span 80.293 s, 9.517-89.810 s, lower-bound
+interval >=80.543 s from prev non-black 9.267 s; earlier UEFI run
+>=81.291 s); standard recorded FAIL (open-ended worst lower-bound
+interval >=3.257 s).
+Any future run whose band lower bound exceeds 0.5 s fails the same
+way; PASS requires the band upper bound <=0.5 s. Numbers are tied
+to the ISO sha256 and run start recorded per run above and in
+`report.json`; a sha change invalidates the recorded number for
+the new ISO until it is re-measured.
