@@ -1,12 +1,39 @@
 {
   "task": "adwaita-canon-audit",
   "stages": [
-    {"name": "implement", "parallel": false, "agents": [
-      {"id": "i1", "angle": "Adwaita canon audit all DE apps widget color spacing type inventory"}
-    ]},
-    {"name": "verify", "parallel": true, "agents": [
-      {"id": "v1", "angle": "claims against code evidence file line accuracy"},
-      {"id": "v2", "angle": "behaviour under false positives canonical exceptions"}
-    ]}
+    {
+      "name": "implement",
+      "parallel": false,
+      "agents": [
+        {
+          "id": "i1",
+          "angle": "Adwaita canon audit all DE apps widget color spacing type inventory"
+        }
+      ]
+    },
+    {
+      "name": "fix",
+      "parallel": false,
+      "agents": [
+        {
+          "id": "f1",
+          "angle": "audit errata FP corrections M1-M6 additions"
+        }
+      ]
+    },
+    {
+      "name": "verify",
+      "parallel": true,
+      "agents": [
+        {
+          "id": "v1",
+          "angle": "claims against code evidence file line accuracy"
+        },
+        {
+          "id": "v2",
+          "angle": "behaviour under false positives canonical exceptions"
+        }
+      ]
+    }
   ]
 }

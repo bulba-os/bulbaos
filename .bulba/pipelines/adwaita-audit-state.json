@@ -1,6 +1,6 @@
 {
   "task": "adwaita-canon-audit",
-  "stage": 0,
+  "stage": 1,
   "agents": {
     "i1": {
       "status": "pending",
@@ -13,6 +13,11 @@
       "report": ""
     },
     "v2": {
+      "status": "pending",
+      "verdict": "",
+      "report": ""
+    },
+    "f1": {
       "status": "pending",
       "verdict": "",
       "report": ""
