@@ -249,21 +249,75 @@ fn spec_from_drm(mode: DrmMode) -> crate::ipc::ModeSpec {
     }
 }
 
-/// Initial mode pick (M04 one pinned mode per stage): a saved
-/// display.conf choice (`saved_match`, already resolved through
-/// `ipc::find_mode`) wins; otherwise the mode the CRTC is already
-/// running (`current`, from drmModeGetCrtc: the firmware GOP /
-/// kernel fbcon handoff mode) wins over the EDID preferred mode,
-/// so connecting the output needs no panel re-sync. Current match
-/// is exact-spec first, else highest refresh at the current size
-/// (progressive first, earliest advertised wins refresh ties).
-/// Returns `(mode_id, source)` with source `saved|current|preferred`
+/// Auto pick (last resort, mirrors `ipc::pick_auto` over indices):
+/// native size = first PREFERRED mode's size (`preferred_id`), else
+/// largest area; interlaced modes at native are dropped when a
+/// progressive mode exists there (only-interlaced still picks the
+/// highest interlaced). Max refresh wins; ties break to the
+/// preferred mode, then lower pixel clock (`clocks`, kHz from
+/// `DrmMode::clock`; missing = unknown, never wins a tie), then
+/// earliest advertised.
+// ponytail: duplicates `ipc::pick_auto` spec logic here because the
+// boot path needs an index plus DRM pixel clocks `ModeSpec` lacks;
+// ceiling: spec-level parity only. Upgrade: unify into ipc (move a
+// clock-aware core there) and call it from both paths.
+fn pick_auto_id(
+    specs: &[crate::ipc::ModeSpec],
+    preferred_id: usize,
+    clocks: &[u32],
+) -> Option<usize> {
+    if specs.is_empty() {
+        return None;
+    }
+    let native = match specs.get(preferred_id) {
+        Some(pref) => (pref.width, pref.height),
+        None => specs
+            .iter()
+            .max_by_key(|m| i64::from(m.width) * i64::from(m.height))
+            .map(|m| (m.width, m.height))?,
+    };
+    let has_progressive = specs
+        .iter()
+        .any(|m| (m.width, m.height) == native && !m.interlaced);
+    let clock = |id: usize| clocks.get(id).copied().unwrap_or(u32::MAX);
+    specs.iter().enumerate().fold(None::<usize>, |best, (id, spec)| {
+        if (spec.width, spec.height) != native || (has_progressive && spec.interlaced) {
+            return best;
+        }
+        let better = match best {
+            None => true,
+            Some(b) => {
+                let best_spec = &specs[b];
+                spec.refresh_mhz > best_spec.refresh_mhz
+                    || (spec.refresh_mhz == best_spec.refresh_mhz
+                        && match (id == preferred_id, b == preferred_id) {
+                            (true, false) => true,
+                            (false, true) => false,
+                            _ => clock(id) < clock(b),
+                        })
+            }
+        };
+        Some(if better { id } else { best.unwrap() })
+    })
+}
+
+/// Initial mode pick (M04 one pinned mode per stage), precedence v2:
+/// 1. saved display.conf choice (`saved_match`, already resolved
+///    through `ipc::find_mode`) >
+/// 2. CRTC/fb0 current mode (`current`, from drmModeGetCrtc: the
+///    firmware GOP / kernel fbcon handoff mode; caller synthesizes
+///    it from fb0 size when the CRTC reports none) >
+/// 3. auto (`pick_auto_id`): max-refresh progressive at native size.
+/// Current match is exact-spec first, else highest refresh at the
+/// current size (progressive first, earliest advertised wins ties).
+/// Returns `(mode_id, source)` with source `saved|current|auto`
 /// for the `mode-selected` log line.
 fn pick_initial_mode(
     specs: &[crate::ipc::ModeSpec],
     saved_match: Option<crate::ipc::ModeSpec>,
     current: Option<crate::ipc::ModeSpec>,
     preferred_id: usize,
+    clocks: &[u32],
 ) -> (usize, &'static str) {
     if let Some(target) = saved_match
         && let Some(id) = specs.iter().position(|spec| spec == &target)
@@ -296,12 +350,12 @@ fn pick_initial_mode(
             return (id, "current");
         }
     }
-    let fallback = if specs.is_empty() {
-        0
-    } else {
-        preferred_id.min(specs.len() - 1)
-    };
-    (fallback, "preferred")
+    // No saved/current evidence: auto at native size. Empty spec
+    // list keeps the old dummy index 0 (caller skips missing mode).
+    match pick_auto_id(specs, preferred_id, clocks) {
+        Some(id) => (id, "auto"),
+        None => (0, "auto"),
+    }
 }
 
 /// Parse an efifb/simplefb `virtual_size` (`1280,800`).
@@ -1484,12 +1538,14 @@ impl AnvilState<UdevData> {
             // conversion); reused for the saved match and user data.
             let specs: Vec<crate::ipc::ModeSpec> =
                 connector.modes().iter().map(|mode| spec_from_drm(*mode)).collect();
-            // Pick precedence (M04): saved display.conf choice for
+            // Pick precedence (M04 v2): saved display.conf choice for
             // this EDID identity (nearest advertised mode within
             // tolerance via `find_mode`) > the CRTC current mode
             // (firmware GOP / kernel fbcon handoff: same panel mode,
-            // no re-sync) > EDID preferred. On a stale-saved miss
-            // the current/preferred fallback runs at default scale
+            // no re-sync; fb0 size synthesized below when CRTC has
+            // none) > auto (max-refresh progressive at native/
+            // preferred size). On a stale-saved miss
+            // the current/auto fallback runs at default scale
             // 1.0 and does NOT apply the saved scale; the saved
             // section in display.conf is left untouched (read-only).
             let saved = crate::ipc::load_saved_display(&make, &model, &serial_number, &output_name);
@@ -1515,11 +1571,13 @@ impl AnvilState<UdevData> {
                         interlaced: false,
                     })
                 });
+            let clocks: Vec<u32> = connector.modes().iter().map(|mode| mode.clock()).collect();
             let (mode_id, source) = pick_initial_mode(
                 &specs,
                 saved_match.as_ref().map(|(target, _)| *target),
                 current_spec,
                 preferred_id,
+                &clocks,
             );
             let scale = match &saved_match {
                 Some((_, saved_scale)) => saved_scale.map(OutputScale::Fractional),
@@ -2661,7 +2719,7 @@ mod resume_decision_tests {
         ];
         // Saved 1440p wins even though the CRTC runs 800p now.
         assert_eq!(
-            pick_initial_mode(&modes, Some(modes[1]), Some(modes[2]), 0),
+            pick_initial_mode(&modes, Some(modes[1]), Some(modes[2]), 0, &[]),
             (1, "saved")
         );
     }
@@ -2675,29 +2733,91 @@ mod resume_decision_tests {
             spec(1280, 800, 120_000, true),  // interlaced: never beats progressive
         ];
         assert_eq!(
-            pick_initial_mode(&modes, None, Some(modes[2]), 0),
+            pick_initial_mode(&modes, None, Some(modes[2]), 0, &[]),
             (2, "current")
         );
         // Current refresh not advertised: highest progressive at size.
         assert_eq!(
-            pick_initial_mode(&modes, None, Some(spec(1280, 800, 50_000, false)), 0),
+            pick_initial_mode(&modes, None, Some(spec(1280, 800, 50_000, false)), 0, &[]),
             (2, "current")
         );
     }
 
     #[test]
-    fn initial_pick_falls_back_to_preferred() {
+    fn initial_pick_falls_back_to_auto() {
         let modes = [spec(1920, 1080, 60_000, false), spec(1280, 800, 75_000, false)];
-        assert_eq!(pick_initial_mode(&modes, None, None, 0), (0, "preferred"));
-        // Current size not advertised at all -> preferred.
+        assert_eq!(pick_initial_mode(&modes, None, None, 0, &[]), (0, "auto"));
+        // Current size not advertised at all -> auto at preferred size.
         assert_eq!(
-            pick_initial_mode(&modes, None, Some(spec(640, 480, 60_000, false)), 1),
-            (1, "preferred")
+            pick_initial_mode(&modes, None, Some(spec(640, 480, 60_000, false)), 1, &[]),
+            (1, "auto")
         );
         // Stale saved target not in the list -> current still applies.
         assert_eq!(
-            pick_initial_mode(&modes, Some(spec(640, 480, 60_000, false)), Some(modes[1]), 0),
+            pick_initial_mode(&modes, Some(spec(640, 480, 60_000, false)), Some(modes[1]), 0, &[]),
             (1, "current")
         );
+    }
+
+    #[test]
+    fn initial_pick_auto_max_refresh_at_native() {
+        // [1080p60 PREF, 1080p144, 1080p240] -> 240.
+        let modes = [
+            spec(1920, 1080, 60_000, false),
+            spec(1920, 1080, 144_000, false),
+            spec(1920, 1080, 240_000, false),
+        ];
+        assert_eq!(pick_initial_mode(&modes, None, None, 0, &[]), (2, "auto"));
+        // Saved/current still beat auto (would pick 240).
+        assert_eq!(
+            pick_initial_mode(&modes, Some(modes[0]), None, 0, &[]),
+            (0, "saved")
+        );
+        assert_eq!(
+            pick_initial_mode(&modes, None, Some(modes[0]), 0, &[]),
+            (0, "current")
+        );
+        // Interlaced 120i vs 60p at native -> 60p; 144p fixture mirrors ipc.
+        let modes = [
+            spec(1920, 1080, 60_000, false),
+            spec(1920, 1080, 120_000, true),
+            spec(1920, 1080, 144_000, false),
+        ];
+        assert_eq!(pick_initial_mode(&modes, None, None, 0, &[]), (2, "auto"));
+        let modes = [spec(1920, 1080, 60_000, false), spec(1920, 1080, 120_000, true)];
+        assert_eq!(pick_initial_mode(&modes, None, None, 0, &[]), (0, "auto"));
+        // Preferred size differs from max-refresh size: native size wins.
+        let modes = [
+            spec(2560, 1440, 60_000, false),
+            spec(3840, 2160, 240_000, false),
+            spec(2560, 1440, 144_000, false),
+        ];
+        assert_eq!(pick_initial_mode(&modes, None, None, 0, &[]), (2, "auto"));
+    }
+
+    #[test]
+    fn initial_pick_auto_tie_breaks_and_edges() {
+        // Refresh tie: preferred wins over earlier advertised.
+        let modes = [
+            spec(1920, 1080, 144_000, false),
+            spec(1920, 1080, 60_000, false),
+            spec(1920, 1080, 144_000, false),
+        ];
+        assert_eq!(pick_initial_mode(&modes, None, None, 2, &[]), (2, "auto"));
+        // Refresh tie, neither tied mode preferred (PREF is 60p): lower pixel clock wins.
+        let modes = [
+            spec(1920, 1080, 144_000, false),
+            spec(1920, 1080, 144_000, false),
+            spec(1920, 1080, 60_000, false),
+        ];
+        assert_eq!(
+            pick_initial_mode(&modes, None, None, 2, &[500_000, 300_000, 148_500]),
+            (1, "auto")
+        );
+        // Only interlaced at native: still a usable auto pick (mirrors ipc).
+        let modes = [spec(1920, 1080, 120_000, true)];
+        assert_eq!(pick_initial_mode(&modes, None, None, 0, &[]), (0, "auto"));
+        // Empty: dummy index 0 the caller skips (no modes to modeset).
+        assert_eq!(pick_initial_mode(&[], None, None, 0, &[]), (0, "auto"));
     }
 }
