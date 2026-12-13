@@ -1,0 +1,64 @@
+===== stage 1 'verify' - agent v1 (1 of 2) =====
+Dispatch as: bulba-reviewer (fresh context, read-only)
+Task t0-boot-picker - stage 1 'verify' (parallel) - agent v1 (1 of 2)
+
+ANGLE: claims against code tests tampering
+You own only this angle. Other agents cover different angles; do not duplicate them.
+
+RULES
+- Read-only: never edit, fix, or commit.
+- Run every command yourself. No claim counts without fresh output in your reply.
+- Do not weaken, skip, delete, or xfail a test or fixture.
+- A missing acceptance check is ISSUES. If evidence is unavailable, return incomplete.
+- incomplete does not count as a pass; the stage stays open.
+
+PREVIOUS STAGE REPORTS (claims to verify, not truth)
+### i1 - boot hotplug max-refresh picker interlaced-aware log source
+# t0-boot-picker i1 (relaunch) — implementer report
+
+Facts pick_initial_mode de/bulba-comp/src/udev.rs already contained AUTO upgrade prior run (pick_auto_id udev.rs:264-302 call site:1539-1628 source= log:1593-1606 add_mode loop:1625-1627 5 picker tests:2713-2822) Inspected against task complete correct no further source edits.
+Commands counts cargo test -p bulba-comp50 passed0 failed0 ignored (3 binaries) cargo test -p bulba-comp initial_pick5 passed45 filtered scripts/build-de-target.sh PASS bulba-comp cross-built target make iso FAILED Buildroot host-finalize liburcu0.15.5 staging install relinks -L/usr/lib toolchain rejects (unsafe header/library path used in cross-compilation pkg-generic.mk:312) Buildroot package-install failure unrelated udev.rs (picker already compiled tested green) then scripts/mkiso.sh existing Buildroot target PASS produced build/bulbaos.iso (1.8G sha256 bdfec5f5…c374) containing freshly cross-built bulba-comp (squashfs hash 5586bc2eee615d1f9d04407e59bc9fef2ed97eef1b1c62b9e757e4c1578ec85f equals de/target/usr/bin/bulba-comp) python3 test/uefi-install.py --bootloader systemd-boot PASS (631s) live install installed persistent-NVRAM boot B03 UKI/initrd hashes B12 normal-path bless recovery password gate B12 fallback reached recovery attempt2 of3 Artifacts build/test-tmp/bulba-uefi-test-i5oan6ub In-guest line installed boot mode-selected Virtual-1 1280x800@74.994 modes=26 saved=false source=current current=1280x800@0 source=current not auto QEMU always hands current/fb0 mode auto branch pure-fn tests instead.
+Precedence table implemented 1 saved display.conf match advertised modes (id,"saved") saved scale applied 2 CRTC current exact spec (id,"current") scale1.0 unless saved hit 2b CRTC current size advertised different refresh best at size progressive beats interlaced then max refresh earliest tie "current" 3 no saved/current evidence auto native=preferred size interlaced dropped progressive exists there max refresh tie preferred then lower pixel clock then earliest "auto".
+Agent: i1
+Status: PASS
+Evidence: cargo test50 passed/0 failed/0 ignored picker subset5 passed build-de-target PASS make iso blocked pre-existing Buildroot liburcu staging relink mkiso.sh PASS (ISO sha256 bdfec5f5…c374) uefi-install systemd-boot gate PASS B12 fallback attempt2/3 in-guest source=current.
+Report No source change needed partition AUTO picker source=auto logging full add_mode advertisement saved>current>fb0 precedence unchanged scale logic all present verified Risk make iso cannot complete tree Buildroot liburcu staging install fails unsafe -L/usr/lib relink did not touch Buildroot outside partition ISO produced mkiso.sh same staged target instead.
+
+Reply: findings first (path:line, what breaks, why), then exactly:
+Agent: v1
+Status: PASS | ISSUES | incomplete
+Evidence: <commands and pass/fail/skip counts>
+Issues: <numbered list, or none>
+
+===== stage 1 'verify' - agent v2 (2 of 2) =====
+Dispatch as: bulba-verifier (fresh context, read-only)
+Task t0-boot-picker - stage 1 'verify' (parallel) - agent v2 (2 of 2)
+
+ANGLE: behaviour under preferred current saved precedence fixtures
+You own only this angle. Other agents cover different angles; do not duplicate them.
+
+RULES
+- Read-only: never edit, fix, or commit.
+- Run every command yourself. No claim counts without fresh output in your reply.
+- Do not weaken, skip, delete, or xfail a test or fixture.
+- A missing acceptance check is ISSUES. If evidence is unavailable, return incomplete.
+- incomplete does not count as a pass; the stage stays open.
+
+PREVIOUS STAGE REPORTS (claims to verify, not truth)
+### i1 - boot hotplug max-refresh picker interlaced-aware log source
+# t0-boot-picker i1 (relaunch) — implementer report
+
+Facts pick_initial_mode de/bulba-comp/src/udev.rs already contained AUTO upgrade prior run (pick_auto_id udev.rs:264-302 call site:1539-1628 source= log:1593-1606 add_mode loop:1625-1627 5 picker tests:2713-2822) Inspected against task complete correct no further source edits.
+Commands counts cargo test -p bulba-comp50 passed0 failed0 ignored (3 binaries) cargo test -p bulba-comp initial_pick5 passed45 filtered scripts/build-de-target.sh PASS bulba-comp cross-built target make iso FAILED Buildroot host-finalize liburcu0.15.5 staging install relinks -L/usr/lib toolchain rejects (unsafe header/library path used in cross-compilation pkg-generic.mk:312) Buildroot package-install failure unrelated udev.rs (picker already compiled tested green) then scripts/mkiso.sh existing Buildroot target PASS produced build/bulbaos.iso (1.8G sha256 bdfec5f5…c374) containing freshly cross-built bulba-comp (squashfs hash 5586bc2eee615d1f9d04407e59bc9fef2ed97eef1b1c62b9e757e4c1578ec85f equals de/target/usr/bin/bulba-comp) python3 test/uefi-install.py --bootloader systemd-boot PASS (631s) live install installed persistent-NVRAM boot B03 UKI/initrd hashes B12 normal-path bless recovery password gate B12 fallback reached recovery attempt2 of3 Artifacts build/test-tmp/bulba-uefi-test-i5oan6ub In-guest line installed boot mode-selected Virtual-1 1280x800@74.994 modes=26 saved=false source=current current=1280x800@0 source=current not auto QEMU always hands current/fb0 mode auto branch pure-fn tests instead.
+Precedence table implemented 1 saved display.conf match advertised modes (id,"saved") saved scale applied 2 CRTC current exact spec (id,"current") scale1.0 unless saved hit 2b CRTC current size advertised different refresh best at size progressive beats interlaced then max refresh earliest tie "current" 3 no saved/current evidence auto native=preferred size interlaced dropped progressive exists there max refresh tie preferred then lower pixel clock then earliest "auto".
+Agent: i1
+Status: PASS
+Evidence: cargo test50 passed/0 failed/0 ignored picker subset5 passed build-de-target PASS make iso blocked pre-existing Buildroot liburcu staging relink mkiso.sh PASS (ISO sha256 bdfec5f5…c374) uefi-install systemd-boot gate PASS B12 fallback attempt2/3 in-guest source=current.
+Report No source change needed partition AUTO picker source=auto logging full add_mode advertisement saved>current>fb0 precedence unchanged scale logic all present verified Risk make iso cannot complete tree Buildroot liburcu staging install fails unsafe -L/usr/lib relink did not touch Buildroot outside partition ISO produced mkiso.sh same staged target instead.
+
+Reply: findings first (path:line, what breaks, why), then exactly:
+Agent: v2
+Status: PASS | ISSUES | incomplete
+Evidence: <commands and pass/fail/skip counts>
+Issues: <numbered list, or none>
+
