@@ -1,0 +1,15 @@
+# sof-firmware-package v2 — behaviour under clean tree patch apply target files
+
+Clean-tree angle only:
+- Patch loop clean pristine buildroot-2026.08.2.tar.xz (sha256 bc9497c8e3a734c277e541e2f7fcf9a6275dc92f75bd2f753b05981c54be8705) extracted dummy-parent git repo Makefile loop (/home/sehaxe/bulbaos/Makefile:18-36 paths adjusted GIT_CEILING_DIRECTORIES=<fakeparent>) applied10/10 forward0 fail0 skipped three independent extracts 0009-sof-firmware.patch creates package all4 touched files byte-identical real tree (package/Config.in9a322ec2… package/sof-firmware/Config.in cfe780cb… sof-firmware.hash d5a75018… sof-firmware.mk efd3987a… diff-count0).
+- Idempotence clean second loop forward0 reverse-check-ok10 fail0.
+- Fresh build clean (environment deviation below) fresh patched tree .config copied (BR2_PACKAGE_SOF_FIRMWARE=y) dl symlinked real buildroot/dl make -C <tmp>/buildroot-2026.08.2 sof-firmware rc=0 29m20s log sof-bin-2026.09.2.tar.gz: OK (sha256:5f7bc30b…943e1) Fresh target sof28 sof-tplg295 sof-ipc430 sof-ipc4-lib11 sof-ipc4-tplg247 (611 total matches i1) sof-ace-tplg->sof-ipc4-tplg license sha25680169325…0427c9 matches sof-firmware.hash:3 All6 spot files present.
+- Environment deviation not package defect literal in-/tmp build failed twice ENOSPC (attempt1 rc=1 extracting host-gcc into /tmp attempt2 rc=2 GCC temp /tmp/cc*.s: No space left) Root cause /tmp tmpfs1.7G free(95%) every generic package depends toolchain (buildroot/package/pkg-generic.mk:769) fresh build compiles host-gcc Successful run kept source tree /tmp used O=+TMPDIR home NVMe -j20 extract/install commands log unchanged proof trees removed afterwards repo untouched verifier.
+- Tarball honesty verified against sof-bin-2026.09.2.tar.gz listing (771 entries) ipc4-lib subdirs exactly lnl,mtl,nvl,nvl-s,ptl,wcl (adl/arl/ehl/rpl/tgl absent) Kernel nocodec_tplg_filename names (20 unique kernel/linux-7.3.6/sound/soc/sof/intel/*.c)12 present tarball (adl apl bdw byt cht cnl ehl glk icl jsl rpl tgl nocodec)8 absent (sof-arl/lnl/mtl/nvl/ptl-nocodec.tplg sof-kbl-nocodec.tplg sof-skl-nocodec.tplg plus sof-byt.tplg from pci-tng.c) Confirms i1 upstream-absence claim not package defect.
+- Fallback present sof-ipc4-tplg/sof-hda-generic.tplg tarball fresh target real target kernel sets .sof_tplg_filename="sof-hda-generic" (soc-acpi-intel-hda-match.c:16).
+- AVS out-of-scope confirmed tarball0 avs entries fresh sof-only target no intel/avs Real target intel/avs exists19 files (e.g. skl/dsp_basefw.bin.zst) full build linux-firmware enabled (buildroot/.config:1375) kernel AVS requests intel/avs/* (sound/soc/intel/avs/loader.c:37 core.c:972) Served linux-firmware not sof-firmware.
+
+Agent: v2
+Status: PASS
+Evidence: loop1 forward10/10 fail0 skip0 (3 extracts) byte-compare4/4 identical diff0 loop2 reverse10/10 fail0 fresh build attempts1x rc1 ENOSPC1x rc2 ENOSPC (both /tmp-full toolchain) final rc0 hash-OK-count1 fresh-target611 files license-sha match tarball ipc4-lib6 subdirs only nocodec present12 absent8 hda-generic present avs-entries0 real-target avs19 files present.
+Issues: none
