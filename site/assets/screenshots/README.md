@@ -1,8 +1,15 @@
-# Screenshots — captures pending
+# Screenshots
 
-No real BulbaOS screenshots exist in this repository yet. This directory
-is a placeholder so captures have a home when someone boots the actual
-system and takes them.
+Two real captures are published on the site so far, both app windows taken
+under Xvfb (not a full desktop session):
+
+- `settings-xvfb.png` — bulba-settings, Appearance page.
+- `installer-welcome-xvfb.png` — bulba-installer, welcome page.
+
+Still pending: live-desktop and installed-desktop captures
+(`bulba-comp` + `bulba-shell` on a real seat/DRM session), and a
+bulba-center capture (the Xvfb run renders the host OS name, so it is
+deliberately not published).
 
 Rules for anything added here:
 
@@ -13,9 +20,5 @@ Rules for anything added here:
   CSS-drawn imitations presented as screenshots.
 - Suggested names: `live-desktop.png`, `installer.png`,
   `installed-desktop.png` (lowercase, no spaces).
-- After adding captures, replace the "captures pending" placeholder
-  section in `../../index.html` with `<img>` elements that have real
-  `alt` text describing what each capture shows, and remove this pending
-  note.
-
-Until then the site intentionally ships without screenshots.
+- After adding captures, reference them from `../../index.html` with real
+  `alt` text describing what each capture shows.
