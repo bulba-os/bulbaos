@@ -70,7 +70,7 @@ deep dives. Hardware-only gates are marked (HW) and never claimed from QEMU.
 - [ ] D01 Settings inventory vs GNOME Control Center: every page/row implemented or deleted (today 11 dead ActionRows). Files: `de/bulba-settings/src/main.rs:81-208`.
 - [ ] D02 Settings search (≤2 clicks to any setting). Gate: search finds Wi-Fi/Bluetooth/power entries.
 - [ ] D03 Network settings page wired to NetworkManager/nmcli (real state). Gate: toggle works in installed test.
-- [ ] D04 Bluetooth settings page (real `bluetoothctl` state). Gate: paired device listed in test env or honest empty state.
+- [x] D04 Bluetooth settings page (real `bluetoothctl` state). Gate: paired device listed in test env or honest empty state.
 - [ ] D05 Sound settings page (PipeWire/wpctl devices, per-app volume where available).
 - [ ] D06 Power settings page (bulba-power profiles, battery %, sleep settings) (HW for drain).
 - [ ] D07 Displays page (resolution/refresh/scale via compositor IPC) (HW).
@@ -437,3 +437,4 @@ flash (M14). Every number per model, HW-proven, never QEMU-claimed.
 - F26 — sleep-test-math — `5c516c7` fix(sleep): correct drain math, charge-gauge fallback, indicative flag (F26)
 - M08 — boot-timeline — `8ee7049` test(boot): 250ms timeline harness with verdict algebra and Makefile gate (M08)
 - Q01 — hosting-doc — `4b0ca0a` created docs/HOSTING.md; `3d82a94` docs(hosting): drop volatile download-count claim
+- D04 — settings-bluetooth — `8794138` feat(settings): real Bluetooth page (power scan paired devices); v1 PASS (real bluetoothctl parse, Xvfb paired/no-adapter states), v2 PASS (fixture matrix screenshots, no repo edits)
