@@ -34,7 +34,7 @@ use smithay::{
         pointer::{CursorImageStatus, Focus, PointerHandle},
         tablet::TabletSeatHandler,
     },
-    output::Output,
+    output::{Output, Scale},
     reexports::{
         calloop::{Interest, LoopHandle, Mode, PostAction, generic::Generic},
         wayland_protocols::xdg::decoration::{
@@ -210,6 +210,90 @@ pub struct AnvilState<BackendData: Backend + 'static> {
 pub struct DndIcon {
     pub surface: WlSurface,
     pub offset: Point<i32, Logical>,
+}
+
+impl<BackendData: Backend + 'static> AnvilState<BackendData> {
+    pub(crate) fn display_entries(&self) -> Vec<crate::ipc::DisplayEntry> {
+        let outputs: Vec<Output> = self.space.outputs().cloned().collect();
+        self.backend_data.display_entries(&outputs)
+    }
+
+    /// Runtime IPC apply path (`display-set`/`display-auto` via the
+    /// backend `display_apply`): applies the already-resolved target
+    /// and persists it. This is not the boot pick: at boot the udev
+    /// backend applies saved (nearest match) > CRTC-current (fb0
+    /// fallback) > preferred, with stale-saved misses at scale 1.0
+    /// (see ipc.rs module docs). A scaleless apply keeps and
+    /// persists the current scale.
+    fn display_apply_to(
+        &mut self,
+        entry: &crate::ipc::DisplayEntry,
+        target: crate::ipc::ModeSpec,
+        scale: Option<f64>,
+    ) -> Result<String, String> {
+        let output = self
+            .space
+            .outputs()
+            .find(|output| output.name() == entry.name)
+            .cloned()
+            .ok_or_else(|| "unknown output".to_string())?;
+        self.backend_data.display_apply(
+            &self.handle,
+            &output,
+            target,
+            scale.map(Scale::Fractional),
+        )?;
+        self.space.refresh();
+        // Persist the kept current scale when no scale was requested,
+        // so scaleless set/auto does not drop the saved scale.
+        crate::ipc::persist_display_conf(
+            &entry.key,
+            target,
+            Some(crate::ipc::display_persist_scale(scale, entry.scale)),
+        );
+        info!(
+            "display-set {} {} scale={:?}",
+            output.name(),
+            crate::ipc::format_mode(target),
+            scale
+        );
+        Ok(format!(
+            "ok {} current={} scale={}\n",
+            output.name(),
+            crate::ipc::format_mode(target),
+            scale.map(|s| s.to_string()).unwrap_or_else(|| "unchanged".into())
+        ))
+    }
+
+    pub(crate) fn display_set(
+        &mut self,
+        key: &str,
+        mode: crate::ipc::ModeSpec,
+        scale: Option<f64>,
+    ) -> Result<String, String> {
+        let entries = self.display_entries();
+        let entry = entries
+            .iter()
+            .find(|entry| crate::ipc::key_matches(entry, key))
+            .cloned()
+            .ok_or_else(|| format!("unknown output {key}"))?;
+        let target = crate::ipc::find_mode(&entry.modes, mode)
+            .ok_or_else(|| format!("unknown mode {} for {}", crate::ipc::format_mode(mode), entry.name))?;
+        self.display_apply_to(&entry, target, scale)
+    }
+
+    pub(crate) fn display_auto(&mut self, key: &str) -> Result<String, String> {
+        let entries = self.display_entries();
+        let entry = entries
+            .iter()
+            .find(|entry| crate::ipc::key_matches(entry, key))
+            .cloned()
+            .ok_or_else(|| format!("unknown output {key}"))?;
+        let target = entry
+            .max_at_native()
+            .ok_or_else(|| format!("no advertised modes for {}", entry.name))?;
+        self.display_apply_to(&entry, target, None)
+    }
 }
 
 impl<BackendData: Backend + 'static> Drop for AnvilState<BackendData> {
@@ -1305,4 +1389,31 @@ pub trait Backend {
     fn update_led_state(&mut self, led_state: LedState);
     /// First toplevel was mapped; splash backends end the splash here.
     fn on_toplevel_mapped(&mut self) {}
+    /// Snapshot of every mapped output for IPC `display-list`.
+    /// Backends with real modesets (udev) override to add VRR data.
+    fn display_entries(&self, outputs: &[Output]) -> Vec<crate::ipc::DisplayEntry> {
+        outputs
+            .iter()
+            .map(|output| crate::ipc::entry_from_output(output, false))
+            .collect()
+    }
+    /// Applies a mode/scale change (the `ModeSpec` carries the
+    /// interlaced flag for DRM modesets). Default only re-advertises
+    /// the output state (virtual backends); udev overrides to modeset.
+    /// Boot-time initial selection does not go through here; see the
+    /// ipc.rs module docs for the saved > current (fb0 fallback) >
+    /// preferred precedence.
+    fn display_apply(
+        &mut self,
+        _handle: &LoopHandle<'static, AnvilState<Self>>,
+        output: &Output,
+        mode: crate::ipc::ModeSpec,
+        scale: Option<Scale>,
+    ) -> Result<(), String>
+    where
+        Self: Sized,
+    {
+        output.change_current_state(Some(mode.to_wl()), None, scale, None);
+        Ok(())
+    }
 }
