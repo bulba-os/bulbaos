@@ -11,7 +11,8 @@ use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::io::Read;
-use std::path::{Path, PathBuf};
+use std::os::unix::fs::PermissionsExt;
+use std::path::{Component, Path, PathBuf};
 use std::process::Command;
 use walkdir::WalkDir;
 
@@ -443,6 +444,51 @@ fn fetch_source(recipe_path: &Path, s: &Source, cache: &Path) -> Result<(PathBuf
     Ok((stored, name))
 }
 
+/// Map an archive path to its destination-relative path with the first
+/// `strip` normal components removed (GNU --strip-components semantics:
+/// a leading `./` does not count). Absolute paths and `..` anywhere in
+/// the entry are rejected; a path with nothing left after stripping
+/// returns `None` and its entry is skipped.
+fn stripped_rel(path: &Path, strip: u32) -> Result<Option<PathBuf>> {
+    let mut parts: Vec<std::ffi::OsString> = Vec::new();
+    for c in path.components() {
+        match c {
+            Component::Normal(v) => parts.push(v.to_os_string()),
+            Component::CurDir => {}
+            _ => anyhow::bail!("unsafe source archive path: {}", path.display()),
+        }
+    }
+    if parts.len() <= strip as usize {
+        return Ok(None);
+    }
+    let raw_rel: PathBuf = parts.into_iter().skip(strip as usize).collect();
+    let rel = crate::util::safe_rel(&raw_rel.to_string_lossy())?;
+    if rel != raw_rel {
+        anyhow::bail!("non-canonical source archive path: {}", path.display());
+    }
+    Ok(Some(rel))
+}
+
+/// Resolve `rel` under the canonical `root` via `checked_path` (rejects a
+/// symlink/non-directory in any existing parent), then create missing
+/// parent directories one component at a time, re-validating each.
+fn checked_target(root: &Path, rel: &Path) -> Result<PathBuf> {
+    let target = crate::util::checked_path(root, &rel.to_string_lossy())?;
+    if let Some(parent_rel) = rel.parent() {
+        let mut cur = root.to_path_buf();
+        for component in parent_rel.components() {
+            cur.push(component.as_os_str());
+            match fs::symlink_metadata(&cur) {
+                Ok(md) if md.is_dir() => {}
+                Ok(_) => anyhow::bail!("path uses non-directory {}", cur.display()),
+                Err(e) if e.kind() == std::io::ErrorKind::NotFound => fs::create_dir(&cur)?,
+                Err(e) => return Err(e.into()),
+            }
+        }
+    }
+    Ok(target)
+}
+
 fn extract(archive: &Path, dst: &Path, strip: u32, name: &str) -> Result<()> {
     let f = fs::File::open(archive)?;
     let lower = name.to_ascii_lowercase();
@@ -455,20 +501,62 @@ fn extract(archive: &Path, dst: &Path, strip: u32, name: &str) -> Result<()> {
     } else {
         Box::new(f)
     };
+    fs::create_dir_all(dst)?;
+    let root = fs::canonicalize(dst)?;
+    let mut dir_modes: Vec<(PathBuf, u32)> = Vec::new();
     let mut ar = tar::Archive::new(reader);
     for entry in ar.entries()? {
         let mut entry = entry?;
         let path = entry.path()?.to_path_buf();
-        let raw_rel: PathBuf = path.components().skip(strip as usize).collect();
-        if raw_rel.as_os_str().is_empty() {
+        let Some(rel) = stripped_rel(&path, strip)? else {
             continue;
+        };
+        let target = checked_target(&root, &rel)?;
+        let kind = entry.header().entry_type();
+        if kind.is_dir() {
+            match fs::symlink_metadata(&target) {
+                Ok(md) if md.is_dir() => {}
+                Ok(_) => anyhow::bail!("path uses non-directory {}", target.display()),
+                Err(e) if e.kind() == std::io::ErrorKind::NotFound => fs::create_dir(&target)?,
+                Err(e) => return Err(e.into()),
+            }
+            if let Ok(mode) = entry.header().mode() {
+                dir_modes.push((target, mode & 0o777));
+            }
+        } else if kind.is_hard_link() {
+            let link = entry
+                .link_name()?
+                .with_context(|| format!("hard link without target: {}", path.display()))?;
+            let link_rel = stripped_rel(&link, strip)?.with_context(|| {
+                format!("hard link target stripped to empty: {}", link.display())
+            })?;
+            let src = crate::util::checked_path(&root, &link_rel.to_string_lossy())?;
+            let md = fs::symlink_metadata(&src)
+                .with_context(|| format!("hard link target missing: {}", link.display()))?;
+            if !md.is_file() {
+                anyhow::bail!("hard link target is not a regular file: {}", link.display());
+            }
+            if let Ok(md) = fs::symlink_metadata(&target) {
+                if md.is_dir() {
+                    anyhow::bail!("path uses non-directory {}", target.display());
+                }
+                fs::remove_file(&target)?;
+            }
+            fs::hard_link(&src, &target)?;
+        } else {
+            // Regular files, symlinks (target preserved verbatim), and
+            // tar-handled special entries: unpack writes exactly to the
+            // checked target, replacing any existing non-directory there
+            // (a symlink is unlinked, never followed).
+            entry.unpack(&target)?;
         }
-        let rel = crate::util::safe_rel(&raw_rel.to_string_lossy())?;
-        if rel != raw_rel {
-            anyhow::bail!("non-canonical source archive path: {}", path.display());
-        }
-        if !entry.unpack_in(dst)? {
-            anyhow::bail!("unsafe source archive path: {}", entry.path()?.display());
+    }
+    // Apply directory modes deepest-first, after all contents are written,
+    // so a restrictive mode cannot block creating entries inside it.
+    dir_modes.sort_by(|a, b| b.0.components().count().cmp(&a.0.components().count()));
+    for (dir, mode) in dir_modes {
+        if fs::symlink_metadata(&dir).map(|m| m.is_dir()).unwrap_or(false) {
+            fs::set_permissions(&dir, fs::Permissions::from_mode(mode))?;
         }
     }
     Ok(())
@@ -899,5 +987,162 @@ mod tests {
         fs::create_dir_all(&dst).unwrap();
         assert!(extract(&archive, &dst, 0, "bad.tar").is_err());
         assert!(!outside.join("escape").exists());
+    }
+
+    fn add_entry(
+        tar: &mut tar::Builder<fs::File>,
+        path: &str,
+        ty: Option<tar::EntryType>,
+        mode: u32,
+        data: &[u8],
+        link: Option<&str>,
+        absolute: bool,
+    ) {
+        let mut header = tar::Header::new_gnu();
+        if absolute {
+            header.set_path_absolute(path).unwrap();
+        } else {
+            header.set_path(path).unwrap();
+        }
+        if let Some(ty) = ty {
+            header.set_entry_type(ty);
+        }
+        if let Some(link) = link {
+            header.set_link_name(link).unwrap();
+        }
+        header.set_mode(mode);
+        header.set_size(data.len() as u64);
+        header.set_cksum();
+        tar.append(&header, data).unwrap();
+    }
+
+    fn finish_tar(tmp: &Path, name: &str, build: impl FnOnce(&mut tar::Builder<fs::File>)) -> PathBuf {
+        let archive = tmp.join(name);
+        let mut tar = tar::Builder::new(fs::File::create(&archive).unwrap());
+        build(&mut tar);
+        tar.finish().unwrap();
+        archive
+    }
+
+    #[test]
+    fn extract_strips_first_component_and_skips_shallow_entries() {
+        let tmp = tempfile::tempdir().unwrap();
+        let archive = finish_tar(tmp.path(), "pkg.tar", |tar| {
+            add_entry(tar, "pkg-1.0/", Some(tar::EntryType::Directory), 0o755, b"", None, false);
+            add_entry(tar, "pkg-1.0/configure", None, 0o644, b"cfg", None, false);
+            add_entry(tar, "pkg-1.0/src/main.c", None, 0o644, b"main", None, false);
+            add_entry(tar, "README", None, 0o644, b"top", None, false);
+            add_entry(tar, "pkg-1.0/configure", None, 0o644, b"cfg2", None, false);
+        });
+        let dst = tmp.path().join("dst");
+        extract(&archive, &dst, 1, "pkg.tar").unwrap();
+        assert_eq!(fs::read(dst.join("configure")).unwrap(), b"cfg2");
+        assert_eq!(fs::read(dst.join("src/main.c")).unwrap(), b"main");
+        assert!(!dst.join("pkg-1.0").exists());
+        assert!(!dst.join("README").exists());
+    }
+
+    #[test]
+    fn extract_without_strip_keeps_full_path_and_dot_prefix() {
+        let tmp = tempfile::tempdir().unwrap();
+        let archive = finish_tar(tmp.path(), "dot.tar", |tar| {
+            add_entry(tar, "./pkg/file.txt", None, 0o644, b"file", None, false);
+            add_entry(tar, "./top.txt", None, 0o644, b"top", None, false);
+            add_entry(tar, "a/b.txt", None, 0o644, b"b", None, false);
+        });
+        let dst = tmp.path().join("dst");
+        extract(&archive, &dst, 0, "dot.tar").unwrap();
+        assert_eq!(fs::read(dst.join("pkg/file.txt")).unwrap(), b"file");
+        assert_eq!(fs::read(dst.join("top.txt")).unwrap(), b"top");
+        assert_eq!(fs::read(dst.join("a/b.txt")).unwrap(), b"b");
+
+        let dst_dot = tmp.path().join("dst-dot");
+        extract(&archive, &dst_dot, 1, "dot.tar").unwrap();
+        assert_eq!(fs::read(dst_dot.join("file.txt")).unwrap(), b"file");
+        assert_eq!(fs::read(dst_dot.join("b.txt")).unwrap(), b"b");
+        assert!(!dst_dot.join("top.txt").exists());
+    }
+
+    #[test]
+    fn extract_rejects_traversal_and_absolute_paths() {
+        // Raw headers: tar::Builder refuses to even write `..` paths.
+        fn raw_archive(tmp: &Path, name: &str, path: &str, ty: u8, link: &str) -> PathBuf {
+            let mut block = vec![0u8; 512];
+            block[..path.len()].copy_from_slice(path.as_bytes());
+            block[100..108].copy_from_slice(b"0000644\0");
+            block[124..136].copy_from_slice(b"00000000000\0");
+            block[136..148].copy_from_slice(b"00000000000\0");
+            block[156] = ty;
+            block[157..157 + link.len()].copy_from_slice(link.as_bytes());
+            block[257..263].copy_from_slice(b"ustar\0");
+            block[263..265].copy_from_slice(b"00");
+            for b in &mut block[148..156] {
+                *b = b' ';
+            }
+            let sum: u32 = block.iter().map(|&b| b as u32).sum();
+            block[148..156].copy_from_slice(format!("{sum:06o}\0 ").as_bytes());
+            let mut bytes = block;
+            bytes.extend(vec![0u8; 1024]);
+            let archive = tmp.join(name);
+            fs::write(&archive, &bytes).unwrap();
+            archive
+        }
+        let tmp = tempfile::tempdir().unwrap();
+        for (name, path, ty, link, strip) in [
+            ("trav.tar", "../evil.txt", b'0', "", 0),
+            ("abs.tar", "/evil.txt", b'0', "", 0),
+            ("mid.tar", "pkg/../../evil.txt", b'0', "", 1),
+            ("hard.tar", "copy", b'1', "../secret", 0),
+        ] {
+            let archive = raw_archive(tmp.path(), name, path, ty, link);
+            let dst = tmp.path().join(format!("dst-{name}"));
+            assert!(extract(&archive, &dst, strip, name).is_err(), "accepted {path}");
+            assert!(!tmp.path().join("evil.txt").exists());
+        }
+    }
+
+    #[test]
+    fn extract_preserves_symlink_target() {
+        let tmp = tempfile::tempdir().unwrap();
+        let archive = finish_tar(tmp.path(), "link.tar", |tar| {
+            add_entry(tar, "pkg/target.txt", None, 0o644, b"data", None, false);
+            add_entry(tar, "pkg/link", Some(tar::EntryType::Symlink), 0o777, b"", Some("target.txt"), false);
+        });
+        let dst = tmp.path().join("dst");
+        extract(&archive, &dst, 1, "link.tar").unwrap();
+        assert_eq!(fs::read_link(dst.join("link")).unwrap(), Path::new("target.txt"));
+        assert_eq!(fs::read(dst.join("link")).unwrap(), b"data");
+    }
+
+    #[test]
+    fn extract_hardlink_links_inside_destination() {
+        use std::os::unix::fs::MetadataExt;
+        let tmp = tempfile::tempdir().unwrap();
+        let archive = finish_tar(tmp.path(), "hardlink.tar", |tar| {
+            add_entry(tar, "pkg/orig", None, 0o644, b"data", None, false);
+            add_entry(tar, "pkg/copy", Some(tar::EntryType::Link), 0o644, b"", Some("pkg/orig"), false);
+        });
+        let dst = tmp.path().join("dst");
+        extract(&archive, &dst, 1, "hardlink.tar").unwrap();
+        assert_eq!(fs::read(dst.join("copy")).unwrap(), b"data");
+        assert_eq!(
+            fs::metadata(dst.join("copy")).unwrap().ino(),
+            fs::metadata(dst.join("orig")).unwrap().ino()
+        );
+    }
+
+    #[test]
+    fn extract_applies_directory_modes_after_contents() {
+        let tmp = tempfile::tempdir().unwrap();
+        let archive = finish_tar(tmp.path(), "modes.tar", |tar| {
+            add_entry(tar, "pkg/sub/", Some(tar::EntryType::Directory), 0o500, b"", None, false);
+            add_entry(tar, "pkg/sub/file.txt", None, 0o644, b"x", None, false);
+        });
+        let dst = tmp.path().join("dst");
+        extract(&archive, &dst, 1, "modes.tar").unwrap();
+        assert_eq!(fs::read(dst.join("sub/file.txt")).unwrap(), b"x");
+        let mode = fs::metadata(dst.join("sub")).unwrap().permissions().mode() & 0o777;
+        assert_eq!(mode, 0o500);
+        fs::set_permissions(dst.join("sub"), fs::Permissions::from_mode(0o700)).unwrap();
     }
 }
