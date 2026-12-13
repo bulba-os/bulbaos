@@ -18,6 +18,8 @@ pub const MARKER_NAME: &str = "hello-seen";
 pub const FORCE_FLAG: &str = "--force";
 pub const DOCS_URL: &str = "https://bulba-os.github.io/";
 pub const GITHUB_URL: &str = "https://github.com/bulba-os";
+/// BulbaOS accent used when no palette file provides a valid one.
+pub const FALLBACK_ACCENT: &str = "ffa62b";
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ActionKind {
@@ -64,6 +66,31 @@ pub const ACTIONS: &[Action] = &[
         subtitle: "Source code and releases",
         icon: "help-about-symbolic",
         kind: ActionKind::Url(GITHUB_URL),
+    },
+];
+
+/// One line of the "Quick tips" group. Every key combination here is a real
+/// binding in bulba-comp `input_handler.rs` `process_keyboard_shortcut`:
+/// Super+Space runs bulba-launcher, Super+Q closes the focused window and
+/// Super+Return runs foot.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Tip {
+    pub text: &'static str,
+    pub icon: &'static str,
+}
+
+pub const TIPS: &[Tip] = &[
+    Tip {
+        text: "Super+Space opens the launcher",
+        icon: "system-search-symbolic",
+    },
+    Tip {
+        text: "Super+Q closes the window",
+        icon: "window-close-symbolic",
+    },
+    Tip {
+        text: "Super+Return opens the terminal",
+        icon: "input-keyboard-symbolic",
     },
 ];
 
@@ -125,7 +152,10 @@ fn main() -> glib::ExitCode {
     // GApplication rejects unknown options, so consume our own flag first.
     args.retain(|arg| arg != FORCE_FLAG);
     let app = adw::Application::builder().application_id(APP_ID).build();
-    app.connect_startup(|_| apply_saved_theme());
+    app.connect_startup(|_| {
+        apply_saved_theme();
+        apply_accent();
+    });
     app.connect_activate(move |app| build_ui(app, &marker));
     app.run_with_args(&args)
 }
@@ -139,10 +169,122 @@ fn theme_color_scheme(mode: &str) -> adw::ColorScheme {
     }
 }
 
-fn apply_saved_theme() {
+fn saved_theme_mode() -> String {
     let home = std::env::var("HOME").unwrap_or_else(|_| "/root".into());
-    let saved = std::fs::read_to_string(format!("{home}/.config/bulba/theme")).unwrap_or_default();
-    adw::StyleManager::default().set_color_scheme(theme_color_scheme(saved.trim()));
+    std::fs::read_to_string(format!("{home}/.config/bulba/theme"))
+        .unwrap_or_default()
+        .trim()
+        .to_string()
+}
+
+fn apply_saved_theme() {
+    adw::StyleManager::default().set_color_scheme(theme_color_scheme(&saved_theme_mode()));
+}
+
+/// Palette section selection: only an explicit `light` theme reads
+/// `[light]`; auto, dark and a missing theme read `[dark]`.
+fn palette_is_light(mode: &str) -> bool {
+    mode.trim() == "light"
+}
+
+fn valid_hex6(value: &str) -> bool {
+    value.len() == 6 && value.bytes().all(|byte| byte.is_ascii_hexdigit())
+}
+
+/// `accent` from one `[section]` of a bulba palette file, 6-hex validated.
+/// Same section/accent parsing as bulba-settings `palette_accent`.
+fn palette_accent(text: &str, section: &str) -> Option<String> {
+    let mut active = false;
+    for line in text.lines() {
+        let line = line.trim();
+        if line.starts_with('[') {
+            active = line == format!("[{section}]");
+            continue;
+        }
+        if !active {
+            continue;
+        }
+        let Some((key, value)) = line.split_once('=') else {
+            continue;
+        };
+        if key.trim() == "accent" {
+            let value = value.trim();
+            return valid_hex6(value).then(|| value.to_string());
+        }
+    }
+    None
+}
+
+/// `~/.config/bulba/palette` first, then `/etc/bulba/palette`; a missing or
+/// invalid accent falls back to the BulbaOS orange.
+fn load_palette_accent(light: bool) -> String {
+    let section = if light { "light" } else { "dark" };
+    let home = std::env::var("HOME").unwrap_or_else(|_| "/root".into());
+    for path in [
+        format!("{home}/.config/bulba/palette"),
+        "/etc/bulba/palette".to_string(),
+    ] {
+        if let Ok(text) = std::fs::read_to_string(&path) {
+            if let Some(accent) = palette_accent(&text, section) {
+                return accent;
+            }
+        }
+    }
+    FALLBACK_ACCENT.to_string()
+}
+
+fn relative_luminance(r: u8, g: u8, b: u8) -> f64 {
+    let channel = |c: u8| {
+        let c = f64::from(c) / 255.0;
+        if c <= 0.04045 {
+            c / 12.92
+        } else {
+            ((c + 0.055) / 1.055).powf(2.4)
+        }
+    };
+    0.2126 * channel(r) + 0.7152 * channel(g) + 0.0722 * channel(b)
+}
+
+fn contrast_ratio(a: f64, b: f64) -> f64 {
+    let (lighter, darker) = if a > b { (a, b) } else { (b, a) };
+    (lighter + 0.05) / (darker + 0.05)
+}
+
+/// WCAG contrast: whichever of black/white reads better on the accent.
+fn accent_fg_color(accent: &str) -> &'static str {
+    let rgb = |start: usize| u8::from_str_radix(accent.get(start..start + 2)?, 16).ok();
+    let (Some(r), Some(g), Some(b)) = (rgb(0), rgb(2), rgb(4)) else {
+        return "000000";
+    };
+    let background = relative_luminance(r, g, b);
+    if contrast_ratio(0.0, background) >= contrast_ratio(1.0, background) {
+        "000000"
+    } else {
+        "ffffff"
+    }
+}
+
+/// Accent-only Adwaita override plus the hover tint used by the action rows.
+fn palette_css(accent: &str) -> String {
+    format!(
+        "@define-color accent_bg_color #{accent};\n\
+         @define-color accent_fg_color #{accent_fg};\n\
+         .bulba-action:hover {{ background-color: alpha(@accent_bg_color, 0.12); }}",
+        accent_fg = accent_fg_color(accent),
+    )
+}
+
+fn apply_accent() {
+    let light = palette_is_light(&saved_theme_mode());
+    let provider = gtk::CssProvider::new();
+    provider.load_from_data(&palette_css(&load_palette_accent(light)));
+    if let Some(display) = gtk::gdk::Display::default() {
+        gtk::style_context_add_provider_for_display(
+            &display,
+            &provider,
+            gtk::STYLE_PROVIDER_PRIORITY_APPLICATION,
+        );
+    }
 }
 
 fn hero_picture() -> gtk::Picture {
@@ -152,15 +294,79 @@ fn hero_picture() -> gtk::Picture {
         picture.set_paintable(Some(&texture));
     }
     picture.set_content_fit(gtk::ContentFit::Contain);
+    picture.set_can_shrink(true);
     picture.set_size_request(144, 72);
     picture.set_halign(gtk::Align::Center);
     picture
+}
+
+/// Version facts from os-release, used for the footer line.
+#[derive(Debug, Default, PartialEq, Eq)]
+pub struct OsRelease {
+    pub version_id: String,
+    pub pretty_name: String,
+}
+
+/// Parses VERSION_ID and PRETTY_NAME; quotes are stripped and comments skipped.
+pub fn parse_os_release(text: &str) -> OsRelease {
+    let mut info = OsRelease::default();
+    for line in text.lines() {
+        let line = line.trim();
+        if line.is_empty() || line.starts_with('#') {
+            continue;
+        }
+        let Some((key, value)) = line.split_once('=') else {
+            continue;
+        };
+        let value = value.trim().trim_matches('"').to_string();
+        match key.trim() {
+            "VERSION_ID" => info.version_id = value,
+            "PRETTY_NAME" => info.pretty_name = value,
+            _ => {}
+        }
+    }
+    info
+}
+
+/// Footer text: "BulbaOS <version> · <kernel>". VERSION_ID wins, PRETTY_NAME is
+/// the fallback, and unknown facts are left out (minimum "BulbaOS").
+pub fn version_line(os_release: &str, kernel: &str) -> String {
+    let info = parse_os_release(os_release);
+    let mut version = if info.version_id.trim().is_empty() {
+        info.pretty_name.trim().to_string()
+    } else {
+        info.version_id.trim().to_string()
+    };
+    if let Some(rest) = version.strip_prefix("BulbaOS") {
+        version = rest.trim().to_string();
+    }
+    let mut line = String::from("BulbaOS");
+    if !version.is_empty() {
+        line.push(' ');
+        line.push_str(&version);
+    }
+    let kernel = kernel.trim();
+    if !kernel.is_empty() {
+        line.push_str(" · ");
+        line.push_str(kernel);
+    }
+    line
+}
+
+fn read_version_line() -> String {
+    let os_release = ["/etc/os-release", "/usr/lib/os-release"]
+        .iter()
+        .find_map(|path| std::fs::read_to_string(path).ok())
+        .unwrap_or_default();
+    let kernel = std::fs::read_to_string("/proc/sys/kernel/osrelease").unwrap_or_default();
+    version_line(&os_release, &kernel)
 }
 
 fn build_ui(app: &adw::Application, marker: &Path) {
     let window = adw::ApplicationWindow::new(app);
     window.set_title(Some("Welcome to BulbaOS"));
     window.set_default_size(720, 520);
+    window.set_size_request(400, 320);
 
     let marker = marker.to_path_buf();
     window.connect_close_request(move |_| {
@@ -171,6 +377,12 @@ fn build_ui(app: &adw::Application, marker: &Path) {
 
     let toolbar = adw::ToolbarView::new();
     let header = adw::HeaderBar::new();
+    // Suggested action picks up accent_bg_color/accent_fg_color from palette_css.
+    let done = gtk::Button::with_label("Done");
+    done.add_css_class("suggested-action");
+    let window_for_done = window.clone();
+    done.connect_clicked(move |_| window_for_done.close());
+    header.pack_end(&done);
     toolbar.add_top_bar(&header);
 
     let heading = gtk::Label::new(Some("Welcome to BulbaOS"));
@@ -186,15 +398,35 @@ fn build_ui(app: &adw::Application, marker: &Path) {
     body.add_css_class("dim-label");
     body.set_wrap(true);
     body.set_halign(gtk::Align::Center);
+    body.set_justify(gtk::Justification::Center);
+    body.set_max_width_chars(56);
+
+    let tips = adw::PreferencesGroup::new();
+    tips.set_title("Quick tips");
+    for tip in TIPS {
+        let row = adw::ActionRow::new();
+        row.set_title(tip.text);
+        row.set_activatable(false);
+        let icon = gtk::Image::from_icon_name(tip.icon);
+        icon.set_pixel_size(16);
+        row.add_prefix(&icon);
+        tips.add(&row);
+    }
 
     let group = adw::PreferencesGroup::new();
+    group.set_title("Get started");
     for action in ACTIONS {
         let row = adw::ActionRow::new();
         row.set_title(action.title);
         row.set_subtitle(action.subtitle);
         row.set_activatable(true);
-        row.add_prefix(&gtk::Image::from_icon_name(action.icon));
-        row.add_suffix(&gtk::Image::from_icon_name("go-next-symbolic"));
+        row.add_css_class("bulba-action");
+        let icon = gtk::Image::from_icon_name(action.icon);
+        icon.set_pixel_size(16);
+        row.add_prefix(&icon);
+        let chevron = gtk::Image::from_icon_name("go-next-symbolic");
+        chevron.add_css_class("dim-label");
+        row.add_suffix(&chevron);
         let action = *action;
         row.connect_activated(move |_| {
             run_action(&action);
@@ -203,20 +435,35 @@ fn build_ui(app: &adw::Application, marker: &Path) {
     }
 
     let content = gtk::Box::new(gtk::Orientation::Vertical, 8);
-    content.set_margin_top(12);
-    content.set_margin_bottom(12);
+    content.set_margin_top(18);
+    content.set_margin_bottom(18);
+    content.set_margin_start(12);
+    content.set_margin_end(12);
     content.append(&hero_picture());
     content.append(&heading);
     content.append(&body);
+    group.set_margin_top(12);
     content.append(&group);
+    tips.set_margin_top(12);
+    content.append(&tips);
 
     let clamp = adw::Clamp::new();
-    clamp.set_maximum_size(620);
+    clamp.set_maximum_size(640);
+    clamp.set_tightening_threshold(480);
     clamp.set_child(Some(&content));
 
     let scroll = gtk::ScrolledWindow::new();
     scroll.set_vexpand(true);
+    scroll.set_hscrollbar_policy(gtk::PolicyType::Never);
     scroll.set_child(Some(&clamp));
+
+    let footer = gtk::Label::new(Some(&read_version_line()));
+    footer.add_css_class("dim-label");
+    footer.add_css_class("caption");
+    footer.set_halign(gtk::Align::Center);
+    footer.set_margin_top(6);
+    footer.set_margin_bottom(6);
+    toolbar.add_bottom_bar(&footer);
 
     toolbar.set_content(Some(&scroll));
     window.set_content(Some(&toolbar));
@@ -302,9 +549,103 @@ mod tests {
     fn titles_are_unique() {
         for (index, action) in ACTIONS.iter().enumerate() {
             assert!(
-                ACTIONS.iter().skip(index + 1).all(|other| other.title != action.title),
+                ACTIONS
+                    .iter()
+                    .skip(index + 1)
+                    .all(|other| other.title != action.title),
                 "duplicate title: {}",
                 action.title
+            );
+        }
+    }
+
+    #[test]
+    fn palette_accent_reads_only_the_requested_section() {
+        let text = "[dark]\naccent=ffa62b\n[light]\naccent=123456\n";
+        assert_eq!(palette_accent(text, "dark").as_deref(), Some("ffa62b"));
+        assert_eq!(palette_accent(text, "light").as_deref(), Some("123456"));
+        assert_eq!(palette_accent(text, "other"), None);
+    }
+
+    #[test]
+    fn palette_accent_rejects_malformed_hex() {
+        assert_eq!(palette_accent("[dark]\naccent=#ffa62b\n", "dark"), None);
+        assert_eq!(palette_accent("[dark]\naccent=xyz123\n", "dark"), None);
+        assert_eq!(palette_accent("[dark]\naccent=abc\n", "dark"), None);
+        assert_eq!(palette_accent("[dark]\naccent=ffa62bb\n", "dark"), None);
+        assert_eq!(palette_accent("[dark]\nbg=000000\n", "dark"), None);
+    }
+
+    #[test]
+    fn accent_foreground_is_the_readable_wcag_choice() {
+        assert_eq!(accent_fg_color("ffa62b"), "000000");
+        assert_eq!(accent_fg_color("000000"), "ffffff");
+        assert_eq!(accent_fg_color("ffffff"), "000000");
+        assert_eq!(accent_fg_color("zzzzzz"), "000000");
+        for accent in ["ffa62b", "123456", "7f7f7f", "000000", "ffffff"] {
+            let channel = |start: usize| u8::from_str_radix(&accent[start..start + 2], 16).unwrap();
+            let background = relative_luminance(channel(0), channel(2), channel(4));
+            let foreground = if accent_fg_color(accent) == "000000" {
+                0.0
+            } else {
+                1.0
+            };
+            assert!(
+                contrast_ratio(foreground, background) >= 4.5,
+                "accent {accent} needs a readable foreground"
+            );
+        }
+    }
+
+    #[test]
+    fn palette_css_defines_accent_and_hover() {
+        let css = palette_css("ffa62b");
+        assert!(css.contains("@define-color accent_bg_color #ffa62b;"));
+        assert!(css.contains("@define-color accent_fg_color #000000;"));
+        assert!(css.contains(".bulba-action:hover"));
+    }
+
+    #[test]
+    fn version_line_uses_version_id_then_pretty_name_and_kernel() {
+        assert_eq!(
+            version_line("VERSION_ID=0.2\nPRETTY_NAME=\"BulbaOS 0.2\"\n", "6.6.1"),
+            "BulbaOS 0.2 · 6.6.1"
+        );
+        assert_eq!(
+            version_line("PRETTY_NAME=\"BulbaOS 0.3\"\n", ""),
+            "BulbaOS 0.3"
+        );
+        assert_eq!(
+            version_line("VERSION_ID=1.0\n", "6.6.1"),
+            "BulbaOS 1.0 · 6.6.1"
+        );
+    }
+
+    #[test]
+    fn version_line_degrades_to_bulbaos_when_facts_are_missing() {
+        assert_eq!(version_line("", ""), "BulbaOS");
+        assert_eq!(version_line("NAME=BulbaOS\n", ""), "BulbaOS");
+        assert_eq!(version_line("", "6.6.1"), "BulbaOS · 6.6.1");
+        assert_eq!(version_line("VERSION_ID=\"\"\n", ""), "BulbaOS");
+    }
+
+    #[test]
+    fn tips_are_three_short_distinct_shortcuts() {
+        assert_eq!(TIPS.len(), 3);
+        for (index, tip) in TIPS.iter().enumerate() {
+            assert!(
+                tip.text.starts_with("Super+"),
+                "tip must name a real modifier: {}",
+                tip.text
+            );
+            assert!(tip.text.len() <= 40, "tip too long: {}", tip.text);
+            assert!(!tip.icon.is_empty());
+            assert!(
+                TIPS.iter()
+                    .skip(index + 1)
+                    .all(|other| other.text != tip.text),
+                "duplicate tip: {}",
+                tip.text
             );
         }
     }
