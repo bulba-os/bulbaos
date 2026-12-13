@@ -1,0 +1,8 @@
+# mesa-drift reverify v1 — claims against code tests tampering
+
+None scoped files. 0001:193+:254 deletion hunks correct pristine tarball patch-audit.sh:36 allowlist cleanup only script change. Note f1 wording `git -C buildroot apply ... patches/buildroot/...` fails rc128 from repo root (path resolves under buildroot/) absolute+`../patches/...` forms pass rc0 Makefile:19 absolute $(CURDIR)/patches/... real configure unaffected.
+
+Agent: v1
+Status: PASS
+Evidence: git diff --numstat scoped 108/0 0001 1/7 patch-audit.sh single addition hunk @@ -190,3 +190,111 @@ cmp <(git show HEAD:0001) <(head -192 worktree 0001) identical (pre-existing hunks byte-stable total300 vs192 lines) headers:193/:254 diff --git+deleted file mode100644+index96d1902..0000000(:195)/index af06628..0000000(:256) recomputed dl/buildroot-2026.08.2.tar.xz sha256 efbd5bb4…(0004 55 lines) 86738fd1…(0005 41 lines) git hash-object 96d19020…/af066287… deletion bodies cmp identical pristine files pristine /tmp loop-equivalent apply9 applied0 failed0 skipped diff -r pristine/package/mesa3d buildroot/package/mesa3d rc0 both only0001-0003+Config.in/mesa3d.hash/mesa3d.mk GIT_CEILING_DIRECTORIES=/home/sehaxe/bulbaos git -C buildroot apply --reverse --check --verbose (absolute+../) rc0 make configure rc0 make patch-audit rc0 identical15286 only-in-tree3 only-in-pristine0 different0 known3 RESULT PASS fresh /tmp pristine make mesa3d-patch V=1 rc0 log Applying0001/0002/0003 only (0004/0005 count0) no FAILED/.rej/.orig .stamp_patched present script diff one hunk only KNOWN_ONLY_IN_PRISTINE=() replacing stale mesa entries/comment logic unchanged no test tampering.
+Issues: none

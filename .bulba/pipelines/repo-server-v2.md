@@ -1,0 +1,17 @@
+# pkg-repo-server v2 — behaviour under partial publish corrupt index rollback
+
+- SIGKILL mid-publish (slow repo-add wrapper setsid+kill -9 -pgid wait137) live tree sha256 unchanged official/ exactly x86_64+.x86_64.tmp.*+.x86_64.publish.lock (3 entries no .old.*) Client sync worked intact live tree republish refused stale lock remained after removing staging+lock per README:117-119 republish fixture-four succeeded (index2→3 packages client installed) Lock ownership fix publish.sh:243-247 held.
+- Corrupt .bulb refused live untouched garbage file failed bulb-dev repo-add (publish.sh:281-283 "Unknown frame descriptor") live hash unchanged trap cleanup no staging/lock.
+- Same filename different content refused published hello-1.0.0-r1-x86_64.bulb then modified hello (different bytes cmp verified) same filename refused publish.sh:259-267 ("immutable violation: hello-1.0.0-r1-x86_64.bulb already published with different bytes") live unchanged.
+- Name+version+arch duplicate different hash different filename refused modified hello as hello-1.0.0-r2-x86_64.bulb (same name/version/arch) refused ("immutable violation: hello 1.0.0 (x86_64) appears twice with different hashes" publish.sh:344-348 live comparison:357-363) live sha256 identical before/after (600d23fa… 3-package tree).
+- Missing key env refused zero writes publish.sh:205 dies before mkdir:213 Proven pre-publish (repo-root absent) post-publish (whole-www tree hash unchanged no leftovers).
+- Key inside repo-root refused (publish.sh:219-221) live unchanged fresh+post-publish Minor wart mkdir -p "$parent" publish.sh:213 runs before check fresh root empty <channel>/ created before refusal no live dir/staging/served content results.
+- Dry-run zero writes exits publish.sh:195 before any write proven pre-publish (repo-root absent) post-publish (www tree hash unchanged no leftovers).
+- Tampered index after publish rejected real client appending one space served index.json bulb --root<tmp> sync fail "official signature mismatch" mechanism Ed25519 verify_signature exact index bytes (repo.rs:242-249 called load_index:274-279) restored index syncs again.
+- Tampered package after publish rejected real client install appending bytes failed size cap read_url_limited (repo.rs:360 :236-238) same-size single-byte flip (415 bytes size unchanged) failed "hello-1.0.0-r1-x86_64.bulb: hash or size mismatch from official" mechanism BLAKE3+size compare cached_or_download (repo.rs:361-363) Restored package installs exit0 bulb-dev no standalone .bulb verify (README:79-80) client rejecting path.
+- Brief live-missing window two swap renames documented not reproduced (sub-ms cannot timed reliably) publish.sh:375-380 live missing only window rollback second-rename failure:387-393 leftover .old blocks new publishes:249-251 README:88-95 swap README:120-127 mv <channel>/.<arch>.old.$$ <channel>/<arch> recovery Pre-swap SIGKILL reproduced live instead.
+
+Agent: v2
+Status: PASS
+Evidence: fresh fixtures /tmp/opencode/v2verify.17SHlB (throwaway bulb-dev keygen keys T server127.0.0.1:59525 client roots T) /tmp/opencode/v2verify/run.sh RESULT pass67 fail1 single fail grep expecting "hash or size mismatch" append-tamper actual rejection size limit (still rejection) supplementary same-size flip exit1 "hash or size mismatch from official" restore exit0 Targeted re-runs corrupt/same-filename/name+version each exit1 live sha256 unchanged bash -n OK 0 skipped No repo files edited (writes /tmp server/repo/ timestamps predate run).
+Issues: none
