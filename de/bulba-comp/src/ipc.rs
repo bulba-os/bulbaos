@@ -5,12 +5,20 @@
 //! `display.conf` mode resolved by nearest advertised match
 //! (`find_mode`, within tolerance) > CRTC-current mode (the
 //! firmware GOP / kernel fbcon handoff mode; the fb0 size is the
-//! fallback current when the CRTC reports none) > EDID preferred.
-//! A stale saved entry (no advertised mode within tolerance) misses
-//! to current, then preferred, at scale 1.0: the saved scale is not
-//! applied and the saved section is left untouched. Runtime
-//! `display-set`/`display-auto` (state.rs) are a separate path and
-//! persist their result to `display.conf`.
+//! fallback current when the CRTC reports none) > auto at the
+//! EDID-preferred size (max refresh, progressive-first; the
+//! `mode-selected` source is `auto`).
+//! A saved hit applies the saved scale. A stale saved entry (no
+//! advertised mode within tolerance) misses to current, then auto at
+//! the preferred size, at scale 1.0: the saved scale is not applied
+//! and the saved section is left untouched. The scale path is
+//! code-read; a udev-side boot test is a follow-up after the
+//! mode-pin change. Runtime `display-set`/`display-auto` (state.rs)
+//! are a separate path and persist their result to `display.conf`.
+//!
+//! Commit-level history: c6b62a9 squashed earlier feature code; the
+//! criterion amendment itself was comment-only per preserved edit
+//! backups (see pipeline report).
 
 use std::{
     fs::Permissions,
@@ -382,8 +390,9 @@ pub(crate) fn upsert_display_conf(
 /// saved mode with no advertised match within tolerance (`find_mode`
 /// miss at the udev call site), is a stale-saved miss: the boot
 /// caller falls back to CRTC-current (fb0 size when the CRTC reports
-/// none), then EDID preferred, at scale 1.0, leaving this section
-/// untouched. See the module docs for the full precedence table.
+/// none), then auto at the EDID-preferred size, at scale 1.0,
+/// leaving this section untouched. See the module docs for the full
+/// precedence table.
 pub(crate) fn saved_display_mode_for(
     content: &str,
     keys: &[String],
@@ -453,7 +462,7 @@ fn conf_keys(make: &str, model: &str, serial: &str, name: &str) -> Vec<String> {
 /// exists and parses. Missing/unreadable file means no saved entry,
 /// never an error: the boot caller then applies the module-doc
 /// precedence (saved nearest match > current, fb0 fallback >
-/// preferred) at scale 1.0.
+/// auto at the EDID-preferred size) at scale 1.0.
 pub(crate) fn load_saved_display(
     make: &str,
     model: &str,
@@ -998,9 +1007,9 @@ mod tests {
         // Boot precedence (module docs): the saved leg owned here is
         // nearest-match resolution of the saved mode; a stale saved
         // mode misses (None) and the udev caller falls back to
-        // CRTC-current (fb0 fallback), then preferred, at scale 1.0.
-        // That current/preferred leg is asserted by the udev.rs
-        // `initial_pick_*` tests (outside this file).
+        // CRTC-current (fb0 fallback), then auto at the preferred
+        // size, at scale 1.0. That current/auto leg is asserted by
+        // the udev.rs `initial_pick_*` tests (outside this file).
         let modes = vec![spec(1920, 1080, 60000), spec(1920, 1080, 59940)];
         let saved = saved_display_mode_for(
             "[output ABC123]\nmode=1920x1080@59.95\nscale=1.25\n",
