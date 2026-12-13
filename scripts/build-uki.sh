@@ -109,8 +109,11 @@ cmdline_installed='root=LABEL=BULBAOS-A rootflags=subvol=@root rw quiet loglevel
 # Recovery UKI (r18/B06): same installed root + rescue target, same
 # quiet params (no splash, M06). It must embed the initramfs like the other UKIs: a loader
 # initrd= sidecar would replace this cmdline, so no sidecar is ever staged
-# for recovery. Recovery environment content (rescue shell/tools on @root)
-# is a later task; this only produces the signed, embedded-initrd image.
+# for recovery. The rescue shell is password-gated in the installed
+# rootfs: bulba-install ships a rescue.service drop-in
+# (overlay/etc/bulba/recovery/) replacing sulogin with a gate that
+# verifies a wheel user's password before exec'ing a root shell
+# (root stays locked). This produces the signed, embedded-initrd image.
 cmdline_recovery='root=LABEL=BULBAOS-A rootflags=subvol=@root systemd.unit=rescue.target rw quiet loglevel=0 plymouth.enable=0 systemd.show_status=0 vt.global_cursor_default=0 fbcon=logo-pos:center fbcon=nodefer nvidia-drm.modeset=1 console=tty0 console=ttyS0,115200 zswap.enabled=0 split_lock_detect=off nowatchdog amd_pstate=active mem_sleep_default=deep resume=LABEL=BULBAOS-SWAP'
 
 build_one() {

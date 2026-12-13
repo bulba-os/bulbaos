@@ -197,6 +197,15 @@ uki_signed "$RECOVERY_UKI" || fail "recovery UKI is unsigned: $RECOVERY_UKI; ref
 if command -v sbverify >/dev/null 2>&1 && [ -s /bulba/rootfs/usr/share/bulba/secureboot/db.crt ]; then
 	sbverify --cert /bulba/rootfs/usr/share/bulba/secureboot/db.crt "$RECOVERY_UKI" >/dev/null 2>&1 || fail "recovery UKI signature verification failed: $RECOVERY_UKI"
 fi
+# Same fail-closed prereq for the recovery password gate payload
+# (overlay/etc/bulba/recovery/, shipped in the live rootfs): without
+# it the recovery entry would boot to rescue.target whose sulogin
+# dead-ends on the locked root account. Refuse before partitioning
+# rather than installing a recovery entry with no usable shell.
+RECOVERY_GATE=/bulba/rootfs/etc/bulba/recovery/bulba-recovery-gate.sh
+RECOVERY_GATE_DROPIN=/bulba/rootfs/etc/bulba/recovery/10-bulba-gate.conf
+[ -x "$RECOVERY_GATE" ] || fail "recovery password gate script is missing or not executable on the live medium (expected $RECOVERY_GATE); refusing to partition $DISK"
+[ -s "$RECOVERY_GATE_DROPIN" ] || fail "recovery password gate drop-in is missing on the live medium (expected $RECOVERY_GATE_DROPIN); refusing to partition $DISK"
 # Same fail-closed prereq for the bulba-boot manager (B10), still before
 # wipefs: present and signed on the live medium, or this branch refuses
 # to partition. Sources in order: the ISO tree staged next to the UKIs
@@ -491,6 +500,15 @@ EOS
 chmod 755 "$TARGET/tmp/bulba-setup.sh"
 chroot "$TARGET" /usr/bin/env BULBA_USER="$USERNAME" BULBA_PASSWORD="$PASSWORD" BULBA_OOBE="$OOBE_MODE" /bin/bash /tmp/bulba-setup.sh
 rm -f "$TARGET/tmp/bulba-setup.sh"
+
+# Recovery password gate payload: rescue.service runs the gate script
+# instead of sulogin (root stays locked; the gate verifies against a
+# wheel user's shadow hash and only then execs a root shell). The
+# gate script itself arrives via the squashfs/overlay copy above;
+# install its drop-in where systemd reads rescue overrides.
+mkdir -p "$TARGET/etc/systemd/system/rescue.service.d"
+install -Dm644 "$RECOVERY_GATE_DROPIN" "$TARGET/etc/systemd/system/rescue.service.d/10-bulba-gate.conf"
+chmod 755 "$TARGET/etc/bulba/recovery/bulba-recovery-gate.sh"
 
 # The installed system must not start the live installer.
 rm -f "$TARGET/var/lib/dbus/machine-id"

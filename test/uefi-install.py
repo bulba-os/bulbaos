@@ -323,13 +323,16 @@ def main():
             print("SKIP: bulba-boot hold-R recovery selection (not scriptable via serial; code-read only)", flush=True)
             return 0
 
-        # B07: prove the recovery entry boots. Switch the boot default on
-        # the ESP from the running installed system (bulba + sudo over the
-        # serial shell): systemd-boot via loader.conf `default`, rEFInd
-        # via `default_selection` (documented in the shipped sample
-        # refind.conf). Root is locked in the installed system and the
-        # rescue shell needs a root password, so recovery is judged from
-        # serial-log evidence of rescue.target/sulogin, not a shell login.
+        # B07: prove the recovery entry boots and its password gate works.
+        # Switch the boot default on the ESP from the running installed
+        # system (bulba + sudo over the serial shell): systemd-boot via
+        # loader.conf `default`, rEFInd via `default_selection`
+        # (documented in the shipped sample refind.conf). Root stays
+        # locked; rescue.service runs bulba-recovery-gate.sh, which
+        # prompts for a wheel user's password (max 3 attempts, read -s)
+        # and only then execs a root shell. Below: one wrong password
+        # must fail with no shell, the harness password must unlock a
+        # uid=0 shell, and neither password may echo to the serial log.
         # ESP is mounted umask=0077 at /boot/efi in the installed system
         # (fstab), so every ESP read/write here goes through sudo and the
         # existing mount is reused; /tmp/espcheck is only a fallback mount
@@ -371,28 +374,48 @@ def main():
         proc = sock = log = None
 
         proc, sock, log = start_vm(run_dir, "recovery", disk, vars_file)
-        # sulogin banner on the serial console proves rescue.target ran.
-        # Root is locked in the installed system, so sulogin prints
-        # "Cannot open access to console, the root account is locked."
-        # and waits at "Press Enter to continue." instead of offering a
-        # shell: gate on that evidence, never fake a rescue login.
-        output, hit = read_until(sock, [b"You are in rescue mode"], time.monotonic() + 180)
+        # Recovery gate prompt on the serial console proves rescue.target
+        # reached bulba-recovery-gate.sh (root stays locked; the gate
+        # verifies a wheel password with read -s, so passwords never echo).
+        wrong_password = "wrong-token"
+        output, hit = read_until(sock, [b"BulbaOS recovery password:"], time.monotonic() + 180)
         if hit is None:
-            raise RuntimeError("recovery boot: no rescue-mode banner on serial\n" + output[-4000:].decode("utf-8", "replace"))
-        more, hit = read_until(sock, [b"Press Enter to continue"], time.monotonic() + 60)
-        output += more
-        if hit is None or b"root account is locked" not in output:
-            raise RuntimeError("recovery boot: sulogin locked-root evidence missing on serial\n" + output[-4000:].decode("utf-8", "replace"))
-        print("PASS: recovery entry reached rescue mode (serial: 'You are in rescue mode' + locked-root sulogin); root locked, so no rescue shell exists to log into", flush=True)
-        proc.terminate()
+            raise RuntimeError("recovery boot: no recovery gate prompt on serial\n" + output[-4000:].decode("utf-8", "replace"))
+        # One wrong password: failure line, next prompt, and no shell.
+        sock.sendall((wrong_password + "\n").encode())
+        output, hit = read_until(sock, [b"BulbaOS recovery password:"], time.monotonic() + 60)
+        if hit is None or b"authentication failure (attempt 1/3)" not in output:
+            raise RuntimeError("recovery boot: wrong password did not fail (attempt 1/3) on serial\n" + output[-4000:].decode("utf-8", "replace"))
+        if b"shell unlocked" in output or b"bulba-recovery#" in output or b"uid=0(root)" in output:
+            raise RuntimeError("recovery boot: wrong password yielded a shell on serial\n" + output[-4000:].decode("utf-8", "replace"))
+        # Correct harness (wheel) password unlocks the root rescue shell.
+        sock.sendall((PASSWORD + "\n").encode())
+        output, hit = read_until(sock, [b"bulba-recovery# "], time.monotonic() + 60)
+        if hit is None or b"shell unlocked" not in output:
+            raise RuntimeError("recovery boot: correct password did not unlock shell on serial\n" + output[-4000:].decode("utf-8", "replace"))
+        id_output = run_command(sock, "id", 60)
+        if "uid=0(root)" not in id_output:
+            raise RuntimeError("recovery boot: rescue shell id is not uid=0(root)\n" + id_output[-2000:])
+        # Power off from the rescue shell: systemctl may lack a scope bus
+        # in rescue.target, so fall through to busybox poweroff (reboot
+        # syscall) and finally the sysrq poweroff (kernel.sysrq=1).
+        sock.sendall(b"sync; systemctl poweroff; sync; busybox poweroff; sync; echo o > /proc/sysrq-trigger\n")
         try:
-            proc.wait(timeout=10)
+            rc = proc.wait(timeout=60)
         except subprocess.TimeoutExpired:
-            proc.kill()
-            proc.wait()
+            raise RuntimeError("recovery boot: poweroff from rescue shell timed out")
         sock.close()
         log.close()
-        proc = sock = log = None
+        sock = log = None
+        if rc != 0:
+            raise RuntimeError(f"recovery boot: poweroff exited {rc}")
+        # Neither password may appear in the recovery serial log (read -s).
+        serial_log = (run_dir / "recovery.serial.log").read_bytes()
+        echoed = serial_log.count(PASSWORD.encode()) + serial_log.count(wrong_password.encode())
+        proc = None
+        if echoed:
+            raise RuntimeError(f"recovery boot: password echoed to recovery serial log ({echoed} occurrences)")
+        print("PASS: recovery entry reached gate prompt, wrong password rejected with no shell, correct password unlocked uid=0(root) shell, clean poweroff; recovery serial password occurrences=0", flush=True)
         return 0
     except Exception as error:
         print(f"FAIL: {error}", file=sys.stderr)
