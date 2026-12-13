@@ -1,9 +1,26 @@
 //! BulbaOS boot splash: draws the logo and a progress bar straight onto DRM.
 //!
+//! Retired fallback (dumb-buffer renderer): Plymouth is off and the
+//! bulba-comp splash owns the critical path (single CRTC owner, first
+//! frame to desktop). This crate is kept only as an off-path fallback;
+//! keep its renderer otherwise untouched.
+//!
 //! Plymouth's DRM renderer presents no frames in our image (see
 //! docs/BOOT-SPLASH.md), so the splash is our own code on the same KMS path
 //! that bulba-comp already uses. Runs as root before the compositor, exits
 //! when the session appears or after a hard cap.
+//!
+//! Progress contract (same as bulba-comp `splash.rs`): bulba-session writes
+//! integer stages 10 -> 30 -> 60 -> 90 -> 100 to `/run/bulba/splash-progress`.
+//! This renderer polls that file's content each loop iteration, clamps to
+//! 0..=100 and never regresses. Missing or garbage content is indeterminate:
+//! the bar stays static and no percent is fabricated from elapsed time.
+//!
+//! Progress-vs-time plot: deferred. This crate writes no plot/series data;
+//! the gate plot belongs to the boot-timeline harness. Exact follow-up
+//! (separate task, outside this partition): add series extraction to
+//! `test/boot-timeline.py` to sample `/run/bulba/splash-progress` stages
+//! against boot time and emit the progress-vs-time plot in harness output.
 
 use anyhow::{bail, Context, Result};
 use drm::buffer::{Buffer, DrmFourcc};
@@ -16,6 +33,8 @@ use std::time::{Duration, Instant};
 
 const LOGO: &[u8] = include_bytes!("../../../assets/boot-splash.bmp");
 const SESSION_SOCKET_DIR: &str = "/run/bulba-session";
+/// Same path bulba-comp `splash.rs` and bulba-session use.
+const PROGRESS_PATH: &str = "/run/bulba/splash-progress";
 
 struct Card(File);
 
@@ -190,6 +209,35 @@ impl Canvas {
     }
 }
 
+/// Copy of the bulba-comp splash parse: finite, clamped to 0..=100.
+fn parse_progress(text: &str) -> Option<f32> {
+    text.trim()
+        .parse::<f32>()
+        .ok()
+        .filter(|v| v.is_finite())
+        .map(|v| v.clamp(0.0, 100.0))
+}
+
+fn read_progress_from(path: &Path) -> Option<f32> {
+    parse_progress(&std::fs::read_to_string(path).ok()?)
+}
+
+fn read_progress() -> Option<f32> {
+    read_progress_from(Path::new(PROGRESS_PATH))
+}
+
+/// Monotonic clamp: a missing/garbage/lower reading never regresses.
+/// `None` (no valid reading yet) is indeterminate, never fabricated.
+fn merged_progress(current: Option<f32>, reading: Option<f32>) -> Option<f32> {
+    let reading = reading
+        .filter(|v| v.is_finite())
+        .map(|v| v.clamp(0.0, 100.0));
+    match reading {
+        Some(r) => Some(current.map_or(r, |c| c.clamp(0.0, 100.0).max(r))),
+        None => current.map(|v| v.clamp(0.0, 100.0)),
+    }
+}
+
 fn session_started() -> bool {
     let Ok(entries) = std::fs::read_dir(SESSION_SOCKET_DIR) else {
         return false;
@@ -247,10 +295,15 @@ fn run() -> Result<()> {
     let started = Instant::now();
     let duration = Duration::from_secs(20);
     let mut last_filled = usize::MAX;
+    // Real progress only, polled from PROGRESS_PATH; None = indeterminate.
+    let mut progress: Option<f32> = None;
 
     while started.elapsed() < duration {
-        let progress = (started.elapsed().as_secs_f32() / 6.0).min(1.0);
-        let filled = (bar_w as f32 * progress) as usize;
+        progress = merged_progress(progress, read_progress());
+        // Indeterminate stays static at zero fill: no fabricated percent.
+        let filled = progress
+            .map(|p| (bar_w as f32 * (p / 100.0)) as usize)
+            .unwrap_or(0);
         if filled != last_filled {
             canvas.clear();
             canvas.blit_scaled(&logo, logo_w, logo_h, logo_x, logo_y);
@@ -336,5 +389,50 @@ mod tests {
             ppm.push(*pixel as u8);
         }
         std::fs::write("/tmp/bulba-splash-frame.ppm", ppm).unwrap();
+    }
+
+    #[test]
+    fn progress_parsing_clamps_and_rejects_garbage() {
+        assert_eq!(parse_progress("50"), Some(50.0));
+        assert_eq!(parse_progress(" 30\n"), Some(30.0));
+        assert_eq!(parse_progress("10"), Some(10.0));
+        assert_eq!(parse_progress("150"), Some(100.0));
+        assert_eq!(parse_progress("-5"), Some(0.0));
+        assert_eq!(parse_progress("abc"), None);
+        assert_eq!(parse_progress(""), None);
+        assert_eq!(parse_progress("NaN"), None);
+        assert_eq!(parse_progress("inf"), None);
+    }
+
+    #[test]
+    fn progress_is_monotonic_and_missing_is_indeterminate() {
+        // Missing/garbage stays indeterminate (None), never fabricated.
+        assert_eq!(merged_progress(None, None), None);
+        assert_eq!(merged_progress(None, parse_progress("garbage")), None);
+        let mut progress = merged_progress(None, Some(10.0));
+        assert_eq!(progress, Some(10.0));
+        progress = merged_progress(progress, Some(30.0));
+        assert_eq!(progress, Some(30.0));
+        progress = merged_progress(progress, Some(10.0)); // regression ignored
+        assert_eq!(progress, Some(30.0));
+        progress = merged_progress(progress, None); // missing file ignored
+        assert_eq!(progress, Some(30.0));
+        progress = merged_progress(progress, Some(150.0)); // clamped
+        assert_eq!(progress, Some(100.0));
+        // Valid stages from bulba-session are monotonic by construction.
+        let mut progress = None;
+        for stage in [10.0, 30.0, 60.0, 90.0, 100.0] {
+            progress = merged_progress(progress, Some(stage));
+            assert_eq!(progress, Some(stage));
+        }
+    }
+
+    #[test]
+    fn progress_file_missing_reads_none() {
+        // Missing file is indeterminate. No fixture write: garbage content
+        // is covered by the parse tests above.
+        let missing = Path::new("/run/bulba/bulba-splash-test-missing-progress");
+        assert_eq!(read_progress_from(missing), None);
+        assert_eq!(merged_progress(None, read_progress_from(missing)), None);
     }
 }
