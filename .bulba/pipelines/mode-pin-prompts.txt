@@ -1,22 +1,58 @@
-===== stage 0 'implement' - agent i1 (1 of 1) =====
-Dispatch as: bulba-implementer (fresh context)
-Task mode-pin-handoff - stage 0 'implement' (serial) - agent i1 (1 of 1)
+===== stage 1 'verify' - agent v1 (1 of 2) =====
+Dispatch as: bulba-reviewer (fresh context, read-only)
+Task mode-pin-handoff - stage 1 'verify' (parallel) - agent v1 (1 of 2)
 
-ANGLE: pinned mode loader kernel comp splash exit first frame measure
+ANGLE: claims against code tests tampering
 You own only this angle. Other agents cover different angles; do not duplicate them.
 
 RULES
-- Exactly one task, smallest diff. No git commit, push, reset, or checkout.
-- Test-first where practical; run the task's tests and read the real output.
-- Do not tick the plan. Report files, commands, counts, risks.
-- If blocked, stop and name the missing fact.
+- Read-only: never edit, fix, or commit.
+- Run every command yourself. No claim counts without fresh output in your reply.
+- Do not weaken, skip, delete, or xfail a test or fixture.
+- A missing acceptance check is ISSUES. If evidence is unavailable, return incomplete.
+- incomplete does not count as a pass; the stage stays open.
 
-PREVIOUS STAGE REPORTS (inputs; do not re-derive them)
-none (first stage)
+PREVIOUS STAGE REPORTS (claims to verify, not truth)
+### i1 - pinned mode loader kernel comp splash exit first frame measure
+# mode-pin-handoff i1 (general) — implementer report
 
-Reply: report first (facts, commands, counts), then exactly:
 Agent: i1
-Status: PASS | incomplete
-Evidence: <commands and pass/fail/skip counts, or sources>
-Report: <findings, files, risks>
+Status: PASS
+Evidence: Host tests (fresh target /home disk) bulba-boot26 passed (16 decoder+10 logic baseline24 +2 GOP-pin tests 1 initial test-math failure fixed3840x900 area) bulba-comp39 passed (baseline33 +3 pick_initial_mode +2 splash M07 +1 fb virtual_size) UEFI build PASS rustup-stable cargo build --target x86_64-unknown-uefi --features bin (system cargo lacks uefi std) Cross build PASS scripts/build-de-target.sh (new source=/first client frame presented strings binary) ISO PASS scripts/mkiso.sh direct ISO_OUT=build/modepin-after.iso sha256 4c3d3258fb8cb29b38e76d42e800fc68e13707b47455525ab30ebc4cdba09a08 Install gate PASS test/uefi-install.py --bootloader systemd-boot on that ISO (incl B12) Measurement (/tmp/opencode/modepin-measure.py monitor screendump PPM250ms schedule achieved~0.35–0.37s cadence pure-black=zero-byte fraction≥0.999 installed disk OVMF) BEFORE (suspend-smoke disk snapshot=on) 41 frames first non-black0.712s res change640x480→1280x800 @1.39s only black segments after first logo=1 frame@1.39s (span0)+12 frames3.187–6.947s (span3.76s) worst3.76s old comp has no mode-selected line Smithay init mode1280x800@75 PREFERRED AFTER v1 (get_crtc only) mode-selected Virtual-1 1280x800@74.994 modes=26 saved=false source=preferred falsified first cut CRTC reports mode_valid=0 pick time unprivileged Smithay device creation AFTER2 (fb0 fallback restored full UKI on my copy after B12 truncation) mode-selected Virtual-1 1280x800@74.994 modes=26 saved=false source=current current=1280x800@0 res change only@1.353s640x480→1280x800 black=1 frame@1.353s+26 frames2.868–11.911s (span9.043s host under concurrent QEMU/build load) desktop reached (last frame zero-frac0.0096) No cmdline/kernel changes (no shared pin param needed every stage derives actual GOP fb/CRTC/fb0 size cmdline sites untouched) Live-ISO timeline unchanged scope live path cage+installer bulba-comp never starts there.
+Report Pin rule bulba-boot (boot/bulba-boot/src/logic.rs pick_gop_mode host-tested) largest advertised GOP area≤3840x2160 first wins ties else largest overall (uefi0.41 ModeInfo exposes no refresh) main.rs draw_logo set_mode only when current differs (set_mode clears black) logo drawn pinned mode set_mode failure ignored Compositor precedence saved>current>preferred (de/bulba-comp/src/udev.rs pick_initial_mode pure fn+tests) saved display.conf via existing ipc::find_mode wins else CRTC current mode via device_fd().get_crtc(crtc).mode() (Smithay0.7/drm0.14 confirmed) exact-spec then highest-refresh-at-size (progressive first) else fb0 virtual_size fallback (refresh-0 sentinel→size branch needed because get_crtc empty QEMU measured above) else EDID PREFERRED Log extended mode-selected…saved={} source=saved|current|preferred current={} ipc.rs picker untouched (display-auto unchanged) scale stale-saved miss unchanged (1.0 saved scale not applied) add_mode-all+saved-conf hunks preserved M07 trace shell/xdg.rs:64 new_toplevel→udev Backend::on_toplevel_mapped→splash.finish() ran map time before any client frame render-path update(first_mapped/done-file) also finished before render_frame so first splash-less frame could be bare CLEAR_COLOR (0.8,0.8,0.9) while client buffer uncommitted Fix (splash.rs additive pending_finish OOBE wallpaper hunks preserved) map/done-file only pend udev free render_surface returns has_client_elements (Space|Window variants) caller calls splash.client_frame_presented() after successfully rendered+queued client frame which still drew splash underneath Risks QEMU EDID preferred==current size (1280x800) so source attribution changed but mode identical refresh-only benefit HW-unverified fb0 fallback picks max refresh at current size (same-size atomic refresh modeset possible) Smithay initialize_output still atomic-commits (same) mode at surface init black segment2 is pre-comp kernel→comp gap at constant1280x800 (M02/M03/M10 scope) not improved here load-sensitive (3.76s before vs9.04s after2 under concurrent load) no black-gap improvement claimed Concurrent agents wiped build/test-tmp mid-run twice BEFORE used snapshot=on source disk not modified.
+
+Reply: findings first (path:line, what breaks, why), then exactly:
+Agent: v1
+Status: PASS | ISSUES | incomplete
+Evidence: <commands and pass/fail/skip counts>
+Issues: <numbered list, or none>
+
+===== stage 1 'verify' - agent v2 (2 of 2) =====
+Dispatch as: bulba-verifier (fresh context, read-only)
+Task mode-pin-handoff - stage 1 'verify' (parallel) - agent v2 (2 of 2)
+
+ANGLE: behaviour under GOP mode mismatch EDID preferred differs
+You own only this angle. Other agents cover different angles; do not duplicate them.
+
+RULES
+- Read-only: never edit, fix, or commit.
+- Run every command yourself. No claim counts without fresh output in your reply.
+- Do not weaken, skip, delete, or xfail a test or fixture.
+- A missing acceptance check is ISSUES. If evidence is unavailable, return incomplete.
+- incomplete does not count as a pass; the stage stays open.
+
+PREVIOUS STAGE REPORTS (claims to verify, not truth)
+### i1 - pinned mode loader kernel comp splash exit first frame measure
+# mode-pin-handoff i1 (general) — implementer report
+
+Agent: i1
+Status: PASS
+Evidence: Host tests (fresh target /home disk) bulba-boot26 passed (16 decoder+10 logic baseline24 +2 GOP-pin tests 1 initial test-math failure fixed3840x900 area) bulba-comp39 passed (baseline33 +3 pick_initial_mode +2 splash M07 +1 fb virtual_size) UEFI build PASS rustup-stable cargo build --target x86_64-unknown-uefi --features bin (system cargo lacks uefi std) Cross build PASS scripts/build-de-target.sh (new source=/first client frame presented strings binary) ISO PASS scripts/mkiso.sh direct ISO_OUT=build/modepin-after.iso sha256 4c3d3258fb8cb29b38e76d42e800fc68e13707b47455525ab30ebc4cdba09a08 Install gate PASS test/uefi-install.py --bootloader systemd-boot on that ISO (incl B12) Measurement (/tmp/opencode/modepin-measure.py monitor screendump PPM250ms schedule achieved~0.35–0.37s cadence pure-black=zero-byte fraction≥0.999 installed disk OVMF) BEFORE (suspend-smoke disk snapshot=on) 41 frames first non-black0.712s res change640x480→1280x800 @1.39s only black segments after first logo=1 frame@1.39s (span0)+12 frames3.187–6.947s (span3.76s) worst3.76s old comp has no mode-selected line Smithay init mode1280x800@75 PREFERRED AFTER v1 (get_crtc only) mode-selected Virtual-1 1280x800@74.994 modes=26 saved=false source=preferred falsified first cut CRTC reports mode_valid=0 pick time unprivileged Smithay device creation AFTER2 (fb0 fallback restored full UKI on my copy after B12 truncation) mode-selected Virtual-1 1280x800@74.994 modes=26 saved=false source=current current=1280x800@0 res change only@1.353s640x480→1280x800 black=1 frame@1.353s+26 frames2.868–11.911s (span9.043s host under concurrent QEMU/build load) desktop reached (last frame zero-frac0.0096) No cmdline/kernel changes (no shared pin param needed every stage derives actual GOP fb/CRTC/fb0 size cmdline sites untouched) Live-ISO timeline unchanged scope live path cage+installer bulba-comp never starts there.
+Report Pin rule bulba-boot (boot/bulba-boot/src/logic.rs pick_gop_mode host-tested) largest advertised GOP area≤3840x2160 first wins ties else largest overall (uefi0.41 ModeInfo exposes no refresh) main.rs draw_logo set_mode only when current differs (set_mode clears black) logo drawn pinned mode set_mode failure ignored Compositor precedence saved>current>preferred (de/bulba-comp/src/udev.rs pick_initial_mode pure fn+tests) saved display.conf via existing ipc::find_mode wins else CRTC current mode via device_fd().get_crtc(crtc).mode() (Smithay0.7/drm0.14 confirmed) exact-spec then highest-refresh-at-size (progressive first) else fb0 virtual_size fallback (refresh-0 sentinel→size branch needed because get_crtc empty QEMU measured above) else EDID PREFERRED Log extended mode-selected…saved={} source=saved|current|preferred current={} ipc.rs picker untouched (display-auto unchanged) scale stale-saved miss unchanged (1.0 saved scale not applied) add_mode-all+saved-conf hunks preserved M07 trace shell/xdg.rs:64 new_toplevel→udev Backend::on_toplevel_mapped→splash.finish() ran map time before any client frame render-path update(first_mapped/done-file) also finished before render_frame so first splash-less frame could be bare CLEAR_COLOR (0.8,0.8,0.9) while client buffer uncommitted Fix (splash.rs additive pending_finish OOBE wallpaper hunks preserved) map/done-file only pend udev free render_surface returns has_client_elements (Space|Window variants) caller calls splash.client_frame_presented() after successfully rendered+queued client frame which still drew splash underneath Risks QEMU EDID preferred==current size (1280x800) so source attribution changed but mode identical refresh-only benefit HW-unverified fb0 fallback picks max refresh at current size (same-size atomic refresh modeset possible) Smithay initialize_output still atomic-commits (same) mode at surface init black segment2 is pre-comp kernel→comp gap at constant1280x800 (M02/M03/M10 scope) not improved here load-sensitive (3.76s before vs9.04s after2 under concurrent load) no black-gap improvement claimed Concurrent agents wiped build/test-tmp mid-run twice BEFORE used snapshot=on source disk not modified.
+
+Reply: findings first (path:line, what breaks, why), then exactly:
+Agent: v2
+Status: PASS | ISSUES | incomplete
+Evidence: <commands and pass/fail/skip counts>
+Issues: <numbered list, or none>
 
