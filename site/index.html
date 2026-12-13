@@ -1,0 +1,168 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>BulbaOS — a Linux system built from scratch</title>
+<meta name="description" content="BulbaOS is an independent Linux system with its own package manager (bulb), its own Secure Boot keys, btrfs with zstd:15 compression, and a Smithay-based Wayland compositor. Development preview, v0.2.0.">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header class="site-header">
+  <a class="brand" href="#top" aria-label="BulbaOS home">
+    <svg class="brand-mark" viewBox="0 0 48 48" role="img" aria-label="BulbaOS potato logo" focusable="false"><ellipse cx="24" cy="26" rx="17" ry="20" fill="#ee9736"/><ellipse cx="18" cy="20" rx="3.2" ry="4.4" fill="#b96a18" opacity=".65"/><ellipse cx="30" cy="34" rx="2.6" ry="3.6" fill="#b96a18" opacity=".55"/><ellipse cx="28" cy="16" rx="2" ry="2.8" fill="#ffc773" opacity=".8"/></svg>
+    <span>Bulba<em>OS</em></span>
+  </a>
+  <nav aria-label="Main">
+    <a href="#download">Download</a>
+    <a href="#features">Features</a>
+    <a href="#install">Install</a>
+    <a href="#screenshots">Screenshots</a>
+    <a href="https://github.com/bulba-os/bulbaos" rel="noopener">GitHub</a>
+  </nav>
+</header>
+
+<main id="top">
+  <section class="hero">
+    <div class="hero-glow" aria-hidden="true"></div>
+    <svg class="hero-logo" viewBox="0 0 200 220" role="img" aria-label="BulbaOS potato logo" focusable="false">
+      <defs>
+        <radialGradient id="potato" cx="38%" cy="30%" r="80%">
+          <stop offset="0%" stop-color="#ffb35c"/>
+          <stop offset="55%" stop-color="#ee9736"/>
+          <stop offset="100%" stop-color="#c4741c"/>
+        </radialGradient>
+      </defs>
+      
+      <path d="M100 22c38-6 72 26 70 78-2 52-32 100-70 100S32 152 30 100C28 48 62 16 100 22Z" fill="url(#potato)"/>
+      <ellipse cx="72" cy="74" rx="10" ry="14" fill="#a85e14" opacity=".5"/>
+      <ellipse cx="128" cy="128" rx="8" ry="11" fill="#a85e14" opacity=".45"/>
+      <ellipse cx="118" cy="62" rx="6" ry="8" fill="#ffd093" opacity=".75"/>
+      <ellipse cx="82" cy="160" rx="7" ry="9" fill="#a85e14" opacity=".4"/>
+      <ellipse cx="138" cy="92" rx="5" ry="7" fill="#a85e14" opacity=".35"/>
+    </svg>
+    <h1>BulbaOS</h1>
+    <p class="tagline">An independent Linux system — with its own package manager, its own Secure&nbsp;Boot keys, and its own Wayland desktop.</p>
+    <p class="hero-note">Development preview. The live ISO, the installer, and the installed system are verified in QEMU (BIOS and UEFI). A full regression run on real hardware is still pending, so BulbaOS is not yet positioned as a production replacement for Ubuntu, Fedora, or Arch.</p>
+    <div class="hero-actions">
+      <a class="btn btn-primary" href="#download">Download v0.2.0</a>
+      <a class="btn btn-ghost" href="https://github.com/bulba-os/bulbaos/releases/tag/v0.2.0" rel="noopener">Release notes on GitHub</a>
+    </div>
+    <ul class="hero-facts">
+      <li><strong>bulb</strong> package manager</li>
+      <li><strong>btrfs</strong> · compress=zstd:15</li>
+      <li><strong>Smithay</strong> compositor</li>
+      <li>Own <strong>PK / KEK / db</strong> Secure Boot keys</li>
+    </ul>
+  </section>
+
+  <section id="download" class="section">
+    <h2>Download <span class="version">v0.2.0</span></h2>
+    <p class="section-lead">Both images are published as GitHub Release assets. Pick the UEFI image for modern machines with Secure Boot; pick the standard image for BIOS / legacy boot and Ventoy-tested live USB use.</p>
+    <div class="download-grid">
+      <article class="card download-card">
+        <h3>bulbaos-uefi.iso</h3>
+        <p class="size">1,824,927,744 bytes · 1.70 GiB</p>
+        <p>UEFI ISO with signed UKI boot. The verified default path: systemd-boot entry, installed system boots from its own <code>BulbaOS</code> NVRAM entry.</p>
+        <a class="btn btn-primary" href="https://github.com/bulba-os/bulbaos/releases/download/v0.2.0/bulbaos-uefi.iso" rel="noopener">Download UEFI ISO</a>
+        <p class="hash-label">SHA-256</p>
+        <code class="hash">43761e7b31718df2f2c78bbc615d7cc0cc27bc77515c50ea83ec4cc3bca7b919</code>
+      </article>
+      <article class="card download-card">
+        <h3>bulbaos.iso</h3>
+        <p class="size">1,636,366,336 bytes · 1.52 GiB</p>
+        <p>Standard live ISO (BIOS + UEFI fallback). Boots from USB directly or via Ventoy, both checked in QEMU.</p>
+        <a class="btn btn-primary" href="https://github.com/bulba-os/bulbaos/releases/download/v0.2.0/bulbaos.iso" rel="noopener">Download ISO</a>
+        <p class="hash-label">SHA-256</p>
+        <code class="hash">8d96b17155e726c311e6a1f8ebaaa6f8260e7107bc71eb0eae7ac1046cb625c8</code>
+      </article>
+    </div>
+    <div class="verify-box">
+      <h3>Verify your download</h3>
+      <pre><code>sha256sum bulbaos.iso bulbaos-uefi.iso</code></pre>
+      <p>Compare the output with the hashes above before writing the image to USB. If they differ, re-download — do not install from a mismatched image.</p>
+    </div>
+  </section>
+
+  <section id="features" class="section">
+    <h2>What is already in BulbaOS</h2>
+    <p class="section-lead">Everything below ships in v0.2.0. No hosted extras, no bundled third-party package universe — the system is built from Buildroot with a small, owned stack.</p>
+    <div class="features-grid">
+      <article class="card">
+        <p class="card-tag">Packages</p>
+        <h3><code>bulb</code> package manager</h3>
+        <p>Our own manager and <code>.bulb</code> format: search, install, remove, verify, sync. Repository indexes are ed25519-signed when a key is configured, recipes build in a bwrap sandbox, and a failed transaction rolls back on a best-effort basis. 43 recipes are in-tree today (9 official, 34 community).</p>
+      </article>
+      <article class="card">
+        <p class="card-tag">Boot security</p>
+        <h3>Own Secure Boot keys</h3>
+        <p>BulbaOS generates its own PK, KEK, and db keys. systemd-boot, the EFI-stub kernel, the UKI, live GRUB, and NVIDIA modules are signed and then checked with <code>sbverify</code> against the db certificate. This is not a shim — on a machine with Microsoft keys enrolled you enroll the BulbaOS certificates once.</p>
+      </article>
+      <article class="card">
+        <p class="card-tag">Filesystem</p>
+        <h3>btrfs, zstd:15</h3>
+        <p>The installer lays out GPT with a 512 MiB ESP, swap, and btrfs mounted as <code>@root</code> and <code>@home</code> with <code>noatime,compress=zstd:15,discard=async</code>. The layout is asserted by the install test, not just documented.</p>
+      </article>
+      <article class="card">
+        <p class="card-tag">Desktop</p>
+        <h3>Smithay compositor</h3>
+        <p><code>bulba-comp</code> is our Rust compositor on Smithay: DRM, seatd, libinput, xdg-shell and layer-shell, workspaces, focus, animations. The shell, settings, palette, installer, and first-boot OOBE are GTK4 + libadwaita.</p>
+      </article>
+      <article class="card">
+        <p class="card-tag">Live &amp; install</p>
+        <h3>Live ISO + GTK installer</h3>
+        <p>BIOS and UEFI live boot from CD image or Ventoy, NetworkManager DHCP, and a GTK installer that produces a system booting on its own. Current verified path: systemd-boot. The rEFInd variant does not yet reach a login prompt and is not the release default.</p>
+      </article>
+      <article class="card">
+        <p class="card-tag">Stack</p>
+        <h3>glibc · systemd · PipeWire</h3>
+        <p>A glibc 2.44 + systemd base from Buildroot, Linux 7.3.6, NetworkManager networking, and PipeWire / WirePlumber audio with ALSA and PulseAudio/JACK compatibility. Mesa (RADV/ANV), NVK, Zink, and the proprietary NVIDIA 620.73.04 userspace with the open kernel module are included; Zen Browser ships in the full image.</p>
+      </article>
+    </div>
+  </section>
+
+  <section id="install" class="section">
+    <h2>Install in three steps</h2>
+    <ol class="steps">
+      <li class="card step">
+        <p class="step-no">1</p>
+        <h3>Download and verify</h3>
+        <p>Grab <code>bulbaos-uefi.iso</code> (or <code>bulbaos.iso</code>) from the release above and check its SHA-256 against the hashes on this page with <code>sha256sum</code>.</p>
+      </li>
+      <li class="card step">
+        <p class="step-no">2</p>
+        <h3>Write it to USB and boot</h3>
+        <p>Copy the ISO to a USB stick — Ventoy is a tested way to boot it. Boot via UEFI; if Secure Boot is enabled with Microsoft keys, enroll the BulbaOS certificates when the live system offers it (they also remain on the ESP for manual enrollment).</p>
+      </li>
+      <li class="card step">
+        <p class="step-no">3</p>
+        <h3>Run the GTK installer</h3>
+        <p>From the live session, run the installer: GPT disk, 512 MiB ESP, swap, btrfs <code>@root</code> / <code>@home</code>, systemd-boot. Reboot into the installed system and finish the first-boot setup (OOBE): language, keyboard layout, time, network, account.</p>
+      </li>
+    </ol>
+    <p class="section-lead small">Known open items, stated plainly: real-hardware Secure Boot enrollment, NVK on RTX 50, and a black gap after DRM handoff are still being worked on. QEMU is the verified environment today.</p>
+  </section>
+
+  <section id="screenshots" class="section">
+    <h2>Screenshots</h2>
+    <div class="shots-placeholder">
+      <svg viewBox="0 0 64 48" role="img" aria-label="Placeholder illustration, not a screenshot" focusable="false"><rect x="4" y="6" width="56" height="34" rx="4" fill="none" stroke="#ee9736" stroke-width="3"/><circle cx="18" cy="18" r="4" fill="#ee9736"/><path d="M8 36l14-12 10 8 10-10 14 14" fill="none" stroke="#ee9736" stroke-width="3"/></svg>
+      <p><strong>Real captures pending.</strong> This site does not use mock UI images. Screenshots taken from an actual BulbaOS session (live ISO and installed desktop) will be published here as they are captured — see <code>assets/screenshots/README.md</code> in the site source.</p>
+    </div>
+  </section>
+</main>
+
+<footer class="site-footer">
+  <div class="footer-brand">
+    <svg class="brand-mark" viewBox="0 0 48 48" role="img" aria-label="BulbaOS potato logo" focusable="false"><ellipse cx="24" cy="26" rx="17" ry="20" fill="#ee9736"/><ellipse cx="18" cy="20" rx="3.2" ry="4.4" fill="#b96a18" opacity=".65"/><ellipse cx="30" cy="34" rx="2.6" ry="3.6" fill="#b96a18" opacity=".55"/><ellipse cx="28" cy="16" rx="2" ry="2.8" fill="#ffc773" opacity=".8"/></svg>
+    <span>BulbaOS 0.2.0</span>
+  </div>
+  <nav aria-label="Footer">
+    <a href="https://github.com/bulba-os" rel="noopener">github.com/bulba-os</a>
+    <a href="https://github.com/bulba-os/bulbaos" rel="noopener">bulba-os/bulbaos</a>
+    <a href="https://github.com/bulba-os/bulbaos/releases/tag/v0.2.0" rel="noopener">Release v0.2.0</a>
+  </nav>
+  <p class="footer-note">ISOs are hosted on GitHub Releases; <code>.bulb</code> packages are planned for BulbaOS’s own static HTTPS repo server. <code>bulbaos.org</code> is the planned home of this site (see <code>HOME_URL</code> in the OS image) once it is deployed. Development preview — see the status note above.</p>
+</footer>
+</body>
+</html>

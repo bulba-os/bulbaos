@@ -1,0 +1,8 @@
+# SAMPLE catalog set proving the bulba-i18n machinery. Not a shipped app.
+title = "Пример"
+welcome = "Добро пожаловать"
+greeting = "Здравствуйте, {}!"
+files_one = "{} файл"
+files_few = "{} файла"
+files_many = "{} файлов"
+files_other = "{} файла"

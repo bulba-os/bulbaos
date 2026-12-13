@@ -1,0 +1,7 @@
+# SAMPLE catalog set proving the bulba-i18n machinery. Not a shipped app.
+# Key parity is enforced by validate(): en is the reference locale.
+title = "Sample"
+welcome = "Welcome"
+greeting = "Hello, {}!"
+files_one = "{} file"
+files_other = "{} files"
