@@ -1,0 +1,14 @@
+# adwaita-audit reverify v2 — behaviour under false positives canonical exceptions
+
+1. CRITICAL FP2 Banner downgrade factually false Errata adwaita-canon-audit.md:144 claims pinned0.5.3/v1_4 "ships no AlertDialog/Banner/Dialog bindings" downgrades AdwBanner rows47/92/99 calls custom warning Box correct Registry libadwaita-0.5.3/src/auto/mod.rs:33-36 exports Banner under #[cfg(feature="v1_3")] Cargo.toml chains v1_4=["v1_3","ffi/v1_4"] all scope apps pin v1_4 AlertDialog grep=0 hits/no file no Dialog struct/file those two downgrades stand Banner prescriptions :47,92,99 must be restored Working tree already uses it de/bulba-installer/src/main.rs:461 adw::Banner::new(...).
+2. Toast preservation correct no overstatement Errata:144 markers:46-47 ("AdwToast stands") match registry toast.rs/toast_overlay.rs present ungated0.5.3 "exists in1.4" substantively true.
+3. Rows47/92 partial markings internally consistent premise wrong Row47 marker "AdwBanner downgraded; AdwToast stands" row92 "AdwBanner prescription only" cohere errata FP2 text both fall only finding1 Row99 wholly Banner downgrade falls too.
+4. FP1 complete v2:9 vs errata:138-140+row:59 marker undecorated/fullscreen (verified git show HEAD:de/bulba-shell/src/main.rs:1568-1576) no layer-shell comp fragments HeaderBar/PreferencesPage inapplicable lines60-64 stand 286-in-282 preserved via cited row64 not verbatim.
+5. FP3 substance complete citation slipped Errata:146-148 covers v2:9 (canonical PreferencesWindow ExpanderRow=style only AdwDialog alt=FP2) But errata:148 "(HEAD:247)" wrong git show HEAD grep finds PreferencesWindow only de/bulba-installer/src/main.rs:289 (builder289-293) :247 Advanced button.
+6. M1-M6 all addressed line-by-line v2:7 vs errata:156-161 M1 counts/shading/CSS divergence M2:226-228 M3 absence+:173 M4:491 vs installer:210 M5 spacing distribution/~44 padding/HEAD:853/HEAD:127 M6 margins:227-228+sites:320,440,452,868,956 No omissions.
+7. Verdicts/counts/pinned-tree note errata:136 faithfully carries v2:3,14.
+
+Agent: v2
+Status: ISSUES
+Evidence: Read v2(14 lines)+audit(161 lines) full wc -l161/14 Pin grep libadwaita0.5 v1_4 oobe/settings/center/installer Cargo.tomls Cargo.lock0.5.3 Registry greps Banner present (auto/banner.rs sys adw_banner_*×10 cfg v1_3) AlertDialog0 hits Dialog struct/file absent Toast files present ungated Python marker scan FP markers lines46,47,59,92,97,99,131 git show HEAD shell decorated/fullscreen1568-1576 PASS installer PreferencesWindow grep=289 only Read-only no edits no tests run.
+Issues: 1 FP2 Banner claim false restore Banner prescriptions (rows47 Banner alternative92 Banner clause99 whole row) fix:131/:144 "no Banner bindings"+"custom warning Box correct" keep AlertDialog/Dialog downgrades+Toast preservation. 2 Minor FP3 errata citation HEAD:247→HEAD:289-293 PreferencesWindow construction (247=button).

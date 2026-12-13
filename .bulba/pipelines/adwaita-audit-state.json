@@ -1,6 +1,6 @@
 {
   "task": "adwaita-canon-audit",
-  "stage": 2,
+  "stage": 3,
   "agents": {
     "i1": {
       "status": "done",
@@ -21,6 +21,11 @@
       "status": "done",
       "verdict": "PASS",
       "report": ".bulba/pipelines/adwaita-audit-f1.md"
+    },
+    "f2": {
+      "status": "pending",
+      "verdict": "",
+      "report": ""
     }
   }
 }

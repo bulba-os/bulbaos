@@ -22,6 +22,16 @@
       ]
     },
     {
+      "name": "fix2",
+      "parallel": false,
+      "agents": [
+        {
+          "id": "f2",
+          "angle": "restore Banner prescriptions fix FP3 citation"
+        }
+      ]
+    },
+    {
       "name": "verify",
       "parallel": true,
       "agents": [
