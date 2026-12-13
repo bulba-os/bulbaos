@@ -1,0 +1,7 @@
+# i18n-lib-ideal reverify v1 (post-CLDR-fix) — claims
+
+Findings none.
+Agent: v1
+Status: PASS
+Evidence: cargo test -p bulba-i18n26 passed0 failed0 ignored (parent e898e11 had25 +1 boundary no test removed 0 #[ignore]) cargo clippy -p bulba-i18n --all-targets exit0 no warnings cargo fmt --check clean CLDR50 chart (charts/50/supplemental/language_plural_rules.html) four prior mismatches hr cardinal one/few/other no many he one/two/other no many tr one n=1 vi one i=0 or n=1 Independent probe built crate n=0,1,2,3,5,10,11,21,100,101,111 matched all four (hr 0:other1:one2:few3:few5:other10:other11:other21:one100:other101:one111:other he 0:other1:one2:two3:other5:other10:other11:other21:other100:other101:other111:other tr only1:one vi0:one1:one rest:other) required_plural_suffixes hr["one","few","other"] he["one","two","other"] tr/vi["one","other"] 33-locale suffix consistency n=0..200000 (6,600,033 category checks) every produced category in locale required list pass FormatError offsets (UnknownPlaceholder6 UnclosedBrace2 UnmatchedBrace2 MissingArgument position3 found1) missing-key contract (t/t_checked/plural return key) RTL/bidi_isolate unchanged pass Tamper git diff f7503d1 -- de/bulba-i18n empty Reviewed delta e898e11..f7503d1 de/bulba-i18n/src/lib.rs only12 hunks confined plural rule enum/category/Hebrew arm/suffix table/rule table plus4 locale test corrections new boundary test suffix assertions No changes format catalog RTL persistence code.
+Issues: none
