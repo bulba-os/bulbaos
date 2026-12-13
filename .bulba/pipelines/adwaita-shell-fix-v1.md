@@ -1,0 +1,17 @@
+# adwaita-shell-fix v1 — claims against code tests tampering
+
+All fresh grep/read/rerun this session:
+- Named colors OK main:23 single SHELL_CSS region23-121 0 hex6/0 rgba(/0 font-size/0 letter-spacing whole-file #xxxxxx count1 test assert only main:1707 Injection main:1355-1378 window_bg←bg view/sidebar_bg←panel2 card/headerbar/popover_bg←panel all fg fields←fg borders←border accent_color+accent_bg_color←accent accent_fg_color←accent_fg_color() luminance0.2126R+0.7152G+0.0722B>165→black else white main:1329-1339 theme_selected_*←@accent_* DARK_CSS/LIGHT_CSS/replace_hex_colors0 hits.
+- Scheme route OK apply_color_scheme ForceLight/ForceDark main:1341-1346 called init1473 watch reload1402 adw::init():1450 then plain gtk::Application builder1451 provider STYLE_PROVIDER_PRIORITY_APPLICATION1479 Single stylesheet both schemes.
+- Text classes OK (≥6 spot-checks) tab label→caption(508) hostline→caption+dim-label(611-612) cc-mono→caption(694) clock→heading(885) brand→title-3(534) page header→title-2(449) user name→title-3(607) ws-title→heading(1134).
+- Icons OK all17 -symbolic names code present /usr/share/icons/Adwaita/symbolic/ (incl view-grid preferences-system utilities-terminal folder system-search window-close application-x-executable verified find/glob) Dock mappings990-1003 logos861/900(24px distinct) app_icon fallback chain948-972 application-x-executable-symbolic969 include_bytes/Pixbuf0 glyphs●/✕0.
+- Blur/dead CSS OK blur_enabled0 surfaces opaque named (@headerbar_bg_color topbar:29 @card_bg_color dock:66/control-center:42 @popover_bg_color spotlight:80 @window_bg_color overview:97) remaining alpha( hits alpha(@named,…) hovers/shadow only Dead classes .brand .metric .pill(standalone) .activities .overview-title .window-chip .pinned-title .cc-clock .cc-media .hint .clock(standalone) .cc-title .cc-sub .cc-tab-label .cc-toggle-label .cc-user-name .results cc-action all0 standalone hits suggested-action728.
+- Responsive OK set_size_request0 whole file .cc-sidebar min-width76px(43) .cc-content min-width280px(46) stack natural (set_hexpand(false)467-469) .ws-card min-width280px;min-height160px(98).
+- Spotlight OK centered halign Center+margin_top56(1023-1025) gtk::SearchEntry(1028) SelectionMode::Single(1035) prefix app_icon(app,16)(1066) first auto-selected(1081) Enter activates selected-or-first(1086-1092) grab_focus on show(1507) .result:selected accent styling(96).
+- Cargo OK de/bulba-shell/Cargo.toml:14 libadwaita={version="0.5",features=["v1_4"]} identical settings/oobe de/Cargo.lock diff exactly+1 libadwaita edge under bulba-shell.
+- Non-code discrepancies (resolve favor code no breakage) implementer/spawn claim6 shell tests/102 workspace/HEAD4 tests actual HEAD5 tests current7 (-1 obsolete palette_replacement_does_not_recurse deleted replace_hex_colors replaced stronger palette_css_… +accent_fg_… +icon_choice_… desktop-parser test extended+2 asserts none removed) Only removed assert diff obsolete one no weakened/skipped/deleted-justified-beyond-that asserts Main.rs diff+319/-353 (not claimed+233) QEMU gate not rerun (optional spawn all code checks done directly).
+
+Agent: v1
+Status: PASS
+Evidence: cargo test -p bulba-shell de/7 passed0 failed0 ignored (not6 finding above) cargo test --workspace de/ exit0 suites7+38+0+15+5+10+0+10+3+3+7+1+0=99 unit+4 doctests=103 passed (not102 shell+1 explains delta) cargo fmt --check -p bulba-shell clean Grep counts above (hex6=1 test-only SHELL_CSS region0/0/0/0 set_size_request0 DARK/LIGHT_CSS0 17/17 symbolic icons present disk) Disk48G free.
+Issues: none

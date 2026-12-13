@@ -1,6 +1,6 @@
 {
   "task": "fix-recipe-extract",
-  "stage": 1,
+  "stage": 2,
   "agents": {
     "i1": {
       "status": "done",
@@ -13,9 +13,9 @@
       "report": ".bulba/pipelines/fix-recipe-extract-v1.md"
     },
     "v2": {
-      "status": "pending",
-      "verdict": "",
-      "report": ""
+      "status": "done",
+      "verdict": "PASS",
+      "report": ".bulba/pipelines/fix-recipe-extract-v2.md"
     }
   }
 }

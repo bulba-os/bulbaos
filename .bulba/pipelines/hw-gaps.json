@@ -1,0 +1,12 @@
+{
+  "task": "hw-gaps-config",
+  "stages": [
+    {"name": "implement", "parallel": false, "agents": [
+      {"id": "i1", "angle": "enable XE MT7925 intel-ucode SOF fw bluetoothctl xfsprogs configure"}
+    ]},
+    {"name": "verify", "parallel": true, "agents": [
+      {"id": "v1", "angle": "claims against code tests tampering"},
+      {"id": "v2", "angle": "behaviour under module missing firmware prune interactions"}
+    ]}
+  ]
+}
