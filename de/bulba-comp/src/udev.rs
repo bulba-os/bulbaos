@@ -13,7 +13,10 @@ use crate::{
     drawing::*,
     render::*,
     shell::WindowElement,
-    state::{AnvilState, Backend, take_presentation_feedback, update_primary_scanout_output},
+    state::{
+        AnvilState, Backend, VrrState, take_presentation_feedback, update_primary_scanout_output,
+        vrr_state,
+    },
 };
 use crate::{
     shell::WindowRenderElement,
@@ -77,7 +80,9 @@ use smithay::{
         },
         drm::{
             Device as _,
-            control::{Device, Mode as DrmMode, ModeFlags, ModeTypeFlags, connector, crtc},
+            control::{
+                Device, Mode as DrmMode, ModeFlags, ModeTypeFlags, connector, crtc, property,
+            },
         },
         input::{DeviceCapability, Libinput},
         rustix::fs::OFlags,
@@ -232,11 +237,14 @@ struct UdevOutputId {
 /// the output user data so IPC `display-set` can modeset live.
 /// `specs` mirrors `drm_modes` with the interlaced flag read from the
 /// DRM flags before the Smithay `WlMode` conversion drops it.
+/// `vrr_enabled` is the compositor switch (on by default when the
+/// connector supports VRR), `vrr_supported` the connector capability.
 #[derive(Debug)]
 pub(crate) struct DisplayModes {
     specs: Vec<crate::ipc::ModeSpec>,
     drm_modes: Vec<DrmMode>,
     vrr_supported: bool,
+    vrr_enabled: bool,
 }
 
 fn spec_from_drm(mode: DrmMode) -> crate::ipc::ModeSpec {
@@ -280,25 +288,28 @@ fn pick_auto_id(
         .iter()
         .any(|m| (m.width, m.height) == native && !m.interlaced);
     let clock = |id: usize| clocks.get(id).copied().unwrap_or(u32::MAX);
-    specs.iter().enumerate().fold(None::<usize>, |best, (id, spec)| {
-        if (spec.width, spec.height) != native || (has_progressive && spec.interlaced) {
-            return best;
-        }
-        let better = match best {
-            None => true,
-            Some(b) => {
-                let best_spec = &specs[b];
-                spec.refresh_mhz > best_spec.refresh_mhz
-                    || (spec.refresh_mhz == best_spec.refresh_mhz
-                        && match (id == preferred_id, b == preferred_id) {
-                            (true, false) => true,
-                            (false, true) => false,
-                            _ => clock(id) < clock(b),
-                        })
+    specs
+        .iter()
+        .enumerate()
+        .fold(None::<usize>, |best, (id, spec)| {
+            if (spec.width, spec.height) != native || (has_progressive && spec.interlaced) {
+                return best;
             }
-        };
-        Some(if better { id } else { best.unwrap() })
-    })
+            let better = match best {
+                None => true,
+                Some(b) => {
+                    let best_spec = &specs[b];
+                    spec.refresh_mhz > best_spec.refresh_mhz
+                        || (spec.refresh_mhz == best_spec.refresh_mhz
+                            && match (id == preferred_id, b == preferred_id) {
+                                (true, false) => true,
+                                (false, true) => false,
+                                _ => clock(id) < clock(b),
+                            })
+                }
+            };
+            Some(if better { id } else { best.unwrap() })
+        })
 }
 
 /// Initial mode pick (M04 one pinned mode per stage), precedence v2:
@@ -338,8 +349,7 @@ fn pick_initial_mode(
                 Some((_, best_refresh, best_interlaced)) => {
                     // Progressive beats interlaced outright; then refresh.
                     (!spec.interlaced && best_interlaced)
-                        || (spec.interlaced == best_interlaced
-                            && spec.refresh_mhz > best_refresh)
+                        || (spec.interlaced == best_interlaced && spec.refresh_mhz > best_refresh)
                 }
             };
             if better {
@@ -376,6 +386,37 @@ fn current_framebuffer_size() -> Option<(i32, i32)> {
     parse_virtual_size(&text)
 }
 
+/// Default output scale from the EDID physical size and the chosen
+/// mode's pixel size. 96 DPI is scale 1.0; panels above 120 DPI are
+/// scaled by `dpi / 96`, quantized to quarter steps and clamped to
+/// [1.0, 2.0]. Missing EDID dimensions (projectors, virtual outputs)
+/// keep 1.0. A saved display.conf scale always wins at the call site.
+fn default_output_scale(mode_px: (i32, i32), physical_mm: (u32, u32)) -> f64 {
+    let (width_px, height_px) = mode_px;
+    let (width_mm, height_mm) = physical_mm;
+    if width_px <= 0 || height_px <= 0 || width_mm == 0 || height_mm == 0 {
+        return 1.0;
+    }
+    let diagonal_px = f64::hypot(width_px as f64, height_px as f64);
+    let diagonal_in = f64::hypot(width_mm as f64, height_mm as f64) / 25.4;
+    let dpi = diagonal_px / diagonal_in;
+    if dpi <= 120.0 {
+        return 1.0;
+    }
+    ((dpi / 96.0 * 4.0).round() / 4.0).clamp(1.0, 2.0)
+}
+
+/// Highest offered connector BPC at or below 10: deep color without
+/// the bandwidth of 12/16 bpc. `None` when nothing usable is offered
+/// and the caller keeps the kernel default.
+fn pick_bpc(offered: &[u32]) -> Option<u32> {
+    offered
+        .iter()
+        .copied()
+        .filter(|bpc| (6..=10).contains(bpc))
+        .max()
+}
+
 pub struct UdevData {
     pub session: LibSeatSession,
     dh: DisplayHandle,
@@ -395,6 +436,9 @@ pub struct UdevData {
     /// True between PauseSession and ActivateSession (VT switch / suspend
     /// gap). DeviceInactive renders are uncounted only while paused.
     session_paused: bool,
+    /// An activity wake-up render is already queued; coalesces a burst
+    /// of commits/input into one render pass.
+    wake_scheduled: bool,
 }
 
 impl UdevData {
@@ -481,17 +525,46 @@ impl Backend for UdevData {
         }
     }
 
+    fn on_activity(&mut self, handle: &LoopHandle<'static, AnvilState<UdevData>>) {
+        for backend in self.backends.values_mut() {
+            for surface in backend.surfaces.values_mut() {
+                surface.pending_activity = true;
+            }
+        }
+        if self.wake_scheduled
+            || self
+                .backends
+                .values()
+                .all(|backend| backend.surfaces.is_empty())
+        {
+            return;
+        }
+        self.wake_scheduled = true;
+        let _ = handle.insert_idle(|state| {
+            state.backend_data.wake_scheduled = false;
+            state.render_all();
+        });
+    }
+
     fn display_entries(&self, outputs: &[Output]) -> Vec<crate::ipc::DisplayEntry> {
         outputs
             .iter()
             .map(|output| {
                 let modes = output.user_data().get::<DisplayModes>();
-                let vrr = modes.is_some_and(|modes| modes.vrr_supported);
+                // Full VRR state (on/off/unsupported) for the readout;
+                // the wire still carries only the support bool until
+                // the ipc.rs follow-up renders the label.
+                let vrr = modes.map_or(VrrState::Unsupported, |modes| {
+                    vrr_state(modes.vrr_supported, modes.vrr_enabled)
+                });
+                let vrr_supported = vrr != VrrState::Unsupported;
                 match modes {
-                    Some(modes) => {
-                        crate::ipc::entry_from_output_with_modes(output, vrr, &modes.specs)
-                    }
-                    None => crate::ipc::entry_from_output(output, vrr),
+                    Some(modes) => crate::ipc::entry_from_output_with_modes(
+                        output,
+                        vrr_supported,
+                        &modes.specs,
+                    ),
+                    None => crate::ipc::entry_from_output(output, vrr_supported),
                 }
             })
             .collect()
@@ -547,6 +620,7 @@ impl Backend for UdevData {
             .drm_output
             .with_compositor(|compositor| compositor.use_mode(drm_mode))
             .map_err(|err| format!("modeset failed: {err:?}"))?;
+        surface.pending_activity = true;
         output.change_current_state(Some(wl_mode), None, scale, None);
         let _ = handle.insert_idle(move |state| {
             state.render_surface(device_id, crtc, state.clock.now());
@@ -609,7 +683,10 @@ pub fn run_udev() {
                 return;
             }
         };
-        match candidates.into_iter().find_map(|x| DrmNode::from_path(x).ok()) {
+        match candidates
+            .into_iter()
+            .find_map(|x| DrmNode::from_path(x).ok())
+        {
             Some(node) => node,
             None => {
                 error!("No GPU found on seat {}", session.seat());
@@ -652,6 +729,7 @@ pub fn run_udev() {
         keyboards: Vec::new(),
         splash: crate::splash::Splash::new(),
         session_paused: false,
+        wake_scheduled: false,
     };
     let mut state = AnvilState::init(display, event_loop.handle(), data, true);
 
@@ -673,7 +751,10 @@ pub fn run_udev() {
         state.backend_data.session.clone().into(),
     );
     if let Err(err) = libinput_context.udev_assign_seat(&state.seat_name) {
-        error!("Failed to assign libinput seat {}: {:?}", state.seat_name, err);
+        error!(
+            "Failed to assign libinput seat {}: {:?}",
+            state.seat_name, err
+        );
         return;
     }
     let libinput_backend = LibinputInputBackend::new(libinput_context.clone());
@@ -681,22 +762,33 @@ pub fn run_udev() {
     /*
      * Bind all our objects that get driven by the event loop
      */
-    if let Err(err) = event_loop.handle().insert_source(libinput_backend, move |mut event, _, data| {
-        let dh = data.backend_data.dh.clone();
-        if let InputEvent::DeviceAdded { device } = &mut event {
-            if device.has_capability(DeviceCapability::Keyboard) {
-                if let Some(led_state) = data.seat.get_keyboard().map(|keyboard| keyboard.led_state()) {
-                    device.led_update(led_state.into());
+    if let Err(err) =
+        event_loop
+            .handle()
+            .insert_source(libinput_backend, move |mut event, _, data| {
+                let dh = data.backend_data.dh.clone();
+                if let InputEvent::DeviceAdded { device } = &mut event {
+                    if device.has_capability(DeviceCapability::Keyboard) {
+                        if let Some(led_state) = data
+                            .seat
+                            .get_keyboard()
+                            .map(|keyboard| keyboard.led_state())
+                        {
+                            device.led_update(led_state.into());
+                        }
+                        data.backend_data.keyboards.push(device.clone());
+                    }
+                } else if let InputEvent::DeviceRemoved { ref device } = event
+                    && device.has_capability(DeviceCapability::Keyboard)
+                {
+                    data.backend_data.keyboards.retain(|item| item != device);
                 }
-                data.backend_data.keyboards.push(device.clone());
-            }
-        } else if let InputEvent::DeviceRemoved { ref device } = event
-            && device.has_capability(DeviceCapability::Keyboard)
-        {
-            data.backend_data.keyboards.retain(|item| item != device);
-        }
-        data.process_input_event(&dh, event)
-    }) {
+                data.process_input_event(&dh, event);
+                // Input may change what is on screen (cursor, focus,
+                // workspace): wake the parked repaint loop.
+                data.backend_data.on_activity(&data.handle);
+            })
+    {
         error!("Failed to register libinput source: {:?}", err);
         return;
     }
@@ -718,6 +810,12 @@ pub fn run_udev() {
                     backend.active_leases.clear();
                     if let Some(lease_global) = backend.leasing_global.as_mut() {
                         lease_global.suspend();
+                    }
+                    // The queued frame's vblank will not be delivered while
+                    // paused; drop the in-flight marker so the resume render
+                    // is not skipped.
+                    for surface in backend.surfaces.values_mut() {
+                        surface.frame_pending = false;
                     }
                 }
             }
@@ -772,7 +870,8 @@ pub fn run_udev() {
                         // the post-reactivation call that fakes damage
                         // until a frame is queued.
                         let mut forced = 0usize;
-                        for surface in backend.surfaces.values() {
+                        for surface in backend.surfaces.values_mut() {
+                            surface.pending_activity = true;
                             match surface.drm_output.with_compositor(|compositor| compositor.reset_state()) {
                                 Ok(()) => forced += 1,
                                 Err(err) => warn!(?err, ?node, "reset_state after activate failed; next frame may be skipped as undamaged"),
@@ -904,7 +1003,11 @@ pub fn run_udev() {
     let shm_formats = match state.backend_data.gpus.single_renderer(&renderer_node) {
         Ok(renderer) => renderer.shm_formats(),
         Err(err) => {
-            error!(?err, ?renderer_node, "No renderer for shm formats; exiting so session can retry");
+            error!(
+                ?err,
+                ?renderer_node,
+                "No renderer for shm formats; exiting so session can retry"
+            );
             return;
         }
     };
@@ -914,7 +1017,11 @@ pub fn run_udev() {
     let mut renderer = match state.backend_data.gpus.single_renderer(&renderer_node) {
         Ok(renderer) => renderer,
         Err(err) => {
-            error!(?err, ?renderer_node, "No usable renderer at startup; exiting so session can retry");
+            error!(
+                ?err,
+                ?renderer_node,
+                "No usable renderer at startup; exiting so session can retry"
+            );
             return;
         }
     };
@@ -922,8 +1029,21 @@ pub fn run_udev() {
     #[cfg(feature = "debug")]
     {
         #[allow(deprecated)]
-        let fps_texture = image::io::Reader::with_format(std::io::Cursor::new(FPS_NUMBERS_PNG), image::ImageFormat::Png).decode().ok().and_then(|fps_image| {
-            renderer.import_memory(&fps_image.to_rgba8(), Fourcc::Abgr8888, (fps_image.width() as i32, fps_image.height() as i32).into(), false).ok()
+        let fps_texture = image::io::Reader::with_format(
+            std::io::Cursor::new(FPS_NUMBERS_PNG),
+            image::ImageFormat::Png,
+        )
+        .decode()
+        .ok()
+        .and_then(|fps_image| {
+            renderer
+                .import_memory(
+                    &fps_image.to_rgba8(),
+                    Fourcc::Abgr8888,
+                    (fps_image.width() as i32, fps_image.height() as i32).into(),
+                    false,
+                )
+                .ok()
         });
         match fps_texture {
             Some(fps_texture) => {
@@ -952,13 +1072,17 @@ pub fn run_udev() {
 
     // init dmabuf support with format list from our primary gpu
     let dmabuf_formats = renderer.dmabuf_formats();
-    let default_feedback = match DmabufFeedbackBuilder::new(primary_gpu.dev_id(), dmabuf_formats).build() {
-        Ok(feedback) => feedback,
-        Err(err) => {
-            error!(?err, "Failed to build default dmabuf feedback; exiting so session can retry");
-            return;
-        }
-    };
+    let default_feedback =
+        match DmabufFeedbackBuilder::new(primary_gpu.dev_id(), dmabuf_formats).build() {
+            Ok(feedback) => feedback,
+            Err(err) => {
+                error!(
+                    ?err,
+                    "Failed to build default dmabuf feedback; exiting so session can retry"
+                );
+                return;
+            }
+        };
     let mut dmabuf_state = DmabufState::new();
     let global = dmabuf_state.create_global_with_default_feedback::<AnvilState<UdevData>>(
         &display_handle,
@@ -1004,7 +1128,9 @@ pub fn run_udev() {
         }
     }
 
-    if let Err(err) = event_loop.handle().insert_source(udev_backend, move |event, _, data| match event {
+    if let Err(err) = event_loop
+        .handle()
+        .insert_source(udev_backend, move |event, _, data| match event {
             UdevEvent::Added { device_id, path } => {
                 if let Err(err) = DrmNode::from_dev_id(device_id)
                     .map_err(DeviceAddError::DrmNode)
@@ -1023,7 +1149,8 @@ pub fn run_udev() {
                     data.device_removed(node)
                 }
             }
-        }) {
+        })
+    {
         error!("Failed to register udev source: {:?}", err);
         return;
     }
@@ -1061,7 +1188,13 @@ impl DrmLeaseHandler for AnvilState<UdevData> {
         // calls this for nodes whose lease global we advertised (created in
         // device_added; disabled in device_removed before the backend drops).
         // ponytail: panic only if that invariant is broken internally.
-        self.backend_data.backends.get_mut(&node).unwrap().leasing_global.as_mut().unwrap()
+        self.backend_data
+            .backends
+            .get_mut(&node)
+            .unwrap()
+            .leasing_global
+            .as_mut()
+            .unwrap()
     }
 
     fn lease_request(
@@ -1118,14 +1251,20 @@ impl DrmLeaseHandler for AnvilState<UdevData> {
     fn new_active_lease(&mut self, node: DrmNode, lease: DrmLease) {
         match self.backend_data.backends.get_mut(&node) {
             Some(backend) => backend.active_leases.push(lease),
-            None => warn!(?node, "new_active_lease for unknown backend; dropping lease"),
+            None => warn!(
+                ?node,
+                "new_active_lease for unknown backend; dropping lease"
+            ),
         }
     }
 
     fn lease_destroyed(&mut self, node: DrmNode, lease: u32) {
         match self.backend_data.backends.get_mut(&node) {
             Some(backend) => backend.active_leases.retain(|l| l.id() != lease),
-            None => warn!(?node, lease, "lease_destroyed for unknown backend; ignoring"),
+            None => warn!(
+                ?node,
+                lease, "lease_destroyed for unknown backend; ignoring"
+            ),
         }
     }
 }
@@ -1168,6 +1307,13 @@ struct SurfaceData {
     renderer_retry_attempts: u8,
     last_presentation_time: Option<Time<Monotonic>>,
     vblank_throttle_timer: Option<RegistrationToken>,
+    /// A frame is queued and waiting for its vblank: rendering again now
+    /// would overwrite it, so wake-up renders wait for `frame_finish`.
+    frame_pending: bool,
+    /// Commit/input activity since the last render decision. An empty
+    /// frame only re-arms the repaint loop while this is set
+    /// (`render::should_schedule_next_frame`).
+    pending_activity: bool,
 }
 
 impl Drop for SurfaceData {
@@ -1264,10 +1410,23 @@ fn get_surface_dmabuf_feedback(
 
     let builder = DmabufFeedbackBuilder::new(primary_gpu.dev_id(), primary_formats);
     let render_feedback = if let Some(render_node) = render_node {
-        match builder.clone().add_preference_tranche(render_node.dev_id(), zwp_linux_dmabuf_feedback_v1::TrancheFlags::Sampling, render_formats.clone(), 3u32..=6).build() {
+        match builder
+            .clone()
+            .add_preference_tranche(
+                render_node.dev_id(),
+                zwp_linux_dmabuf_feedback_v1::TrancheFlags::Sampling,
+                render_formats.clone(),
+                3u32..=6,
+            )
+            .build()
+        {
             Ok(feedback) => feedback,
             Err(err) => {
-                warn!(?err, ?render_node, "dmabuf render feedback build failed; no per-surface feedback");
+                warn!(
+                    ?err,
+                    ?render_node,
+                    "dmabuf render feedback build failed; no per-surface feedback"
+                );
                 return None;
             }
         }
@@ -1275,7 +1434,10 @@ fn get_surface_dmabuf_feedback(
         match builder.clone().build() {
             Ok(feedback) => feedback,
             Err(err) => {
-                warn!(?err, "dmabuf render feedback build failed; no per-surface feedback");
+                warn!(
+                    ?err,
+                    "dmabuf render feedback build failed; no per-surface feedback"
+                );
                 return None;
             }
         }
@@ -1283,7 +1445,10 @@ fn get_surface_dmabuf_feedback(
     let scanout_dev_id = match surface.device_fd().dev_id() {
         Ok(dev_id) => dev_id,
         Err(err) => {
-            warn!(?err, "dmabuf scanout feedback: surface device dev_id query failed; no per-surface feedback");
+            warn!(
+                ?err,
+                "dmabuf scanout feedback: surface device dev_id query failed; no per-surface feedback"
+            );
             return None;
         }
     };
@@ -1295,11 +1460,20 @@ fn get_surface_dmabuf_feedback(
             planes_formats,
             4u32..=6,
         )
-        .add_preference_tranche(scanout_node.dev_id(), zwp_linux_dmabuf_feedback_v1::TrancheFlags::Sampling, render_formats, 4u32..=6);
+        .add_preference_tranche(
+            scanout_node.dev_id(),
+            zwp_linux_dmabuf_feedback_v1::TrancheFlags::Sampling,
+            render_formats,
+            4u32..=6,
+        );
     let scanout_feedback = match scanout_feedback.build() {
         Ok(feedback) => feedback,
         Err(err) => {
-            warn!(?err, ?scanout_node, "dmabuf scanout feedback build failed; no per-surface feedback");
+            warn!(
+                ?err,
+                ?scanout_node,
+                "dmabuf scanout feedback build failed; no per-surface feedback"
+            );
             return None;
         }
     };
@@ -1404,7 +1578,11 @@ impl AnvilState<UdevData> {
         } else {
             SUPPORTED_FORMATS
         };
-        let mut renderer = self.backend_data.gpus.single_renderer(&render_node.unwrap_or(self.backend_data.primary_gpu)).map_err(|_| DeviceAddError::RendererMissing)?;
+        let mut renderer = self
+            .backend_data
+            .gpus
+            .single_renderer(&render_node.unwrap_or(self.backend_data.primary_gpu))
+            .map_err(|_| DeviceAddError::RendererMissing)?;
         let render_formats = renderer
             .as_mut()
             .egl_context()
@@ -1470,7 +1648,12 @@ impl AnvilState<UdevData> {
         let mut renderer = match self.backend_data.gpus.single_renderer(&render_node) {
             Ok(renderer) => renderer,
             Err(err) => {
-                warn!(?err, ?render_node, ?node, "no renderer for connector; skipping setup (retried on next device scan)");
+                warn!(
+                    ?err,
+                    ?render_node,
+                    ?node,
+                    "no renderer for connector; skipping setup (retried on next device scan)"
+                );
                 return;
             }
         };
@@ -1536,8 +1719,11 @@ impl AnvilState<UdevData> {
         } else {
             // Specs carry DRM interlace flags (read before the wl_mode
             // conversion); reused for the saved match and user data.
-            let specs: Vec<crate::ipc::ModeSpec> =
-                connector.modes().iter().map(|mode| spec_from_drm(*mode)).collect();
+            let specs: Vec<crate::ipc::ModeSpec> = connector
+                .modes()
+                .iter()
+                .map(|mode| spec_from_drm(*mode))
+                .collect();
             // Pick precedence (M04 v2): saved display.conf choice for
             // this EDID identity (nearest advertised mode within
             // tolerance via `find_mode`) > the CRTC current mode
@@ -1579,33 +1765,50 @@ impl AnvilState<UdevData> {
                 preferred_id,
                 &clocks,
             );
-            let scale = match &saved_match {
-                Some((_, saved_scale)) => saved_scale.map(OutputScale::Fractional),
-                None => Some(OutputScale::Fractional(1.0)),
-            };
             let saved_hit = saved_match.is_some();
 
             let Some(&drm_mode) = connector.modes().get(mode_id) else {
-                warn!(?node, "connector {} has no modes yet; skipping until EDID arrives", output_name);
+                warn!(
+                    ?node,
+                    "connector {} has no modes yet; skipping until EDID arrives", output_name
+                );
                 return;
             };
             let wl_mode = WlMode::from(drm_mode);
+            let (phys_w, phys_h) = connector.size().unwrap_or((0, 0));
+            // Saved display.conf scale wins; otherwise derive the
+            // default from EDID DPI so HiDPI panels are scaled out of
+            // the box. Fractional scales are rounded up for wl_output
+            // clients (Smithay Scale docs); wp_fractional_scale is
+            // advertised from state.rs, so fractional-aware clients
+            // get the exact value.
+            let scale = match &saved_match {
+                Some((_, Some(saved_scale))) => OutputScale::Fractional(*saved_scale),
+                _ => OutputScale::Fractional(default_output_scale(
+                    (wl_mode.size.w, wl_mode.size.h),
+                    (phys_w, phys_h),
+                )),
+            };
             info!(
-                "mode-selected {} {} modes={} saved={} source={} current={}",
+                "mode-selected {} {} modes={} saved={} source={} current={} scale={} physical={}x{}mm",
                 output_name,
                 specs
                     .get(mode_id)
                     .map(|spec| crate::ipc::format_mode(*spec))
-                    .unwrap_or_else(|| crate::ipc::format_mode(crate::ipc::ModeSpec::from_wl(wl_mode))),
+                    .unwrap_or_else(|| crate::ipc::format_mode(crate::ipc::ModeSpec::from_wl(
+                        wl_mode
+                    ))),
                 connector.modes().len(),
                 saved_hit,
                 source,
                 current_spec
                     .map(|spec| crate::ipc::format_mode(spec))
                     .unwrap_or_else(|| "none".into()),
+                scale.fractional_scale(),
+                phys_w,
+                phys_h,
             );
 
-            let (phys_w, phys_h) = connector.size().unwrap_or((0, 0));
             let output = Output::new(
                 output_name,
                 PhysicalProperties {
@@ -1618,14 +1821,20 @@ impl AnvilState<UdevData> {
             );
             let global = output.create_global::<AnvilState<UdevData>>(&self.display_handle);
 
-            let x = self.space.outputs().fold(0, |acc, o| acc + self.space.output_geometry(o).map(|geo| geo.size.w).unwrap_or(0));
+            let x = self.space.outputs().fold(0, |acc, o| {
+                acc + self
+                    .space
+                    .output_geometry(o)
+                    .map(|geo| geo.size.w)
+                    .unwrap_or(0)
+            });
             let position = (x, 0).into();
 
             output.set_preferred(wl_mode);
             for mode in connector.modes() {
                 output.add_mode(WlMode::from(*mode));
             }
-            output.change_current_state(Some(wl_mode), None, scale, Some(position));
+            output.change_current_state(Some(wl_mode), None, Some(scale), Some(position));
             self.space.map_output(&output, position);
 
             output.user_data().insert_if_missing(|| UdevOutputId {
@@ -1686,17 +1895,105 @@ impl AnvilState<UdevData> {
                 }
             };
 
+            // VRR: on by default when the connector supports it. The
+            // saved display.conf `vrr=off` opt-out is an ipc.rs parse
+            // follow-up (see the pipeline report).
             let vrr_supported = matches!(
-                drm_output.with_compositor(|compositor| {
-                    compositor.vrr_supported(connector.handle())
-                }),
+                drm_output
+                    .with_compositor(|compositor| { compositor.vrr_supported(connector.handle()) }),
                 Ok(VrrSupport::Supported | VrrSupport::RequiresModeset)
+            );
+            let vrr_enabled = if vrr_supported {
+                match drm_output.with_compositor(|compositor| compositor.use_vrr(true)) {
+                    Ok(()) => true,
+                    Err(err) => {
+                        warn!(
+                            ?err,
+                            "output {} vrr enable failed; staying off",
+                            output.name()
+                        );
+                        false
+                    }
+                }
+            } else {
+                false
+            };
+            info!(
+                "output {} vrr {}",
+                output.name(),
+                vrr_state(vrr_supported, vrr_enabled).label()
             );
             output.user_data().insert_if_missing(|| DisplayModes {
                 specs,
                 drm_modes: connector.modes().to_vec(),
                 vrr_supported,
+                vrr_enabled,
             });
+
+            // Deep color: log the chosen scanout format once and lift the
+            // connector BPC cap to the best value <= 10 the property
+            // offers (the next atomic commit applies it). Failures only
+            // log; the kernel default stays.
+            let scanout_format = drm_output.format();
+            info!("output {} scanout format {}", output.name(), scanout_format);
+            // Re-borrow the device: the pre-init borrow above cannot live
+            // across the output manager lock.
+            let drm_device = device.drm_output_manager.device();
+            let max_bpc =
+                drm_device
+                    .get_properties(connector.handle())
+                    .ok()
+                    .and_then(|properties| {
+                        properties.into_iter().find_map(|(handle, _)| {
+                            let info = drm_device.get_property(handle).ok()?;
+                            let name = info.name().to_str().ok()?;
+                            if name != "max bpc" && name != "max_bpc" {
+                                return None;
+                            }
+                            let offered: Vec<u32> = match info.value_type() {
+                                property::ValueType::UnsignedRange(min, max) => {
+                                    (min..=max.min(16)).map(|value| value as u32).collect()
+                                }
+                                property::ValueType::Enum(values) => values
+                                    .values()
+                                    .0
+                                    .iter()
+                                    .map(|value| *value as u32)
+                                    .collect(),
+                                _ => Vec::new(),
+                            };
+                            Some((handle, offered))
+                        })
+                    });
+            match max_bpc {
+                Some((handle, offered)) => match pick_bpc(&offered) {
+                    Some(bpc) => {
+                        match drm_device.set_property(connector.handle(), handle, bpc.into()) {
+                            Ok(()) => info!(
+                                "output {} max bpc {} (offered {:?})",
+                                output.name(),
+                                bpc,
+                                offered
+                            ),
+                            Err(err) => warn!(
+                                ?err,
+                                "output {} max bpc {} rejected; keeping the kernel default",
+                                output.name(),
+                                bpc
+                            ),
+                        }
+                    }
+                    None => info!(
+                        "output {} max bpc offers {:?}; keeping 8",
+                        output.name(),
+                        offered
+                    ),
+                },
+                None => info!(
+                    "output {} has no max bpc property; keeping 8",
+                    output.name()
+                ),
+            }
 
             let disable_direct_scanout = std::env::var("ANVIL_DISABLE_DIRECT_SCANOUT").is_ok();
 
@@ -1729,6 +2026,9 @@ impl AnvilState<UdevData> {
                 renderer_retry_attempts: 0,
                 last_presentation_time: None,
                 vblank_throttle_timer: None,
+                frame_pending: false,
+                // The kick-off render below must keep the loop armed.
+                pending_activity: true,
             };
 
             device.surfaces.insert(crtc, surface);
@@ -1770,7 +2070,12 @@ impl AnvilState<UdevData> {
         let mut renderer = match self.backend_data.gpus.single_renderer(&render_node) {
             Ok(renderer) => renderer,
             Err(err) => {
-                warn!(?err, ?render_node, ?node, "no renderer on disconnect; skipping modifier restore");
+                warn!(
+                    ?err,
+                    ?render_node,
+                    ?node,
+                    "no renderer on disconnect; skipping modifier restore"
+                );
                 return;
             }
         };
@@ -1957,13 +2262,21 @@ impl AnvilState<UdevData> {
                 sequence: seq,
                 time: DrmEventTime::Monotonic(throttled_time),
             };
-            let timer_token = match self.handle.insert_source(Timer::from_duration(vblank_remaining_time), move |_, _, data| {
-                data.frame_finish(dev_id, crtc, &mut Some(throttled_metadata));
-                TimeoutAction::Drop
-            }) {
+            let timer_token = match self.handle.insert_source(
+                Timer::from_duration(vblank_remaining_time),
+                move |_, _, data| {
+                    data.frame_finish(dev_id, crtc, &mut Some(throttled_metadata));
+                    TimeoutAction::Drop
+                },
+            ) {
                 Ok(token) => token,
                 Err(err) => {
-                    warn!(?err, ?dev_id, ?crtc, "failed to register vblank throttle timer; dropping throttled frame");
+                    warn!(
+                        ?err,
+                        ?dev_id,
+                        ?crtc,
+                        "failed to register vblank throttle timer; dropping throttled frame"
+                    );
                     return;
                 }
             };
@@ -1976,10 +2289,16 @@ impl AnvilState<UdevData> {
             .drm_output
             .frame_submitted()
             .map_err(Into::<SwapBuffersError>::into);
+        let presented = submit_result.is_ok();
+        surface.frame_pending = false;
+        let pending_activity = std::mem::take(&mut surface.pending_activity);
 
         let schedule_render = match submit_result {
             Ok(user_data) => {
-                reset_attempt_counters(&mut surface.context_lost_attempts, &mut surface.renderer_retry_attempts);
+                reset_attempt_counters(
+                    &mut surface.context_lost_attempts,
+                    &mut surface.renderer_retry_attempts,
+                );
                 device_backend.device_inactive_attempts = 0;
                 // Frame committed: backend recovered. Clear the pending
                 // failed-activate flag so later DeviceInactive renders
@@ -2015,32 +2334,65 @@ impl AnvilState<UdevData> {
                         })) if source.kind() == io::ErrorKind::PermissionDenied
                     ),
                     SwapBuffersError::ContextLost(err) => {
-                        let test_failed = matches!(err.downcast_ref::<DrmError>(), Some(DrmError::TestFailed(_)));
+                        let test_failed = matches!(
+                            err.downcast_ref::<DrmError>(),
+                            Some(DrmError::TestFailed(_))
+                        );
                         match context_lost_action(surface.context_lost_attempts) {
                             ContextLostAction::SurfaceResetReschedule => {
-                                warn!(?err, test_failed, ?dev_id, ?crtc, "context lost at frame submit; per-surface reset + fresh buffers (no connector blank)");
-                                if let Err(reset_err) = surface.drm_output.with_compositor(|compositor| compositor.reset_state()) {
-                                    warn!(?reset_err, "per-surface reset_state failed at frame submit");
+                                warn!(
+                                    ?err,
+                                    test_failed,
+                                    ?dev_id,
+                                    ?crtc,
+                                    "context lost at frame submit; per-surface reset + fresh buffers (no connector blank)"
+                                );
+                                if let Err(reset_err) = surface
+                                    .drm_output
+                                    .with_compositor(|compositor| compositor.reset_state())
+                                {
+                                    warn!(
+                                        ?reset_err,
+                                        "per-surface reset_state failed at frame submit"
+                                    );
                                 }
                                 surface.drm_output.reset_buffers();
-                                surface.context_lost_attempts = surface.context_lost_attempts.saturating_add(1);
+                                surface.context_lost_attempts =
+                                    surface.context_lost_attempts.saturating_add(1);
                                 true
                             }
                             ContextLostAction::DeviceResetReschedule => {
-                                error!(?err, test_failed, ?dev_id, ?crtc, "context lost persists after surface reset; last-resort device reset (blank until next flip)");
-                                surface.context_lost_attempts = surface.context_lost_attempts.saturating_add(1);
+                                error!(
+                                    ?err,
+                                    test_failed,
+                                    ?dev_id,
+                                    ?crtc,
+                                    "context lost persists after surface reset; last-resort device reset (blank until next flip)"
+                                );
+                                surface.context_lost_attempts =
+                                    surface.context_lost_attempts.saturating_add(1);
                                 match device_backend.drm_output_manager.device_mut().reset_state() {
                                     Ok(()) => true,
                                     Err(reset_err) => {
-                                        error!(?reset_err, "device reset_state failed; exiting compositor cleanly so session can relaunch");
+                                        error!(
+                                            ?reset_err,
+                                            "device reset_state failed; exiting compositor cleanly so session can relaunch"
+                                        );
                                         self.running.store(false, Ordering::SeqCst);
                                         false
                                     }
                                 }
                             }
                             ContextLostAction::ExitClean => {
-                                error!(?err, test_failed, ?dev_id, ?crtc, "context lost persists after device reset; exiting compositor cleanly so session can relaunch");
-                                surface.context_lost_attempts = surface.context_lost_attempts.saturating_add(1);
+                                error!(
+                                    ?err,
+                                    test_failed,
+                                    ?dev_id,
+                                    ?crtc,
+                                    "context lost persists after device reset; exiting compositor cleanly so session can relaunch"
+                                );
+                                surface.context_lost_attempts =
+                                    surface.context_lost_attempts.saturating_add(1);
                                 self.running.store(false, Ordering::SeqCst);
                                 false
                             }
@@ -2051,6 +2403,18 @@ impl AnvilState<UdevData> {
         };
 
         if schedule_render {
+            // Park the repaint loop when the last frame was presented and
+            // nothing happened since: the next commit/input wakes it via
+            // `on_activity`. Errors and an active splash keep polling.
+            let splash_active = self
+                .backend_data
+                .splash
+                .as_ref()
+                .is_some_and(|splash| splash.is_active());
+            if presented && !should_schedule_next_frame(false, pending_activity || splash_active) {
+                trace!(?crtc, "repaint loop parked after presented frame");
+                return;
+            }
             let next_frame_target = clock + frame_duration;
 
             // What are we trying to solve by introducing a delay here:
@@ -2105,7 +2469,12 @@ impl AnvilState<UdevData> {
                 data.render(dev_id, Some(crtc), next_frame_target);
                 TimeoutAction::Drop
             }) {
-                warn!(?err, ?dev_id, ?crtc, "failed to schedule repaint timer after vblank");
+                warn!(
+                    ?err,
+                    ?dev_id,
+                    ?crtc,
+                    "failed to schedule repaint timer after vblank"
+                );
             }
         }
     }
@@ -2133,6 +2502,16 @@ impl AnvilState<UdevData> {
         };
     }
 
+    /// Render every output once: the activity wake-up that restarts the
+    /// repaint loop after it parked on an idle output.
+    fn render_all(&mut self) {
+        let nodes: Vec<DrmNode> = self.backend_data.backends.keys().copied().collect();
+        let now = self.clock.now();
+        for node in nodes {
+            self.render(node, None, now);
+        }
+    }
+
     fn render_surface(&mut self, node: DrmNode, crtc: crtc::Handle, frame_target: Time<Monotonic>) {
         profiling::scope!("render_surface", &format!("{crtc:?}"));
 
@@ -2158,7 +2537,13 @@ impl AnvilState<UdevData> {
         let session_paused = self.backend_data.session_paused;
         let has_other_active_backend = self.backend_data.backends.iter().any(|(n, b)| {
             *n != node
-                && backend_is_active(b.session_activated_ok, b.last_success_frame, !b.surfaces.is_empty(), b.device_inactive_excluded, b.activate_failed)
+                && backend_is_active(
+                    b.session_activated_ok,
+                    b.last_success_frame,
+                    !b.surfaces.is_empty(),
+                    b.device_inactive_excluded,
+                    b.activate_failed,
+                )
         });
 
         let device = if let Some(device) = self.backend_data.backends.get_mut(&node) {
@@ -2177,6 +2562,13 @@ impl AnvilState<UdevData> {
             return;
         };
 
+        // A queued frame owns the scanout until its vblank: rendering now
+        // would overwrite it. Activity stays pending for frame_finish.
+        if surface.frame_pending {
+            return;
+        }
+        let pending_activity = std::mem::take(&mut surface.pending_activity);
+
         let start = Instant::now();
 
         // TODO get scale from the rendersurface when supporting HiDPI
@@ -2191,7 +2583,9 @@ impl AnvilState<UdevData> {
             self.backend_data.gpus.single_renderer(&render_node)
         } else {
             let format = surface.drm_output.format();
-            self.backend_data.gpus.renderer(&primary_gpu, &render_node, format)
+            self.backend_data
+                .gpus
+                .renderer(&primary_gpu, &render_node, format)
         };
         let mut renderer = match renderer_result {
             Ok(renderer) => {
@@ -2203,21 +2597,44 @@ impl AnvilState<UdevData> {
             Err(err) => {
                 let attempts = surface.renderer_retry_attempts;
                 if renderer_retry_exhausted(attempts) {
-                    error!(?err, ?node, ?crtc, attempts, "no renderer after renderer retry attempts; exiting compositor cleanly so session can relaunch");
+                    error!(
+                        ?err,
+                        ?node,
+                        ?crtc,
+                        attempts,
+                        "no renderer after renderer retry attempts; exiting compositor cleanly so session can relaunch"
+                    );
                     surface.renderer_retry_attempts = attempts.saturating_add(1);
                     self.running.store(false, Ordering::SeqCst);
                 } else {
-                    warn!(?err, ?node, ?crtc, attempts, "no renderer available; scheduling retry");
+                    warn!(
+                        ?err,
+                        ?node,
+                        ?crtc,
+                        attempts,
+                        "no renderer available; scheduling retry"
+                    );
                     surface.renderer_retry_attempts = attempts.saturating_add(1);
-                    let refresh = output.current_mode().map(|mode| mode.refresh).unwrap_or(60).max(1);
-                    let next_frame_target = frame_target + Duration::from_millis(1_000_000 / refresh as u64);
-                    let timeout = Duration::from(next_frame_target).saturating_sub(self.clock.now().into());
+                    let refresh = output
+                        .current_mode()
+                        .map(|mode| mode.refresh)
+                        .unwrap_or(60)
+                        .max(1);
+                    let next_frame_target =
+                        frame_target + Duration::from_millis(1_000_000 / refresh as u64);
+                    let timeout =
+                        Duration::from(next_frame_target).saturating_sub(self.clock.now().into());
                     let timer = Timer::from_duration(timeout);
                     if let Err(timer_err) = self.handle.insert_source(timer, move |_, _, data| {
                         data.render(node, Some(crtc), next_frame_target);
                         TimeoutAction::Drop
                     }) {
-                        warn!(?timer_err, ?node, ?crtc, "failed to schedule renderer retry timer");
+                        warn!(
+                            ?timer_err,
+                            ?node,
+                            ?crtc,
+                            "failed to schedule renderer retry timer"
+                        );
                     }
                 }
                 return;
@@ -2257,14 +2674,9 @@ impl AnvilState<UdevData> {
                 Some(splash) if splash.is_active() => {
                     splash.update(first_mapped);
                     if splash.is_active() {
-                        self.space
-                            .output_geometry(&output)
-                            .and_then(|geo| {
-                                splash.frame_buffer(
-                                    geo.size.w.max(0) as u32,
-                                    geo.size.h.max(0) as u32,
-                                )
-                            })
+                        self.space.output_geometry(&output).and_then(|geo| {
+                            splash.frame_buffer(geo.size.w.max(0) as u32, geo.size.h.max(0) as u32)
+                        })
                     } else {
                         None
                     }
@@ -2292,19 +2704,31 @@ impl AnvilState<UdevData> {
                 // client elements rendered (queue_frame below in the
                 // free fn already ran for it); the splash buffer was
                 // still drawn underneath that frame.
-                if has_rendered && has_client_elements
+                if has_rendered
+                    && has_client_elements
                     && let Some(splash) = self.backend_data.splash.as_mut()
                 {
                     splash.client_frame_presented();
                 }
-                reset_attempt_counters(&mut surface.context_lost_attempts, &mut surface.renderer_retry_attempts);
+                reset_attempt_counters(
+                    &mut surface.context_lost_attempts,
+                    &mut surface.renderer_retry_attempts,
+                );
                 device.device_inactive_attempts = 0;
                 // Successful render: backend recovered (see frame_finish).
                 device.last_success_frame = true;
                 device.activate_failed = false;
                 let dmabuf_feedback = surface.dmabuf_feedback.clone();
                 self.post_repaint(&output, frame_target, dmabuf_feedback, &states);
+                // A queued frame is re-armed by its vblank; an empty one
+                // only while activity (or the splash) needs another try.
+                let splash_active = self
+                    .backend_data
+                    .splash
+                    .as_ref()
+                    .is_some_and(|splash| splash.is_active());
                 !has_rendered
+                    && should_schedule_next_frame(false, pending_activity || splash_active)
             }
             Err(err) => {
                 warn!("Error during rendering: {:#?}", err);
@@ -2322,21 +2746,41 @@ impl AnvilState<UdevData> {
                             true
                         }
                         Some(DrmError::DeviceInactive) => {
-                            let action = device_inactive_action(device.device_inactive_attempts, has_other_active_backend, session_paused);
-                            device.device_inactive_attempts = device.device_inactive_attempts.saturating_add(1);
+                            let action = device_inactive_action(
+                                device.device_inactive_attempts,
+                                has_other_active_backend,
+                                session_paused,
+                            );
+                            device.device_inactive_attempts =
+                                device.device_inactive_attempts.saturating_add(1);
                             match action {
                                 DeviceInactiveAction::Reschedule => {
-                                    warn!(?node, ?crtc, attempts = device.device_inactive_attempts, "DRM device inactive; bounded render retry");
+                                    warn!(
+                                        ?node,
+                                        ?crtc,
+                                        attempts = device.device_inactive_attempts,
+                                        "DRM device inactive; bounded render retry"
+                                    );
                                     true
                                 }
                                 DeviceInactiveAction::ExcludeBackend => {
                                     device.device_inactive_excluded = true;
-                                    warn!(?node, ?crtc, attempts = device.device_inactive_attempts, "DRM backend inactive at bound; excluded from render attempts, other backends continue");
+                                    warn!(
+                                        ?node,
+                                        ?crtc,
+                                        attempts = device.device_inactive_attempts,
+                                        "DRM backend inactive at bound; excluded from render attempts, other backends continue"
+                                    );
                                     false
                                 }
                                 DeviceInactiveAction::ExitClean => {
                                     device.device_inactive_excluded = true;
-                                    error!(?node, ?crtc, attempts = device.device_inactive_attempts, "DRM backend inactive at bound and no active backend remains; exiting compositor cleanly so session can relaunch");
+                                    error!(
+                                        ?node,
+                                        ?crtc,
+                                        attempts = device.device_inactive_attempts,
+                                        "DRM backend inactive at bound and no active backend remains; exiting compositor cleanly so session can relaunch"
+                                    );
                                     self.running.store(false, Ordering::SeqCst);
                                     false
                                 }
@@ -2348,7 +2792,10 @@ impl AnvilState<UdevData> {
                         _ => false,
                     },
                     SwapBuffersError::ContextLost(err) => {
-                        let test_failed = matches!(err.downcast_ref::<DrmError>(), Some(DrmError::TestFailed(_)));
+                        let test_failed = matches!(
+                            err.downcast_ref::<DrmError>(),
+                            Some(DrmError::TestFailed(_))
+                        );
                         match context_lost_action(surface.context_lost_attempts) {
                             // Step 1 (no blank): DrmCompositor::reset_state only re-syncs
                             // internal state with kernel CRTC state + recreates the mode
@@ -2358,32 +2805,59 @@ impl AnvilState<UdevData> {
                             // means stale CRTC/connector bindings (resume/TTY switch):
                             // the re-sync picks up current kernel bindings.
                             ContextLostAction::SurfaceResetReschedule => {
-                                warn!(?err, test_failed, ?node, ?crtc, "context lost rendering; per-surface reset + fresh buffers (no connector blank)");
-                                if let Err(reset_err) = surface.drm_output.with_compositor(|compositor| compositor.reset_state()) {
+                                warn!(
+                                    ?err,
+                                    test_failed,
+                                    ?node,
+                                    ?crtc,
+                                    "context lost rendering; per-surface reset + fresh buffers (no connector blank)"
+                                );
+                                if let Err(reset_err) = surface
+                                    .drm_output
+                                    .with_compositor(|compositor| compositor.reset_state())
+                                {
                                     warn!(?reset_err, "per-surface reset_state failed");
                                 }
                                 surface.drm_output.reset_buffers();
-                                surface.context_lost_attempts = surface.context_lost_attempts.saturating_add(1);
+                                surface.context_lost_attempts =
+                                    surface.context_lost_attempts.saturating_add(1);
                                 true
                             }
                             // Step 2 (last resort, blanks): DrmDevice::reset_state disables
                             // all connectors/planes in a global commit. Only reached when
                             // the no-blank retry also lost context.
                             ContextLostAction::DeviceResetReschedule => {
-                                error!(?err, test_failed, ?node, ?crtc, "context lost persists after surface reset; last-resort device reset (blank until next flip)");
-                                surface.context_lost_attempts = surface.context_lost_attempts.saturating_add(1);
+                                error!(
+                                    ?err,
+                                    test_failed,
+                                    ?node,
+                                    ?crtc,
+                                    "context lost persists after surface reset; last-resort device reset (blank until next flip)"
+                                );
+                                surface.context_lost_attempts =
+                                    surface.context_lost_attempts.saturating_add(1);
                                 match device.drm_output_manager.device_mut().reset_state() {
                                     Ok(()) => true,
                                     Err(reset_err) => {
-                                        error!(?reset_err, "device reset_state failed; exiting compositor cleanly so session can relaunch");
+                                        error!(
+                                            ?reset_err,
+                                            "device reset_state failed; exiting compositor cleanly so session can relaunch"
+                                        );
                                         self.running.store(false, Ordering::SeqCst);
                                         false
                                     }
                                 }
                             }
                             ContextLostAction::ExitClean => {
-                                error!(?err, test_failed, ?node, ?crtc, "context lost persists after device reset; exiting compositor cleanly so session can relaunch");
-                                surface.context_lost_attempts = surface.context_lost_attempts.saturating_add(1);
+                                error!(
+                                    ?err,
+                                    test_failed,
+                                    ?node,
+                                    ?crtc,
+                                    "context lost persists after device reset; exiting compositor cleanly so session can relaunch"
+                                );
+                                surface.context_lost_attempts =
+                                    surface.context_lost_attempts.saturating_add(1);
                                 self.running.store(false, Ordering::SeqCst);
                                 false
                             }
@@ -2444,7 +2918,9 @@ fn render_surface<'a>(
     let output_geometry = match space.output_geometry(output) {
         Some(geometry) => geometry,
         None => {
-            return Err(SwapBuffersError::TemporaryFailure(Box::new(io::Error::new(io::ErrorKind::InvalidInput, "output without geometry"))));
+            return Err(SwapBuffersError::TemporaryFailure(Box::new(
+                io::Error::new(io::ErrorKind::InvalidInput, "output without geometry"),
+            )));
         }
     };
     let scale = Scale::from(output.current_scale().fractional_scale());
@@ -2469,7 +2945,11 @@ fn render_surface<'a>(
     if output_geometry.to_f64().contains(pointer_location) {
         let cursor_hotspot = if let CursorImageStatus::Surface(surface) = cursor_status {
             compositor::with_states(surface, |states| {
-                states.data_map.get::<Mutex<CursorImageAttributes>>().and_then(|attrs| attrs.lock().ok().map(|guard| guard.hotspot)).unwrap_or_default()
+                states
+                    .data_map
+                    .get::<Mutex<CursorImageAttributes>>()
+                    .and_then(|attrs| attrs.lock().ok().map(|guard| guard.hotspot))
+                    .unwrap_or_default()
             })
         } else {
             (0, 0).into()
@@ -2552,7 +3032,11 @@ fn render_surface<'a>(
     let frame_mode = if surface.disable_direct_scanout {
         FrameFlags::empty()
     } else {
-        FrameFlags::DEFAULT
+        // Skip frames whose only change is a cursor-plane move: they do
+        // not carry new content and would restart the VRR cycle. Only
+        // effective when Smithay assigned the cursor to a HW cursor
+        // plane; a software-rendered cursor damages the primary plane.
+        FrameFlags::DEFAULT | FrameFlags::SKIP_CURSOR_ONLY_UPDATES
     };
     let (rendered, states) = surface
         .drm_output
@@ -2571,7 +3055,10 @@ fn render_surface<'a>(
             smithay::backend::drm::compositor::RenderFrameError::RenderFrame(
                 OutputDamageTrackerError::Rendering(err),
             ) => SwapBuffersError::from(err),
-            other => SwapBuffersError::TemporaryFailure(Box::new(io::Error::new(io::ErrorKind::Other, format!("unhandled render frame error: {other:?}")))),
+            other => SwapBuffersError::TemporaryFailure(Box::new(io::Error::new(
+                io::ErrorKind::Other,
+                format!("unhandled render frame error: {other:?}"),
+            ))),
         })?;
 
     update_primary_scanout_output(space, output, dnd_icon, cursor_status, &states);
@@ -2582,6 +3069,7 @@ fn render_surface<'a>(
             .drm_output
             .queue_frame(Some(output_presentation_feedback))
             .map_err(Into::<SwapBuffersError>::into)?;
+        surface.frame_pending = true;
     }
 
     Ok((rendered, has_client_elements, states))
@@ -2627,8 +3115,14 @@ mod resume_decision_tests {
 
     #[test]
     fn context_lost_ladder_is_bounded() {
-        assert_eq!(context_lost_action(0), ContextLostAction::SurfaceResetReschedule);
-        assert_eq!(context_lost_action(1), ContextLostAction::DeviceResetReschedule);
+        assert_eq!(
+            context_lost_action(0),
+            ContextLostAction::SurfaceResetReschedule
+        );
+        assert_eq!(
+            context_lost_action(1),
+            ContextLostAction::DeviceResetReschedule
+        );
         assert_eq!(context_lost_action(2), ContextLostAction::ExitClean);
         assert_eq!(context_lost_action(u8::MAX), ContextLostAction::ExitClean);
     }
@@ -2646,16 +3140,40 @@ mod resume_decision_tests {
     fn device_inactive_bounded_then_exclude_or_exit() {
         assert_eq!(DEVICE_INACTIVE_MAX_RENDERS, 3);
         // Below bound: reschedule regardless of other backends.
-        assert_eq!(device_inactive_action(0, false, false), DeviceInactiveAction::Reschedule);
-        assert_eq!(device_inactive_action(1, false, false), DeviceInactiveAction::Reschedule);
-        assert_eq!(device_inactive_action(0, true, false), DeviceInactiveAction::Reschedule);
-        assert_eq!(device_inactive_action(1, true, false), DeviceInactiveAction::Reschedule);
+        assert_eq!(
+            device_inactive_action(0, false, false),
+            DeviceInactiveAction::Reschedule
+        );
+        assert_eq!(
+            device_inactive_action(1, false, false),
+            DeviceInactiveAction::Reschedule
+        );
+        assert_eq!(
+            device_inactive_action(0, true, false),
+            DeviceInactiveAction::Reschedule
+        );
+        assert_eq!(
+            device_inactive_action(1, true, false),
+            DeviceInactiveAction::Reschedule
+        );
         // At bound (3rd consecutive render): exclude if another backend is
         // active, else clean exit so the session relaunches fresh.
-        assert_eq!(device_inactive_action(2, true, false), DeviceInactiveAction::ExcludeBackend);
-        assert_eq!(device_inactive_action(2, false, false), DeviceInactiveAction::ExitClean);
-        assert_eq!(device_inactive_action(u8::MAX, true, false), DeviceInactiveAction::ExcludeBackend);
-        assert_eq!(device_inactive_action(u8::MAX, false, false), DeviceInactiveAction::ExitClean);
+        assert_eq!(
+            device_inactive_action(2, true, false),
+            DeviceInactiveAction::ExcludeBackend
+        );
+        assert_eq!(
+            device_inactive_action(2, false, false),
+            DeviceInactiveAction::ExitClean
+        );
+        assert_eq!(
+            device_inactive_action(u8::MAX, true, false),
+            DeviceInactiveAction::ExcludeBackend
+        );
+        assert_eq!(
+            device_inactive_action(u8::MAX, false, false),
+            DeviceInactiveAction::ExitClean
+        );
     }
 
     #[test]
@@ -2729,8 +3247,8 @@ mod resume_decision_tests {
         let modes = [
             spec(3840, 2160, 60_000, false), // EDID preferred
             spec(1280, 800, 60_000, false),
-            spec(1280, 800, 75_000, false),  // current exact
-            spec(1280, 800, 120_000, true),  // interlaced: never beats progressive
+            spec(1280, 800, 75_000, false), // current exact
+            spec(1280, 800, 120_000, true), // interlaced: never beats progressive
         ];
         assert_eq!(
             pick_initial_mode(&modes, None, Some(modes[2]), 0, &[]),
@@ -2745,7 +3263,10 @@ mod resume_decision_tests {
 
     #[test]
     fn initial_pick_falls_back_to_auto() {
-        let modes = [spec(1920, 1080, 60_000, false), spec(1280, 800, 75_000, false)];
+        let modes = [
+            spec(1920, 1080, 60_000, false),
+            spec(1280, 800, 75_000, false),
+        ];
         assert_eq!(pick_initial_mode(&modes, None, None, 0, &[]), (0, "auto"));
         // Current size not advertised at all -> auto at preferred size.
         assert_eq!(
@@ -2754,7 +3275,13 @@ mod resume_decision_tests {
         );
         // Stale saved target not in the list -> current still applies.
         assert_eq!(
-            pick_initial_mode(&modes, Some(spec(640, 480, 60_000, false)), Some(modes[1]), 0, &[]),
+            pick_initial_mode(
+                &modes,
+                Some(spec(640, 480, 60_000, false)),
+                Some(modes[1]),
+                0,
+                &[]
+            ),
             (1, "current")
         );
     }
@@ -2784,7 +3311,10 @@ mod resume_decision_tests {
             spec(1920, 1080, 144_000, false),
         ];
         assert_eq!(pick_initial_mode(&modes, None, None, 0, &[]), (2, "auto"));
-        let modes = [spec(1920, 1080, 60_000, false), spec(1920, 1080, 120_000, true)];
+        let modes = [
+            spec(1920, 1080, 60_000, false),
+            spec(1920, 1080, 120_000, true),
+        ];
         assert_eq!(pick_initial_mode(&modes, None, None, 0, &[]), (0, "auto"));
         // Preferred size differs from max-refresh size: native size wins.
         let modes = [
@@ -2819,5 +3349,58 @@ mod resume_decision_tests {
         assert_eq!(pick_initial_mode(&modes, None, None, 0, &[]), (0, "auto"));
         // Empty: dummy index 0 the caller skips (no modes to modeset).
         assert_eq!(pick_initial_mode(&[], None, None, 0, &[]), (0, "auto"));
+    }
+}
+
+#[cfg(test)]
+mod display_quality_tests {
+    use super::{default_output_scale, pick_bpc};
+
+    #[test]
+    fn default_scale_table() {
+        // (mode px, EDID mm) -> expected scale. Quarter steps, clamped
+        // to [1.0, 2.0], nothing scaled at or below 120 DPI.
+        let table = [
+            ((1920, 1080), (521, 293), 1.0),  // 24" 1080p, ~94 DPI
+            ((1920, 1080), (476, 268), 1.0),  // ~117 DPI: below the 120 cutoff
+            ((2560, 1440), (597, 336), 1.0),  // 27" 1440p, ~109 DPI
+            ((1920, 1080), (339, 189), 1.5),  // ~144 DPI -> 1.5
+            ((3840, 2160), (597, 336), 1.75), // 27" 4K, ~163 DPI
+            ((3840, 2160), (344, 194), 2.0),  // 15.6" 4K, ~283 DPI, clamped
+            ((1366, 768), (300, 170), 1.0),   // small panel, ~115 DPI
+        ];
+        for ((width, height), (mm_w, mm_h), expected) in table {
+            assert_eq!(
+                default_output_scale((width, height), (mm_w, mm_h)),
+                expected,
+                "{width}x{height} at {mm_w}x{mm_h}mm"
+            );
+        }
+    }
+
+    #[test]
+    fn default_scale_needs_edid_and_mode() {
+        assert_eq!(default_output_scale((1920, 1080), (0, 0)), 1.0);
+        assert_eq!(default_output_scale((1920, 1080), (521, 0)), 1.0);
+        assert_eq!(default_output_scale((0, 0), (521, 293)), 1.0);
+    }
+
+    #[test]
+    fn bpc_pick_table() {
+        // Highest offered value at or below 10, never above it.
+        let table: &[(&[u32], Option<u32>)] = &[
+            (&[8, 10, 12, 16], Some(10)),
+            (&[6, 8], Some(8)),
+            (&[8], Some(8)),
+            (&[6], Some(6)),
+            (&[10, 12], Some(10)),
+            (&[4, 6, 8], Some(8)),
+            (&[12, 16], None),
+            (&[12], None),
+            (&[], None),
+        ];
+        for (offered, expected) in table {
+            assert_eq!(pick_bpc(offered), *expected, "offered {offered:?}");
+        }
     }
 }

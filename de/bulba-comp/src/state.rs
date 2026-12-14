@@ -261,7 +261,9 @@ impl<BackendData: Backend + 'static> AnvilState<BackendData> {
             "ok {} current={} scale={}\n",
             output.name(),
             crate::ipc::format_mode(target),
-            scale.map(|s| s.to_string()).unwrap_or_else(|| "unchanged".into())
+            scale
+                .map(|s| s.to_string())
+                .unwrap_or_else(|| "unchanged".into())
         ))
     }
 
@@ -277,8 +279,13 @@ impl<BackendData: Backend + 'static> AnvilState<BackendData> {
             .find(|entry| crate::ipc::key_matches(entry, key))
             .cloned()
             .ok_or_else(|| format!("unknown output {key}"))?;
-        let target = crate::ipc::find_mode(&entry.modes, mode)
-            .ok_or_else(|| format!("unknown mode {} for {}", crate::ipc::format_mode(mode), entry.name))?;
+        let target = crate::ipc::find_mode(&entry.modes, mode).ok_or_else(|| {
+            format!(
+                "unknown mode {} for {}",
+                crate::ipc::format_mode(mode),
+                entry.name
+            )
+        })?;
         self.display_apply_to(&entry, target, scale)
     }
 
@@ -829,6 +836,10 @@ impl<BackendData: Backend + 'static> AnvilState<BackendData> {
                     unsafe {
                         display.get_mut().dispatch_clients(data).unwrap();
                     }
+                    // Client commits (and anything else a client sends)
+                    // count as activity: backends that park the repaint
+                    // loop on idle use this to wake it again.
+                    data.backend_data.on_activity(&data.handle);
                     Ok(PostAction::Continue)
                 },
             )
@@ -1380,6 +1391,36 @@ pub fn take_presentation_feedback(
     output_presentation_feedback
 }
 
+/// VRR state as reported to IPC: whether the connector supports it and
+/// whether it is currently enabled. `display-list` renders the label
+/// (`vrr=on|off|unsupported`); an unsupported connector is never `on`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum VrrState {
+    On,
+    Off,
+    Unsupported,
+}
+
+impl VrrState {
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::On => "on",
+            Self::Off => "off",
+            Self::Unsupported => "unsupported",
+        }
+    }
+}
+
+/// Readout for IPC display entries: support comes from the connector,
+/// enabled from the compositor's VRR switch.
+pub fn vrr_state(supported: bool, enabled: bool) -> VrrState {
+    match (supported, enabled) {
+        (false, _) => VrrState::Unsupported,
+        (true, true) => VrrState::On,
+        (true, false) => VrrState::Off,
+    }
+}
+
 pub trait Backend {
     const HAS_RELATIVE_MOTION: bool = false;
     const HAS_GESTURES: bool = false;
@@ -1396,6 +1437,14 @@ pub trait Backend {
             .iter()
             .map(|output| crate::ipc::entry_from_output(output, false))
             .collect()
+    }
+    /// Commit/input activity from the event loop. Backends that park
+    /// their repaint loop when the output is idle use this to note the
+    /// activity and wake a render. Default: no-op.
+    fn on_activity(&mut self, _handle: &LoopHandle<'static, AnvilState<Self>>)
+    where
+        Self: Sized,
+    {
     }
     /// Applies a mode/scale change (the `ModeSpec` carries the
     /// interlaced flag for DRM modesets). Default only re-advertises
@@ -1415,5 +1464,25 @@ pub trait Backend {
     {
         output.change_current_state(Some(mode.to_wl()), None, scale, None);
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod vrr_tests {
+    use super::{VrrState, vrr_state};
+
+    #[test]
+    fn vrr_state_readout() {
+        assert_eq!(vrr_state(false, false), VrrState::Unsupported);
+        assert_eq!(vrr_state(false, true), VrrState::Unsupported);
+        assert_eq!(vrr_state(true, true), VrrState::On);
+        assert_eq!(vrr_state(true, false), VrrState::Off);
+    }
+
+    #[test]
+    fn vrr_state_labels_match_the_wire() {
+        assert_eq!(VrrState::On.label(), "on");
+        assert_eq!(VrrState::Off.label(), "off");
+        assert_eq!(VrrState::Unsupported.label(), "unsupported");
     }
 }
