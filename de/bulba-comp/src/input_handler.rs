@@ -1,6 +1,10 @@
-use std::{convert::TryInto, process::Command, sync::atomic::Ordering};
+use std::{cell::RefCell, convert::TryInto, process::Command, sync::atomic::Ordering};
 
-use crate::{AnvilState, focus::PointerFocusTarget, shell::FullscreenSurface};
+use crate::{
+    AnvilState,
+    focus::PointerFocusTarget,
+    shell::{FullscreenSurface, WindowElement},
+};
 
 #[cfg(feature = "udev")]
 use crate::udev::UdevData;
@@ -147,21 +151,23 @@ impl<BackendData: Backend> AnvilState<BackendData> {
     /// Move keyboard focus to the next (or previous) window in focus order.
     ///
     /// The space keeps windows in stacking order, topmost first, and focusing
-    /// a window raises it, so the top of the stack is the most recently
-    /// focused window.
+    /// a window raises it. While Alt is held the order is frozen in a session
+    /// so repeated Alt+Tab presses walk every window instead of ping-ponging
+    /// between the two most recent ones.
     fn cycle_window_focus(&mut self, backwards: bool) {
         let Some(keyboard) = self.seat.get_keyboard() else {
             return;
         };
+        let live: Vec<WindowElement> = self.space.elements().rev().cloned().collect();
         let current = keyboard.current_focus().and_then(|focus| {
             let surface = focus.wl_surface()?.into_owned();
-            self.space
-                .elements()
-                .find(|element| element.wl_surface().as_deref() == Some(&surface))
-                .cloned()
+            live.iter()
+                .position(|element| element.wl_surface().as_deref() == Some(&surface))
         });
-        let order: Vec<_> = self.space.elements().rev().cloned().collect();
-        let Some(target) = cycle_focus(&order, current.as_ref(), backwards) else {
+        let target = FOCUS_CYCLE.with(|session| {
+            advance_focus_cycle(&mut session.borrow_mut(), &live, current, backwards)
+        });
+        let Some(target) = target else {
             return;
         };
         self.space.raise_element(&target, true);
@@ -220,6 +226,11 @@ impl<BackendData: Backend> AnvilState<BackendData> {
                         keysym = ::xkbcommon::xkb::keysym_get_name(keysym),
                         "keysym"
                     );
+
+                    // The Alt+Tab session lives exactly as long as Alt is held.
+                    if !modifiers.alt {
+                        clear_focus_cycle();
+                    }
 
                     // If the key is pressed and triggered a action
                     // we will not forward the key to the client.
@@ -1485,28 +1496,76 @@ enum KeyAction {
     None,
 }
 
-/// Pick the next window in a most-recently-focused-first `order`.
+/// Frozen window order for one Alt+Tab hold.
+///
+/// Raising a window reorders the space, so a session snapshots the order on
+/// the first press and walks that snapshot until Alt is released.
+#[derive(Debug)]
+struct FocusCycle {
+    order: Vec<WindowElement>,
+    cursor: usize,
+}
+
+thread_local! {
+    /// Alt+Tab session for the compositor thread.
+    static FOCUS_CYCLE: RefCell<Option<FocusCycle>> = RefCell::new(None);
+}
+
+fn clear_focus_cycle() {
+    FOCUS_CYCLE.with(|session| {
+        session.borrow_mut().take();
+    });
+}
+
+/// Advance the Alt+Tab session and return the window to raise.
+fn advance_focus_cycle(
+    session: &mut Option<FocusCycle>,
+    live: &[WindowElement],
+    current: Option<usize>,
+    backwards: bool,
+) -> Option<WindowElement> {
+    let cycle = session.get_or_insert_with(|| FocusCycle {
+        order: live.to_vec(),
+        cursor: current.unwrap_or(0),
+    });
+    match cycle_session(&cycle.order, cycle.cursor, backwards, live) {
+        Some(next) => {
+            cycle.cursor = next;
+            Some(cycle.order[next].clone())
+        }
+        None => {
+            *session = None;
+            None
+        }
+    }
+}
+
+/// Next index in a frozen `order`, skipping entries missing from `live`.
 ///
 /// Forward cycling walks towards older entries and wraps at the end;
-/// backwards walks towards newer entries and wraps at the front. A `current`
-/// that is no longer in `order` (a stale id) starts at the front for a forward
-/// cycle and at the back for a backward one.
-fn cycle_focus<T: PartialEq + Clone>(
+/// backwards walks towards newer entries and wraps at the front.
+fn cycle_session<T: PartialEq>(
     order: &[T],
-    current: Option<&T>,
+    cursor: usize,
     backwards: bool,
-) -> Option<T> {
+    live: &[T],
+) -> Option<usize> {
     if order.is_empty() {
         return None;
     }
-    let index = current.and_then(|current| order.iter().position(|entry| entry == current));
-    let next = match (index, backwards) {
-        (Some(index), false) => (index + 1) % order.len(),
-        (Some(index), true) => (index + order.len() - 1) % order.len(),
-        (None, false) => 0,
-        (None, true) => order.len() - 1,
-    };
-    Some(order[next].clone())
+    let len = order.len();
+    let mut index = cursor % len;
+    for _ in 0..len {
+        index = if backwards {
+            (index + len - 1) % len
+        } else {
+            (index + 1) % len
+        };
+        if live.contains(&order[index]) {
+            return Some(index);
+        }
+    }
+    None
 }
 
 fn process_keyboard_shortcut(modifiers: ModifiersState, keysym: Keysym) -> Option<KeyAction> {
@@ -1678,27 +1737,43 @@ mod tests {
     }
 
     #[test]
-    fn cycle_focus_wraps_both_directions() {
+    fn cycle_session_walks_the_frozen_order() {
         // front is the most recently focused window
         let order = ["editor", "browser", "terminal"];
-        assert_eq!(cycle_focus(&order, Some(&"editor"), false), Some("browser"));
+        let mut cursor = 0;
+        let mut visited = Vec::new();
+        for _ in 0..5 {
+            cursor = cycle_session(&order, cursor, false, &order).unwrap();
+            visited.push(order[cursor]);
+        }
         assert_eq!(
-            cycle_focus(&order, Some(&"terminal"), false),
-            Some("editor")
+            visited,
+            ["browser", "terminal", "editor", "browser", "terminal"]
         );
-        assert_eq!(cycle_focus(&order, Some(&"editor"), true), Some("terminal"));
-        assert_eq!(cycle_focus(&order, Some(&"browser"), true), Some("editor"));
+
+        let mut cursor = 0;
+        let mut visited = Vec::new();
+        for _ in 0..3 {
+            cursor = cycle_session(&order, cursor, true, &order).unwrap();
+            visited.push(order[cursor]);
+        }
+        assert_eq!(visited, ["terminal", "browser", "editor"]);
     }
 
     #[test]
-    fn cycle_focus_handles_empty_single_and_stale_entries() {
-        assert_eq!(cycle_focus::<&str>(&[], Some(&"gone"), false), None);
-        assert_eq!(cycle_focus(&["only"], Some(&"only"), false), Some("only"));
-        assert_eq!(cycle_focus(&["only"], Some(&"only"), true), Some("only"));
-        // a closed window is no longer in the stack
-        assert_eq!(cycle_focus(&["a", "b"], Some(&"gone"), false), Some("a"));
-        assert_eq!(cycle_focus(&["a", "b"], Some(&"gone"), true), Some("b"));
-        assert_eq!(cycle_focus(&["a", "b"], None, false), Some("a"));
+    fn cycle_session_skips_closed_windows_and_small_orders() {
+        let order = ["a", "b", "c"];
+        // b was closed after the snapshot
+        let live = ["a", "c"];
+        assert_eq!(cycle_session(&order, 0, false, &live), Some(2));
+        assert_eq!(cycle_session(&order, 2, false, &live), Some(0));
+        assert_eq!(cycle_session(&order, 1, false, &live), Some(2));
+        assert_eq!(cycle_session(&order, 0, true, &live), Some(2));
+        assert_eq!(cycle_session(&order, 2, true, &live), Some(0));
+
+        assert_eq!(cycle_session(&["only"], 0, false, &["only"]), Some(0));
+        assert_eq!(cycle_session(&["only"], 0, true, &["only"]), Some(0));
+        assert_eq!(cycle_session::<&str>(&[], 0, false, &[]), None);
     }
 
     #[test]
