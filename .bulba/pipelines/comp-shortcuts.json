@@ -18,6 +18,10 @@
         {
           "id": "f1",
           "angle": "persistent alt tab cursor frozen order"
+        },
+        {
+          "id": "f2",
+          "angle": "seed none direction restore coverage"
         }
       ]
     },

@@ -1,0 +1,80 @@
+===== stage 2 'verify' - agent v1 (1 of 2) =====
+Dispatch as: bulba-reviewer (fresh context, read-only)
+Task comp-shortcuts - stage 2 'verify' (parallel) - agent v1 (1 of 2)
+
+ANGLE: claims against code tests tampering
+You own only this angle. Other agents cover different angles; do not duplicate them.
+
+RULES
+- Read-only: never edit, fix, or commit.
+- Run every command yourself. No claim counts without fresh output in your reply.
+- Do not weaken, skip, delete, or xfail a test or fixture.
+- A missing acceptance check is ISSUES. If evidence is unavailable, return incomplete.
+- incomplete does not count as a pass; the stage stays open.
+
+PREVIOUS STAGE REPORTS (claims to verify, not truth)
+### f1 - persistent alt tab cursor frozen order
+# comp-shortcuts fix f1 (general) — implementer report
+
+Agent: f1
+Status: PASS
+Evidence: Baseline cargo test -p bulba-comp --lib71 passed0 failed After cargo test -p bulba-comp lib71 passed0 failed0 ignored main0 doc-tests0 exit0 cargo test -p bulba-comp --lib input_handler8 passed0 failed (2 new cycle_session tests) cargo fmt -p bulba-comp -- --check FMT_OK Probe (old logic order recomputed each press raise moves target top) forward3 windows×6=BABABA ping-pong New frozen-session logic forward×5=BCABC backward×3=CBA forward B closed=CAC.
+Report Files de/bulba-comp/src/input_handler.rs only (+114/-39) No git ops Fix FOCUS_CYCLE session (order snapshot+cursor) created first Alt+Tab press live topmost-first order cursor seeded focused window index Each press advances frozen snapshot cycle_session (input_handler.rs:1547) skipping entries absent live space equality lookup raises focuses target Alt release (!modifiers.alt key filter:230) clears session Backward starts len-1 decrements Deviation1 cycle_session fourth live:&[T] argument requested closed-window-skipping test cannot exist without live set first three parameters match spec Deviation2 runtime field module thread_local! (input_handler.rs:1511) not AnvilState field struct defined state.rs partition excludes compositor single-threaded equivalent tests per-thread Risks mid-session Shift+Tab reverses direction current cursor rather than restarting session per thread not per AnvilState instance (one compositor per process assumed) cycle_focus replaced v2 verifier old probe name must re-point cycle_session.
+
+### f2 - seed none direction restore coverage
+# comp-shortcuts fix2 f2 (general) — implementer report
+
+Change de/bulba-comp/src/input_handler.rs only
+- Seed fix advance_focus_cycle no focused window seeds cursor just before target direction of travel (len-1 forward 0 backward) first press lands index0 topmost forward len-1 bottom-most backward instead second window focused window still seeds its index.
+- FocusCycle/advance_focus_cycle generic item seed path unit-testable (WindowElement cannot built test) Production call site unchanged.
+- Added2 tests kept all8 existing (incl both frozen-order tests) focus_cycle_without_a_focused_window_starts_at_the_edge (None forward "top" None backward "bottom" empty None session cleared single both directions) focus_cycle_wraps_both_directions_and_normalizes_a_stale_cursor (forward/backward wrap stale cursor99).
+Evidence cargo test -p bulba-comp --lib input_handler10 passed0 failed0 ignored (8 previous+2 new none removed None-direction probe first test) cargo test -p bulba-comp --lib73 passed0 failed0 ignored cargo fmt --check -p bulba-comp exit0 No git operations no other files touched.
+Agent: f2
+Status: PASS
+
+Reply: findings first (path:line, what breaks, why), then exactly:
+Agent: v1
+Status: PASS | ISSUES | incomplete
+Evidence: <commands and pass/fail/skip counts>
+Issues: <numbered list, or none>
+
+===== stage 2 'verify' - agent v2 (2 of 2) =====
+Dispatch as: bulba-verifier (fresh context, read-only)
+Task comp-shortcuts - stage 2 'verify' (parallel) - agent v2 (2 of 2)
+
+ANGLE: behaviour under empty order stale ids shift isolefttab wrap
+You own only this angle. Other agents cover different angles; do not duplicate them.
+
+RULES
+- Read-only: never edit, fix, or commit.
+- Run every command yourself. No claim counts without fresh output in your reply.
+- Do not weaken, skip, delete, or xfail a test or fixture.
+- A missing acceptance check is ISSUES. If evidence is unavailable, return incomplete.
+- incomplete does not count as a pass; the stage stays open.
+
+PREVIOUS STAGE REPORTS (claims to verify, not truth)
+### f1 - persistent alt tab cursor frozen order
+# comp-shortcuts fix f1 (general) — implementer report
+
+Agent: f1
+Status: PASS
+Evidence: Baseline cargo test -p bulba-comp --lib71 passed0 failed After cargo test -p bulba-comp lib71 passed0 failed0 ignored main0 doc-tests0 exit0 cargo test -p bulba-comp --lib input_handler8 passed0 failed (2 new cycle_session tests) cargo fmt -p bulba-comp -- --check FMT_OK Probe (old logic order recomputed each press raise moves target top) forward3 windows×6=BABABA ping-pong New frozen-session logic forward×5=BCABC backward×3=CBA forward B closed=CAC.
+Report Files de/bulba-comp/src/input_handler.rs only (+114/-39) No git ops Fix FOCUS_CYCLE session (order snapshot+cursor) created first Alt+Tab press live topmost-first order cursor seeded focused window index Each press advances frozen snapshot cycle_session (input_handler.rs:1547) skipping entries absent live space equality lookup raises focuses target Alt release (!modifiers.alt key filter:230) clears session Backward starts len-1 decrements Deviation1 cycle_session fourth live:&[T] argument requested closed-window-skipping test cannot exist without live set first three parameters match spec Deviation2 runtime field module thread_local! (input_handler.rs:1511) not AnvilState field struct defined state.rs partition excludes compositor single-threaded equivalent tests per-thread Risks mid-session Shift+Tab reverses direction current cursor rather than restarting session per thread not per AnvilState instance (one compositor per process assumed) cycle_focus replaced v2 verifier old probe name must re-point cycle_session.
+
+### f2 - seed none direction restore coverage
+# comp-shortcuts fix2 f2 (general) — implementer report
+
+Change de/bulba-comp/src/input_handler.rs only
+- Seed fix advance_focus_cycle no focused window seeds cursor just before target direction of travel (len-1 forward 0 backward) first press lands index0 topmost forward len-1 bottom-most backward instead second window focused window still seeds its index.
+- FocusCycle/advance_focus_cycle generic item seed path unit-testable (WindowElement cannot built test) Production call site unchanged.
+- Added2 tests kept all8 existing (incl both frozen-order tests) focus_cycle_without_a_focused_window_starts_at_the_edge (None forward "top" None backward "bottom" empty None session cleared single both directions) focus_cycle_wraps_both_directions_and_normalizes_a_stale_cursor (forward/backward wrap stale cursor99).
+Evidence cargo test -p bulba-comp --lib input_handler10 passed0 failed0 ignored (8 previous+2 new none removed None-direction probe first test) cargo test -p bulba-comp --lib73 passed0 failed0 ignored cargo fmt --check -p bulba-comp exit0 No git operations no other files touched.
+Agent: f2
+Status: PASS
+
+Reply: findings first (path:line, what breaks, why), then exactly:
+Agent: v2
+Status: PASS | ISSUES | incomplete
+Evidence: <commands and pass/fail/skip counts>
+Issues: <numbered list, or none>
+

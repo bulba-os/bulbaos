@@ -1,6 +1,6 @@
 {
   "task": "comp-shortcuts",
-  "stage": 1,
+  "stage": 2,
   "agents": {
     "i1": {
       "status": "done",
@@ -23,9 +23,9 @@
       "report": ".bulba/pipelines/comp-shortcuts-f1.md"
     },
     "f2": {
-      "status": "pending",
-      "verdict": "",
-      "report": ""
+      "status": "done",
+      "verdict": "PASS",
+      "report": ".bulba/pipelines/comp-shortcuts-f2.md"
     }
   }
 }
