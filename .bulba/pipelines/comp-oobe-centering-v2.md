@@ -1,0 +1,10 @@
+# comp-oobe-centering v2 (retry) — behaviour
+
+Nothing breaks this angle Observations:
+- mod.rs:448 recenter_oobe_window itself (flag set/clear guards output choice) no unit test new tests mod.rs:667-689 cover only pure place_window math Covered flag/guard behaviour runtime probes below.
+- Multi-output code-read only angle marks so winit backend one output (winit.rs:117-140) Xvfb virtual monitors not honoured (xrandr --setmonitor returned0 but --listmonitors stayed1) two-output OOBE cannot run Code-read recenter_oobe_window selects output recorded element (mod.rs:467-471) computes absolute location from output geometry (mod.rs:417-425,:479) Space::refresh runs between map first commit (winit.rs:481 udev.rs:1093) 0x0 window centre point strictly inside output where mapped selection correct udev maps outputs absolute positions (udev.rs:1736 fixup_positions:1940,1977).
+- i1 report "52 passed" now71 later commits added tests none failed.
+Agent: v2
+Status: PASS
+Evidence: cargo test -p bulba-comp --offline71 passed0 failed0 ignored exit0 (two extra 0-test binaries) focused cargo test -p bulba-comp shell::tests --offline6 passed65 filtered Probe own synthetic xdg-shell client (/tmp/v2-oobe-centering/probe) nested bulba-comp --winit1280x800 output (winit.rs:117 Xvfb screen size not output size) OOBE marker $XDG_RUNTIME_DIR/bulba-oobe-mode screenshots import Repo not modified (git status shell/mod.rs xdg.rs clean) 1 OOBE marker commits400x300 then700x500 exactly one oobe recentred to440,250 size400x300 Shot bboxes red440,250-839,549 (400x300) then green440,250-1139,749 (700x500) top-left unchanged later resize Had flag not cleared second commit logged290,150 2 OOBE marker1400x900 larger output oobe recentred to0,0 size1400x900 3 OOBE marker1280x800 exact output oobe recentred to0,0 size1280x800 4 No OOBE marker same two-size client0 oobe recentred lines Red bbox640,400-1039,699 green640,400-1279,799 clipped output edge initial cascade position kept no recentre first commit 5 Real bulba-oobe client exactly one oobe recentred to180,80 size920x640.
+Issues: none
