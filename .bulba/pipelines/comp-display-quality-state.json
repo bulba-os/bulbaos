@@ -1,11 +1,11 @@
 {
   "task": "comp-display-quality",
-  "stage": 0,
+  "stage": 1,
   "agents": {
     "i1": {
-      "status": "pending",
-      "verdict": "",
-      "report": ""
+      "status": "done",
+      "verdict": "PASS",
+      "report": ".bulba/pipelines/comp-display-quality-i1.md"
     },
     "v1": {
       "status": "pending",

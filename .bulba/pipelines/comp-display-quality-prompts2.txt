@@ -1,0 +1,66 @@
+===== stage 1 'verify' - agent v1 (1 of 2) =====
+Dispatch as: bulba-reviewer (fresh context, read-only)
+Task comp-display-quality - stage 1 'verify' (parallel) - agent v1 (1 of 2)
+
+ANGLE: claims against code tests tampering
+You own only this angle. Other agents cover different angles; do not duplicate them.
+
+RULES
+- Read-only: never edit, fix, or commit.
+- Run every command yourself. No claim counts without fresh output in your reply.
+- Do not weaken, skip, delete, or xfail a test or fixture.
+- A missing acceptance check is ISSUES. If evidence is unavailable, return incomplete.
+- incomplete does not count as a pass; the stage stays open.
+
+PREVIOUS STAGE REPORTS (claims to verify, not truth)
+### i1 - vrr enable supported fractional scale default cursor plane skip hdr bpc log
+# comp-display-quality i1 (general) — implementer report
+
+Items1-5 implemented partition.
+udev.rs VRR enabled default output init (DrmCompositor::use_vrr(true)) connector supports one log line output <name> vrr on|off|unsupported DisplayModes carries vrr_supported+vrr_enabled Default scale EDID diagonal DPI (default_output_scale quarter steps clamp1.0-2.0 only above120 DPI) saved display.conf scale wins FrameFlags::DEFAULT|SKIP_CURSOR_ONLY_UPDATES compositing call Scanout format logged once per output connector max bpc (also max_bpc) range/enum set highest<=10 pick_bpc absent/rejected/unsupported logged kernel default kept Idle park frame_pending guard per-surface pending_activity wake_scheduled render_all wake on activity both vblank re-arm reschedule loop gated should_schedule_next_frame.
+state.rs VrrState{On,Off,Unsupported} label() vrr_state(supported,enabled) readout Backend::on_activity default no-op called wayland dispatch callback udev input.
+render.rs unchanged both helpers already exist.
+Agent: i1
+Status: PASS
+Evidence: cargo test -p bulba-comp85 passed0 failed0 ignored0 measured0 filtered (0.70s)5 new tests (state::vrr_tests::*2 udev::display_quality_tests::*3) cargo fmt -p bulba-comp -- --check clean cargo check -p bulba-comp --no-default-features --features udev exit0 only pre-existing NoRenderNode/rand warnings No git operations.
+Report Files de/bulba-comp/src/{udev.rs,state.rs} IPC follow-up exact lines (1) VRR label ipc.rs:178 vrr_supported: bool->VrrState ipc.rs:193-215 entry_from_output_with_modes ipc.rs:217-240 entry_from_output signatures ipc.rs:341 format string ipc.rs:349 entry.vrr_supported->label() udev.rs:549-562 already computes VrrState only reduces bool old signature (2) display.conf vrr=off write ipc.rs:366-393 upsert_display_conf parse ipc.rs:405-452 saved_display_mode_for return ipc.rs:474-482 load_saved_display consume udev.rs:1737 (saved) udev.rs:1901-1918 (enable decision) (3) bulba-settings parser must follow wire de/bulba-settings/src/main.rs:432 (value=="true") label 542-554 (4) Wake gap IPC workspace command (ipc.rs:592-594->workspace.rs switch_workspace) does not call on_activity practical latency one input event parked loop no IPC-driven wake before that Risks VRR HDMI (VrrSupport::RequiresModeset) applied next atomic commit log says on request time SKIP_CURSOR_ONLY_UPDATES only acts Smithay assigned HW cursor plane skipped cursor-only update defers cursor position next damage frame (software cursor damages primary plane inert today) fifo.v1 commit-timer deadlines beyond last signaled frame_target can stall parked (any commit/input wakes could hardened next_deadline into pending_callbacks) max bpc set legacy object-property ioctl init EBUSY logged not retried fractional scale rounds up wl_output clients (wp_fractional_scale global exists state.rs:859) stale saved entry now falls back computed DPI scale instead1.0 ipc.rs module docs (lines11-15,400-404) need wording update.
+
+Reply: findings first (path:line, what breaks, why), then exactly:
+Agent: v1
+Status: PASS | ISSUES | incomplete
+Evidence: <commands and pass/fail/skip counts>
+Issues: <numbered list, or none>
+
+===== stage 1 'verify' - agent v2 (2 of 2) =====
+Dispatch as: bulba-verifier (fresh context, read-only)
+Task comp-display-quality - stage 1 'verify' (parallel) - agent v2 (2 of 2)
+
+ANGLE: behaviour under vrr unsupported scale rounding 10bit unsupported
+You own only this angle. Other agents cover different angles; do not duplicate them.
+
+RULES
+- Read-only: never edit, fix, or commit.
+- Run every command yourself. No claim counts without fresh output in your reply.
+- Do not weaken, skip, delete, or xfail a test or fixture.
+- A missing acceptance check is ISSUES. If evidence is unavailable, return incomplete.
+- incomplete does not count as a pass; the stage stays open.
+
+PREVIOUS STAGE REPORTS (claims to verify, not truth)
+### i1 - vrr enable supported fractional scale default cursor plane skip hdr bpc log
+# comp-display-quality i1 (general) — implementer report
+
+Items1-5 implemented partition.
+udev.rs VRR enabled default output init (DrmCompositor::use_vrr(true)) connector supports one log line output <name> vrr on|off|unsupported DisplayModes carries vrr_supported+vrr_enabled Default scale EDID diagonal DPI (default_output_scale quarter steps clamp1.0-2.0 only above120 DPI) saved display.conf scale wins FrameFlags::DEFAULT|SKIP_CURSOR_ONLY_UPDATES compositing call Scanout format logged once per output connector max bpc (also max_bpc) range/enum set highest<=10 pick_bpc absent/rejected/unsupported logged kernel default kept Idle park frame_pending guard per-surface pending_activity wake_scheduled render_all wake on activity both vblank re-arm reschedule loop gated should_schedule_next_frame.
+state.rs VrrState{On,Off,Unsupported} label() vrr_state(supported,enabled) readout Backend::on_activity default no-op called wayland dispatch callback udev input.
+render.rs unchanged both helpers already exist.
+Agent: i1
+Status: PASS
+Evidence: cargo test -p bulba-comp85 passed0 failed0 ignored0 measured0 filtered (0.70s)5 new tests (state::vrr_tests::*2 udev::display_quality_tests::*3) cargo fmt -p bulba-comp -- --check clean cargo check -p bulba-comp --no-default-features --features udev exit0 only pre-existing NoRenderNode/rand warnings No git operations.
+Report Files de/bulba-comp/src/{udev.rs,state.rs} IPC follow-up exact lines (1) VRR label ipc.rs:178 vrr_supported: bool->VrrState ipc.rs:193-215 entry_from_output_with_modes ipc.rs:217-240 entry_from_output signatures ipc.rs:341 format string ipc.rs:349 entry.vrr_supported->label() udev.rs:549-562 already computes VrrState only reduces bool old signature (2) display.conf vrr=off write ipc.rs:366-393 upsert_display_conf parse ipc.rs:405-452 saved_display_mode_for return ipc.rs:474-482 load_saved_display consume udev.rs:1737 (saved) udev.rs:1901-1918 (enable decision) (3) bulba-settings parser must follow wire de/bulba-settings/src/main.rs:432 (value=="true") label 542-554 (4) Wake gap IPC workspace command (ipc.rs:592-594->workspace.rs switch_workspace) does not call on_activity practical latency one input event parked loop no IPC-driven wake before that Risks VRR HDMI (VrrSupport::RequiresModeset) applied next atomic commit log says on request time SKIP_CURSOR_ONLY_UPDATES only acts Smithay assigned HW cursor plane skipped cursor-only update defers cursor position next damage frame (software cursor damages primary plane inert today) fifo.v1 commit-timer deadlines beyond last signaled frame_target can stall parked (any commit/input wakes could hardened next_deadline into pending_callbacks) max bpc set legacy object-property ioctl init EBUSY logged not retried fractional scale rounds up wl_output clients (wp_fractional_scale global exists state.rs:859) stale saved entry now falls back computed DPI scale instead1.0 ipc.rs module docs (lines11-15,400-404) need wording update.
+
+Reply: findings first (path:line, what breaks, why), then exactly:
+Agent: v2
+Status: PASS | ISSUES | incomplete
+Evidence: <commands and pass/fail/skip counts>
+Issues: <numbered list, or none>
+
