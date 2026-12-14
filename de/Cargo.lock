@@ -221,6 +221,7 @@ version = "0.1.0"
 name = "bulba-installer"
 version = "0.1.0"
 dependencies = [
+ "bulba-i18n",
  "glib",
  "gtk4",
  "libadwaita",
@@ -274,6 +275,7 @@ version = "0.1.0"
 dependencies = [
  "glib",
  "gtk4",
+ "gtk4-layer-shell-sys",
  "libadwaita",
 ]
 
@@ -1220,6 +1222,15 @@ dependencies = [
  "gtk4-sys",
  "libc",
  "pango",
+]
+
+[[package]]
+name = "gtk4-layer-shell-sys"
+version = "0.1.0"
+dependencies = [
+ "glib",
+ "gtk4",
+ "pkg-config",
 ]
 
 [[package]]

@@ -14,6 +14,7 @@ use glib::prelude::ToValue;
 use gtk::prelude::*;
 use gtk::{gdk, glib};
 use gtk4 as gtk;
+use gtk4_layer_shell_sys as layer_shell;
 use libadwaita as adw;
 
 // Single Adwaita named-color stylesheet for light and dark. Surface and
@@ -1724,7 +1725,32 @@ fn run_shell() -> glib::ExitCode {
             .decorated(false)
             .build();
         window.set_decorated(false);
-        window.fullscreen();
+        // On a compositor with wlr-layer-shell the window becomes a top bar
+        // layer surface: anchored to the top edge (stretched left/right) and
+        // reserving its height in the exclusive zone. Without the protocol
+        // (X11, GNOME) it stays a fullscreen toplevel.
+        let layer_supported = layer_shell::is_supported();
+        if layer_supported {
+            layer_shell::init_for_window(&window);
+            layer_shell::set_namespace(&window, "bulba-shell");
+            for edge in [
+                layer_shell::Edge::Top,
+                layer_shell::Edge::Left,
+                layer_shell::Edge::Right,
+            ] {
+                layer_shell::set_anchor(&window, edge, true);
+            }
+            // The bar's shortcuts (Super+Space, Super+Tab, ...) are handled
+            // inside this window, so it takes keyboard focus on demand;
+            // None would drop them and Exclusive would steal focus from apps.
+            layer_shell::set_keyboard_mode(&window, layer_shell::KeyboardMode::OnDemand);
+        } else {
+            eprintln!(
+                "bulba-shell: warning: wlr-layer-shell unavailable, \
+                 falling back to a fullscreen toplevel"
+            );
+            window.fullscreen();
+        }
 
         let light = theme_is_light();
         apply_color_scheme(light);
@@ -1793,6 +1819,13 @@ fn run_shell() -> glib::ExitCode {
         topbar_revealer.set_reveal_child(topbar_enabled());
         let clock = gtk::Label::new(Some("--:--"));
         topbar_revealer.set_child(Some(&build_topbar(&clock, &panels, &workspaces)));
+        if layer_supported {
+            // The bar gets its preferred height (the spacer below takes the
+            // rest), so measuring now reserves exactly the rendered height;
+            // 0 when the topbar is disabled.
+            let bar_height = topbar_revealer.measure(gtk::Orientation::Vertical, -1).1;
+            layer_shell::set_exclusive_zone(&window, bar_height);
+        }
         layout.append(&topbar_revealer);
         let spacer = gtk::Box::new(gtk::Orientation::Vertical, 0);
         spacer.set_vexpand(true);

@@ -1,11 +1,11 @@
 {
   "task": "gtk4-layer-shell",
-  "stage": 0,
+  "stage": 1,
   "agents": {
     "i1": {
-      "status": "pending",
-      "verdict": "",
-      "report": ""
+      "status": "done",
+      "verdict": "PASS",
+      "report": ".bulba/pipelines/gtk4-layer-shell-i1.md"
     },
     "v1": {
       "status": "pending",
