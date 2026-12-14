@@ -1,0 +1,10 @@
+{
+  "task": "zero-black",
+  "stages": [
+    {"name": "implement", "parallel": false, "agents": [{"id": "i1", "angle": "zero-black boot debug live installer path frames serial"}]},
+    {"name": "verify", "parallel": true, "agents": [
+      {"id": "v1", "angle": "claims against code tests tampering"},
+      {"id": "v2", "angle": "behaviour under adversarial inputs failure paths"}
+    ]}
+  ]
+}

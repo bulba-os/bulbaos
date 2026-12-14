@@ -1,0 +1,10 @@
+{
+  "task": "ab-e2e",
+  "stages": [
+    {"name": "implement", "parallel": false, "agents": [{"id": "i1", "angle": "ab-e2e bundle producer qemu update confirm rollback kill proof"}]},
+    {"name": "verify", "parallel": true, "agents": [
+      {"id": "v1", "angle": "claims against code tests tampering"},
+      {"id": "v2", "angle": "behaviour under adversarial inputs failure paths"}
+    ]}
+  ]
+}
