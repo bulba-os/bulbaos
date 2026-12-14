@@ -1,0 +1,68 @@
+===== stage 1 'verify' - agent v1 (1 of 2) =====
+Dispatch as: bulba-reviewer (fresh context, read-only)
+Task security-sysctl - stage 1 'verify' (parallel) - agent v1 (1 of 2)
+
+ANGLE: claims against code tests tampering
+You own only this angle. Other agents cover different angles; do not duplicate them.
+
+RULES
+- Read-only: never edit, fix, or commit.
+- Run every command yourself. No claim counts without fresh output in your reply.
+- Do not weaken, skip, delete, or xfail a test or fixture.
+- A missing acceptance check is ISSUES. If evidence is unavailable, return incomplete.
+- incomplete does not count as a pass; the stage stays open.
+
+PREVIOUS STAGE REPORTS (claims to verify, not truth)
+### i1 - sysctl hardening umask journald apparmor check no perf harm
+# security-sysctl i1 (general) — implementer report
+
+Files changed3 no git operations overlay/etc/sysctl.d/98-bulba-security.conf new29 settings each why+caveat comment overlay/etc/systemd/journald.conf.d/99-bulba.conf +15 lines Compress=yes Seal=no ForwardToSyslog=no overlay/etc/profile.d/umask.sh new keeps022 (never loosens stricter mask) Not touched kernel/config docs/SECURITY-ARCHITECTURE.md overlay/etc/security/limits.d.
+sysctl facts kernel.kptr_restrict=2 already 98-bulba-hardening.conf not duplicated kernel.randomize_va_space already2 default not restated fs.inotify.max_user_watches=524288 99-bulba.conf untouched no regression Kernel support verified kernel/config CONFIG_SECURITY_YAMA=y SECURITY_DMESG_RESTRICT=y BPF_JIT=y BPF_UNPRIV_DEFAULT_OFF=y KEXEC=y IPV6=y SYN_COOKIES=y DEFAULT_MMAP_MIN_ADDR=65536 all alone insufficient redirect knobs (kernel docs accepted when any of {all,interface} on) default.* mirrors added accept_redirects secure_redirects send_redirects v4 accept_redirects use_tempaddr v6.
+journald facts no overlay/etc/systemd/journald.conf exists existing drop-in already Storage=volatile RuntimeMaxUse=32M SystemMaxUse=32M three missing directives added there instead second drop-in.
+umask decision022 not077 $HOME already0700 (HOME_MODE=0700 installer) 077 break file sharing/group workflows real protection sysctls above script only tightens masks still allow group/other writes admin UMASK077 preserved.
+AppArmor check not enabled kernel/config owned another agent buildroot/package/apparmor/Config.in BR2_PACKAGE_APPARMOR (MMU libstdc++ sync_4 threads headers>=3.16 selects libapparmor) plus _BINUTILS _UTILS (python3) _UTILS_EXTRA _PROFILES config/*.defconfig no BR2_PACKAGE_APPARMOR anywhere python3 not enabled kernel/config CONFIG_SECURITY_APPARMOR=y CONFIG_DEFAULT_SECURITY_APPARMOR not set CONFIG_LSM="landlock,lockdown,yama,integrity,bpf" AppArmor compiled but inactive Exact follow-up CONFIG_LSM include apparmor (e.g. "landlock,lockdown,yama,integrity,apparmor,bpf") defconfig BR2_PACKAGE_APPARMOR=y + _PROFILES=y (utils need PYTHON3) plus apparmor service/profiles install task No profiles exist enabling now adds nothing.
+Agent: i1
+Status: PASS
+Evidence: systemd-analyze cat-config sysctl.d bwrap (systemd-sysctl no --root/--dry-run systemd262) rc0 3 files merged44 settings duplicate-key awk overlay/etc/sysctl.d/*.conf0 duplicates per-key /proc/sys host29/29 keys exist (net.core.bpf_jit_harden exists unreadable uid1000) systemd-analyze cat-config systemd/journald.conf bwrap rc0 drop-in merged last over /usr/lib/.../00-journal-size.conf all6 directives journald.conf(5) bash -n+sh -n umask.sh OK umask behaviour6 masks×2 shells 000/002/022→0022 027/077/0077 unchanged0 loosened.
+Report Implemented balanced hardening ptrace_scope=1 (Wine PR_SET_PTRACER still debugs gdb -p caveat documented) dmesg_restrict=1 perf_event_paranoid=2 unprivileged_bpf_disabled=2 kexec_load_disabled=1 bpf_jit_harden=2 ldisc_autoload=0 fs protected_*1/1/2/2+suid_dumpable=0 mmap_min_addr=65536 rp_filter=1 redirects off (all+default) log_martians=1 syncookies=1 ip_forward=0 IPv6 accept_redirects=0 accept_ra=1 kept use_tempaddr=2 IPv6 kept on Deliberately NOT set unprivileged_userns_clone=0 (browsers/bwrap/flatpak/rootless containers need) modules_disabled=1 (driver hotplug) ptrace_scope=3 (irreversible blocks PTRACE_TRACEME) stricter perf paranoid (dev/game profiling) accept_ra=0 disable_ipv6=1 (IPv6) kptr_restrict already set inotify retune kept limits.d not needed suid_dumpable=0 covers privileged dumps core-limit change only debugging Risks rp_filter=1 asymmetric/VPN traffic log_martians noisy kexec off kdump protected_*=2 group-shared sticky dirs temporary privacy addresses surprise per-IP allowlists profile.d only login shells (GUI sessions already022).
+
+Reply: findings first (path:line, what breaks, why), then exactly:
+Agent: v1
+Status: PASS | ISSUES | incomplete
+Evidence: <commands and pass/fail/skip counts>
+Issues: <numbered list, or none>
+
+===== stage 1 'verify' - agent v2 (2 of 2) =====
+Dispatch as: bulba-verifier (fresh context, read-only)
+Task security-sysctl - stage 1 'verify' (parallel) - agent v2 (2 of 2)
+
+ANGLE: behaviour under browsers userns ptrace wine gdb bpf perf
+You own only this angle. Other agents cover different angles; do not duplicate them.
+
+RULES
+- Read-only: never edit, fix, or commit.
+- Run every command yourself. No claim counts without fresh output in your reply.
+- Do not weaken, skip, delete, or xfail a test or fixture.
+- A missing acceptance check is ISSUES. If evidence is unavailable, return incomplete.
+- incomplete does not count as a pass; the stage stays open.
+
+PREVIOUS STAGE REPORTS (claims to verify, not truth)
+### i1 - sysctl hardening umask journald apparmor check no perf harm
+# security-sysctl i1 (general) — implementer report
+
+Files changed3 no git operations overlay/etc/sysctl.d/98-bulba-security.conf new29 settings each why+caveat comment overlay/etc/systemd/journald.conf.d/99-bulba.conf +15 lines Compress=yes Seal=no ForwardToSyslog=no overlay/etc/profile.d/umask.sh new keeps022 (never loosens stricter mask) Not touched kernel/config docs/SECURITY-ARCHITECTURE.md overlay/etc/security/limits.d.
+sysctl facts kernel.kptr_restrict=2 already 98-bulba-hardening.conf not duplicated kernel.randomize_va_space already2 default not restated fs.inotify.max_user_watches=524288 99-bulba.conf untouched no regression Kernel support verified kernel/config CONFIG_SECURITY_YAMA=y SECURITY_DMESG_RESTRICT=y BPF_JIT=y BPF_UNPRIV_DEFAULT_OFF=y KEXEC=y IPV6=y SYN_COOKIES=y DEFAULT_MMAP_MIN_ADDR=65536 all alone insufficient redirect knobs (kernel docs accepted when any of {all,interface} on) default.* mirrors added accept_redirects secure_redirects send_redirects v4 accept_redirects use_tempaddr v6.
+journald facts no overlay/etc/systemd/journald.conf exists existing drop-in already Storage=volatile RuntimeMaxUse=32M SystemMaxUse=32M three missing directives added there instead second drop-in.
+umask decision022 not077 $HOME already0700 (HOME_MODE=0700 installer) 077 break file sharing/group workflows real protection sysctls above script only tightens masks still allow group/other writes admin UMASK077 preserved.
+AppArmor check not enabled kernel/config owned another agent buildroot/package/apparmor/Config.in BR2_PACKAGE_APPARMOR (MMU libstdc++ sync_4 threads headers>=3.16 selects libapparmor) plus _BINUTILS _UTILS (python3) _UTILS_EXTRA _PROFILES config/*.defconfig no BR2_PACKAGE_APPARMOR anywhere python3 not enabled kernel/config CONFIG_SECURITY_APPARMOR=y CONFIG_DEFAULT_SECURITY_APPARMOR not set CONFIG_LSM="landlock,lockdown,yama,integrity,bpf" AppArmor compiled but inactive Exact follow-up CONFIG_LSM include apparmor (e.g. "landlock,lockdown,yama,integrity,apparmor,bpf") defconfig BR2_PACKAGE_APPARMOR=y + _PROFILES=y (utils need PYTHON3) plus apparmor service/profiles install task No profiles exist enabling now adds nothing.
+Agent: i1
+Status: PASS
+Evidence: systemd-analyze cat-config sysctl.d bwrap (systemd-sysctl no --root/--dry-run systemd262) rc0 3 files merged44 settings duplicate-key awk overlay/etc/sysctl.d/*.conf0 duplicates per-key /proc/sys host29/29 keys exist (net.core.bpf_jit_harden exists unreadable uid1000) systemd-analyze cat-config systemd/journald.conf bwrap rc0 drop-in merged last over /usr/lib/.../00-journal-size.conf all6 directives journald.conf(5) bash -n+sh -n umask.sh OK umask behaviour6 masks×2 shells 000/002/022→0022 027/077/0077 unchanged0 loosened.
+Report Implemented balanced hardening ptrace_scope=1 (Wine PR_SET_PTRACER still debugs gdb -p caveat documented) dmesg_restrict=1 perf_event_paranoid=2 unprivileged_bpf_disabled=2 kexec_load_disabled=1 bpf_jit_harden=2 ldisc_autoload=0 fs protected_*1/1/2/2+suid_dumpable=0 mmap_min_addr=65536 rp_filter=1 redirects off (all+default) log_martians=1 syncookies=1 ip_forward=0 IPv6 accept_redirects=0 accept_ra=1 kept use_tempaddr=2 IPv6 kept on Deliberately NOT set unprivileged_userns_clone=0 (browsers/bwrap/flatpak/rootless containers need) modules_disabled=1 (driver hotplug) ptrace_scope=3 (irreversible blocks PTRACE_TRACEME) stricter perf paranoid (dev/game profiling) accept_ra=0 disable_ipv6=1 (IPv6) kptr_restrict already set inotify retune kept limits.d not needed suid_dumpable=0 covers privileged dumps core-limit change only debugging Risks rp_filter=1 asymmetric/VPN traffic log_martians noisy kexec off kdump protected_*=2 group-shared sticky dirs temporary privacy addresses surprise per-IP allowlists profile.d only login shells (GUI sessions already022).
+
+Reply: findings first (path:line, what breaks, why), then exactly:
+Agent: v2
+Status: PASS | ISSUES | incomplete
+Evidence: <commands and pass/fail/skip counts>
+Issues: <numbered list, or none>
+
