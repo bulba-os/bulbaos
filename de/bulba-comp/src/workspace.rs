@@ -16,6 +16,31 @@ use crate::{
 // ponytail: four fixed workspaces match the shell dots; make the count dynamic if demand appears.
 pub const WORKSPACE_COUNT: usize = 4;
 
+/// What a toplevel's app_id means to the workspace manager.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum WindowRole {
+    /// The desktop shell (bulba-shell).
+    Shell,
+    /// Everything else.
+    Normal,
+}
+
+impl WindowRole {
+    /// Shell surfaces stay mapped while the active workspace changes.
+    pub fn is_sticky(self) -> bool {
+        matches!(self, WindowRole::Shell)
+    }
+}
+
+/// Single source of truth for the app_id -> role policy. Sticky is a
+/// property of the role, not a string compare repeated at each call site.
+pub fn classify_window_role(app_id: Option<&str>) -> WindowRole {
+    match app_id {
+        Some("org.bulbaos.Shell") => WindowRole::Shell,
+        _ => WindowRole::Normal,
+    }
+}
+
 #[derive(Debug, Default)]
 pub struct WorkspaceState {
     pub index: Option<usize>,
@@ -40,6 +65,9 @@ impl WindowElement {
         self.workspace_state().index = index;
     }
 
+    /// Sticky windows belong to no workspace and stay mapped while the
+    /// active workspace changes. `classify_window_role` decides which
+    /// app_ids are marked sticky when they map.
     pub fn is_sticky(&self) -> bool {
         self.workspace().is_none()
     }
@@ -187,6 +215,34 @@ impl<BackendData: Backend> AnvilState<BackendData> {
             WindowSurface::X11(surface) => {
                 let _ = surface.close();
             }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{WindowRole, classify_window_role};
+
+    #[test]
+    fn classify_window_role_table() {
+        let cases: &[(Option<&str>, WindowRole, bool)] = &[
+            (Some("org.bulbaos.Shell"), WindowRole::Shell, true),
+            (Some("org.bulbaos.Launcher"), WindowRole::Normal, false),
+            (Some("org.bulbaos.Center"), WindowRole::Normal, false),
+            (Some("org.bulbaos.Hello"), WindowRole::Normal, false),
+            // Exact match only: no prefix or suffix matching.
+            (Some("org.bulbaos.Shell.Extra"), WindowRole::Normal, false),
+            (Some("org.bulbaos"), WindowRole::Normal, false),
+            (Some(""), WindowRole::Normal, false),
+            (None, WindowRole::Normal, false),
+        ];
+        for &(app_id, role, sticky) in cases {
+            assert_eq!(classify_window_role(app_id), role, "app_id {app_id:?}");
+            assert_eq!(
+                classify_window_role(app_id).is_sticky(),
+                sticky,
+                "app_id {app_id:?}"
+            );
         }
     }
 }

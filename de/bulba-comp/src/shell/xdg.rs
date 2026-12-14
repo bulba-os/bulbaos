@@ -31,6 +31,7 @@ use crate::{
     focus::KeyboardFocusTarget,
     shell::{TouchMoveSurfaceGrab, TouchResizeSurfaceGrab},
     state::{AnvilState, Backend},
+    workspace::classify_window_role,
 };
 
 use super::{
@@ -54,7 +55,7 @@ impl<BackendData: Backend> XdgShellHandler for AnvilState<BackendData> {
                 .get::<XdgToplevelSurfaceRoleAttributes>()
                 .and_then(|attributes| attributes.app_id.clone())
         });
-        self.track_window(&window, app_id.as_deref() == Some("org.bulbaos.Shell"));
+        self.track_window(&window, classify_window_role(app_id.as_deref()).is_sticky());
         place_new_window(
             &mut self.space,
             self.pointer.current_location(),
@@ -80,7 +81,7 @@ impl<BackendData: Backend> XdgShellHandler for AnvilState<BackendData> {
                 .get::<XdgToplevelSurfaceRoleAttributes>()
                 .and_then(|attributes| attributes.app_id.clone())
         });
-        if app_id.as_deref() == Some("org.bulbaos.Shell")
+        if classify_window_role(app_id.as_deref()).is_sticky()
             && let Some(window) = self
                 .workspace_windows
                 .iter()
