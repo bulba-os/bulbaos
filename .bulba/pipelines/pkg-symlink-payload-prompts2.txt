@@ -1,0 +1,62 @@
+===== stage 1 'verify' - agent v1 (1 of 2) =====
+Dispatch as: bulba-reviewer (fresh context, read-only)
+Task pkg-symlink-payload - stage 1 'verify' (parallel) - agent v1 (1 of 2)
+
+ANGLE: claims against code tests tampering
+You own only this angle. Other agents cover different angles; do not duplicate them.
+
+RULES
+- Read-only: never edit, fix, or commit.
+- Run every command yourself. No claim counts without fresh output in your reply.
+- Do not weaken, skip, delete, or xfail a test or fixture.
+- A missing acceptance check is ISSUES. If evidence is unavailable, return incomplete.
+- incomplete does not count as a pass; the stage stays open.
+
+PREVIOUS STAGE REPORTS (claims to verify, not truth)
+### i1 - manifest symlinks included payload tar extract verify
+# pkg-symlink-payload i1 (general) — implementer report
+
+What changed rust/src/pkg.rs only write_package payload loop emits symlink entries via tar.append_link header type Symlink linkname manifest target mode0777 uid/gid0 mtime0 existing sorted manifest order Regular file entries unchanged dirs hardlinks manifest-only extract_package_with_transaction payload entries manifest kind symlink validated (entry type symlink zero size linkname manifest target no duplicate) skipped existing manifest-driven loop creates them manifest symlink no payload entry still extracts old packages install payload symlink target disagrees manifest rejected Tests5 added pack roundtrip raw tar headers relative-target byte-identical double pack hardlink regression manifest-only symlink regression target-mismatch rejection raw_package helper generalized raw_package_entries.
+Before/after tar listing real output Before /tmp/rw2-out/pkgconf-2.5.1-r1-x86_64.bulb recipe wave manifest symlinks usr/lib/libpkgconf.so -> libpkgconf.so.7.0.0 usr/lib/libpkgconf.so.7 -> libpkgconf.so.7.0.0 tar -tvf payload symlink entries none After fixture new binary lrwxrwxrwx 0/0 0 payload/usr/lib/libbar.so -> ../../share/bar lrwxrwxrwx 0/0 0 payload/usr/lib/libfoo.so.1 -> libfoo.so.1.2.3 (epoch mtime 1970-01-01 03:00 local UTC+3) Installing fixture file plus both symlinks readlink libfoo.so.1.2.3 ../../share/bar bulb verify verified5 file(s) all good.
+Agent: i1
+Status: PASS
+Evidence: cargo test --release149 passed0 failed1 ignored4 binaries (16 passed pkg::tests ignored pre-existing manual timing search.rs:677) sh test/e2e.sh e2e OK (pack/install/verify/remove symlink staged package recipe builds sandbox escape checks).
+Report Files rust/src/pkg.rs (writer extractor tests) No git operations Risks /tmp tmpfs100% full (32G/32G) tests TMPDIR=/home/sehaxe/.cache/subq-tmp nothing /tmp deleted disk far above1.4G guard /home Hardlinks remain manifest-only by design old .bulb files without payload symlinks still install from manifest cargo fmt --check pre-existing formatting diffs recipe.rs outside partition untouched.
+
+Reply: findings first (path:line, what breaks, why), then exactly:
+Agent: v1
+Status: PASS | ISSUES | incomplete
+Evidence: <commands and pass/fail/skip counts>
+Issues: <numbered list, or none>
+
+===== stage 1 'verify' - agent v2 (2 of 2) =====
+Dispatch as: bulba-verifier (fresh context, read-only)
+Task pkg-symlink-payload - stage 1 'verify' (parallel) - agent v2 (2 of 2)
+
+ANGLE: behaviour under absolute target escape dangling hardlink dup
+You own only this angle. Other agents cover different angles; do not duplicate them.
+
+RULES
+- Read-only: never edit, fix, or commit.
+- Run every command yourself. No claim counts without fresh output in your reply.
+- Do not weaken, skip, delete, or xfail a test or fixture.
+- A missing acceptance check is ISSUES. If evidence is unavailable, return incomplete.
+- incomplete does not count as a pass; the stage stays open.
+
+PREVIOUS STAGE REPORTS (claims to verify, not truth)
+### i1 - manifest symlinks included payload tar extract verify
+# pkg-symlink-payload i1 (general) — implementer report
+
+What changed rust/src/pkg.rs only write_package payload loop emits symlink entries via tar.append_link header type Symlink linkname manifest target mode0777 uid/gid0 mtime0 existing sorted manifest order Regular file entries unchanged dirs hardlinks manifest-only extract_package_with_transaction payload entries manifest kind symlink validated (entry type symlink zero size linkname manifest target no duplicate) skipped existing manifest-driven loop creates them manifest symlink no payload entry still extracts old packages install payload symlink target disagrees manifest rejected Tests5 added pack roundtrip raw tar headers relative-target byte-identical double pack hardlink regression manifest-only symlink regression target-mismatch rejection raw_package helper generalized raw_package_entries.
+Before/after tar listing real output Before /tmp/rw2-out/pkgconf-2.5.1-r1-x86_64.bulb recipe wave manifest symlinks usr/lib/libpkgconf.so -> libpkgconf.so.7.0.0 usr/lib/libpkgconf.so.7 -> libpkgconf.so.7.0.0 tar -tvf payload symlink entries none After fixture new binary lrwxrwxrwx 0/0 0 payload/usr/lib/libbar.so -> ../../share/bar lrwxrwxrwx 0/0 0 payload/usr/lib/libfoo.so.1 -> libfoo.so.1.2.3 (epoch mtime 1970-01-01 03:00 local UTC+3) Installing fixture file plus both symlinks readlink libfoo.so.1.2.3 ../../share/bar bulb verify verified5 file(s) all good.
+Agent: i1
+Status: PASS
+Evidence: cargo test --release149 passed0 failed1 ignored4 binaries (16 passed pkg::tests ignored pre-existing manual timing search.rs:677) sh test/e2e.sh e2e OK (pack/install/verify/remove symlink staged package recipe builds sandbox escape checks).
+Report Files rust/src/pkg.rs (writer extractor tests) No git operations Risks /tmp tmpfs100% full (32G/32G) tests TMPDIR=/home/sehaxe/.cache/subq-tmp nothing /tmp deleted disk far above1.4G guard /home Hardlinks remain manifest-only by design old .bulb files without payload symlinks still install from manifest cargo fmt --check pre-existing formatting diffs recipe.rs outside partition untouched.
+
+Reply: findings first (path:line, what breaks, why), then exactly:
+Agent: v2
+Status: PASS | ISSUES | incomplete
+Evidence: <commands and pass/fail/skip counts>
+Issues: <numbered list, or none>
+

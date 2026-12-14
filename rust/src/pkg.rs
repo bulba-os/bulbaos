@@ -122,15 +122,24 @@ pub fn write_package(stage: &Path, meta_path: &Path, out: &Path) -> Result<Meta>
         )?;
         tar.append(&h, man_json.as_slice())?;
         // Payload paths are deterministic and sorted by manifest order.
+        // Symlinks ride in the payload too so plain tar extraction keeps
+        // shared-library links; manifest.json stays the source of truth.
         for fe in &manifest.files {
-            if fe.kind != "file" {
-                continue;
-            }
-            let src = payload.get(&fe.path).context("payload missing")?;
             let dst = format!("payload/{}", fe.path);
-            let mut fh = File::open(src)?;
-            let h = tar_header(&dst, fe.size, fe.mode, tar::EntryType::Regular)?;
-            tar.append(&h, &mut fh)?;
+            match fe.kind.as_str() {
+                "file" => {
+                    let src = payload.get(&fe.path).context("payload missing")?;
+                    let mut fh = File::open(src)?;
+                    let h = tar_header(&dst, fe.size, fe.mode, tar::EntryType::Regular)?;
+                    tar.append(&h, &mut fh)?;
+                }
+                "symlink" => {
+                    // 0777 is the tar convention; Linux ignores symlink modes.
+                    let mut h = tar_header(&dst, 0, 0o777, tar::EntryType::Symlink)?;
+                    tar.append_link(&mut h, &dst, Path::new(&fe.link))?;
+                }
+                _ => {}
+            }
         }
         tar.finish()?;
     }
@@ -649,6 +658,24 @@ pub fn extract_package_with_transaction(
         let fe = by_path
             .get(rel)
             .with_context(|| format!("payload without manifest entry: {rel}"))?;
+        if fe.kind == "symlink" {
+            if !ent.header().entry_type().is_symlink() {
+                anyhow::bail!("{rel}: payload is not a symlink");
+            }
+            if ent.header().size()? != 0 {
+                anyhow::bail!("{rel}: symlink payload has data");
+            }
+            let link = ent
+                .link_name()?
+                .with_context(|| format!("{rel}: payload symlink has no target"))?;
+            if link.to_string_lossy() != fe.link {
+                anyhow::bail!("{rel}: payload symlink target mismatch");
+            }
+            if !payload_seen.insert(rel.to_string()) {
+                anyhow::bail!("{rel}: duplicate payload");
+            }
+            continue;
+        }
         if fe.kind != "file" || !ent.header().entry_type().is_file() {
             anyhow::bail!("{rel}: payload is not a regular file");
         }
@@ -809,7 +836,12 @@ mod tests {
         }
     }
 
-    fn raw_package(path: &Path, meta: Meta, manifest: Manifest, file: &str, data: &[u8]) {
+    fn raw_package_entries(
+        path: &Path,
+        meta: Meta,
+        manifest: Manifest,
+        payload: &[(&str, tar::EntryType, &str, &[u8])],
+    ) {
         let f = File::create(path).unwrap();
         let mut enc = zstd::Encoder::new(f, 1).unwrap();
         {
@@ -838,20 +870,29 @@ mod tests {
                 json.as_slice(),
             )
             .unwrap();
-            tar.append(
-                &tar_header(
-                    &format!("payload/{file}"),
-                    data.len() as u64,
-                    0o644,
-                    tar::EntryType::Regular,
-                )
-                .unwrap(),
-                data,
-            )
-            .unwrap();
+            for (file, kind, link, data) in payload {
+                let dst = format!("payload/{file}");
+                let mut h = tar_header(&dst, data.len() as u64, 0o644, *kind).unwrap();
+                if kind.is_symlink() {
+                    h.set_link_name(link).unwrap();
+                    h.set_cksum();
+                    tar.append(&h, std::io::empty()).unwrap();
+                } else {
+                    tar.append(&h, *data).unwrap();
+                }
+            }
             tar.finish().unwrap();
         }
         enc.finish().unwrap();
+    }
+
+    fn raw_package(path: &Path, meta: Meta, manifest: Manifest, file: &str, data: &[u8]) {
+        raw_package_entries(
+            path,
+            meta,
+            manifest,
+            &[(file, tar::EntryType::Regular, "", data)],
+        );
     }
 
     #[test]
@@ -1073,5 +1114,210 @@ mod tests {
             ],
         };
         assert!(validate_manifest(&manifest).is_err());
+    }
+
+    fn tar_entries(path: &Path) -> Vec<(String, tar::EntryType, String, u32, u64, u64, u64)> {
+        let f = File::open(path).unwrap();
+        let dec = zstd::Decoder::new(f).unwrap();
+        let mut tar = tar::Archive::new(dec);
+        let mut out = Vec::new();
+        for ent in tar.entries().unwrap() {
+            let ent = ent.unwrap();
+            let h = ent.header();
+            out.push((
+                ent.path().unwrap().to_string_lossy().to_string(),
+                h.entry_type(),
+                ent.link_name()
+                    .unwrap()
+                    .map(|p| p.to_string_lossy().to_string())
+                    .unwrap_or_default(),
+                h.mode().unwrap(),
+                h.uid().unwrap(),
+                h.gid().unwrap(),
+                h.mtime().unwrap(),
+            ));
+        }
+        out
+    }
+
+    #[test]
+    fn package_payload_includes_symlinks() {
+        let tmp = tempfile::tempdir().unwrap();
+        let stage = tmp.path().join("stage");
+        fs::create_dir_all(stage.join("usr/lib")).unwrap();
+        fs::write(stage.join("usr/lib/libfoo.so.1.2.3"), b"lib").unwrap();
+        std::os::unix::fs::symlink("libfoo.so.1.2.3", stage.join("usr/lib/libfoo.so.1")).unwrap();
+        std::os::unix::fs::symlink("../../share/bar", stage.join("usr/lib/libbar.so")).unwrap();
+        let meta_path = tmp.path().join("meta.json");
+        fs::write(&meta_path, serde_json::to_vec(&meta("libs")).unwrap()).unwrap();
+        let package = tmp.path().join("libs.bulb");
+
+        write_package(&stage, &meta_path, &package).unwrap();
+
+        let manifest = read_manifest(&package).unwrap();
+        let foo = manifest
+            .files
+            .iter()
+            .find(|f| f.path == "usr/lib/libfoo.so.1")
+            .expect("symlink missing from manifest");
+        assert_eq!(foo.kind, "symlink");
+        assert_eq!(foo.link, "libfoo.so.1.2.3");
+
+        let entries = tar_entries(&package);
+        let payload: Vec<_> = entries
+            .iter()
+            .filter(|e| e.0.starts_with("payload/"))
+            .collect();
+        assert_eq!(
+            payload.iter().map(|e| e.0.as_str()).collect::<Vec<_>>(),
+            vec![
+                "payload/usr/lib/libbar.so",
+                "payload/usr/lib/libfoo.so.1",
+                "payload/usr/lib/libfoo.so.1.2.3",
+            ]
+        );
+        let foo = payload
+            .iter()
+            .find(|e| e.0 == "payload/usr/lib/libfoo.so.1")
+            .unwrap();
+        assert_eq!(foo.1, tar::EntryType::Symlink);
+        assert_eq!(foo.2, "libfoo.so.1.2.3");
+        assert_eq!((foo.3, foo.4, foo.5, foo.6), (0o777, 0, 0, 0));
+        let bar = payload
+            .iter()
+            .find(|e| e.0 == "payload/usr/lib/libbar.so")
+            .unwrap();
+        assert_eq!(bar.1, tar::EntryType::Symlink);
+        assert_eq!(bar.2, "../../share/bar");
+
+        let root = tmp.path().join("root");
+        extract_package(&package, &root).unwrap();
+        assert_eq!(
+            fs::read(root.join("usr/lib/libfoo.so.1.2.3")).unwrap(),
+            b"lib"
+        );
+        assert!(fs::symlink_metadata(root.join("usr/lib/libfoo.so.1"))
+            .unwrap()
+            .file_type()
+            .is_symlink());
+        assert_eq!(
+            fs::read_link(root.join("usr/lib/libfoo.so.1")).unwrap(),
+            Path::new("libfoo.so.1.2.3")
+        );
+        assert_eq!(
+            fs::read_link(root.join("usr/lib/libbar.so")).unwrap(),
+            Path::new("../../share/bar")
+        );
+    }
+
+    #[test]
+    fn package_archive_bytes_are_deterministic_with_symlinks() {
+        let tmp = tempfile::tempdir().unwrap();
+        let stage = tmp.path().join("stage");
+        fs::create_dir_all(stage.join("usr/lib")).unwrap();
+        fs::write(stage.join("usr/lib/libfoo.so.1.2.3"), b"lib").unwrap();
+        std::os::unix::fs::symlink("libfoo.so.1.2.3", stage.join("usr/lib/libfoo.so.1")).unwrap();
+        let meta_path = tmp.path().join("meta.json");
+        fs::write(&meta_path, serde_json::to_vec(&meta("det")).unwrap()).unwrap();
+
+        let first = tmp.path().join("first.bulb");
+        let second = tmp.path().join("second.bulb");
+        write_package(&stage, &meta_path, &first).unwrap();
+        write_package(&stage, &meta_path, &second).unwrap();
+
+        assert_eq!(fs::read(&first).unwrap(), fs::read(&second).unwrap());
+    }
+
+    #[test]
+    fn package_payload_keeps_hardlinks_manifest_only() {
+        let tmp = tempfile::tempdir().unwrap();
+        let stage = tmp.path().join("stage");
+        fs::create_dir_all(stage.join("usr/bin")).unwrap();
+        fs::write(stage.join("usr/bin/tool"), b"bin").unwrap();
+        fs::hard_link(stage.join("usr/bin/tool"), stage.join("usr/bin/tool-alias")).unwrap();
+        let meta_path = tmp.path().join("meta.json");
+        fs::write(&meta_path, serde_json::to_vec(&meta("hard")).unwrap()).unwrap();
+        let package = tmp.path().join("hard.bulb");
+
+        write_package(&stage, &meta_path, &package).unwrap();
+
+        let manifest = read_manifest(&package).unwrap();
+        let alias = manifest
+            .files
+            .iter()
+            .find(|f| f.path == "usr/bin/tool-alias")
+            .expect("hardlink missing from manifest");
+        assert_eq!(alias.kind, "hardlink");
+        assert_eq!(alias.link, "usr/bin/tool");
+        let payload: Vec<_> = tar_entries(&package)
+            .into_iter()
+            .filter(|e| e.0.starts_with("payload/"))
+            .map(|e| e.0)
+            .collect();
+        assert_eq!(payload, vec!["payload/usr/bin/tool".to_string()]);
+
+        let root = tmp.path().join("root");
+        extract_package(&package, &root).unwrap();
+        assert_eq!(fs::read(root.join("usr/bin/tool-alias")).unwrap(), b"bin");
+        let a = fs::metadata(root.join("usr/bin/tool")).unwrap();
+        let b = fs::metadata(root.join("usr/bin/tool-alias")).unwrap();
+        assert_eq!((a.dev(), a.ino()), (b.dev(), b.ino()));
+    }
+
+    #[test]
+    fn manifest_symlink_without_payload_still_extracts() {
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path().join("root");
+        let package = tmp.path().join("old-link.bulb");
+        raw_package_entries(
+            &package,
+            meta("old-link"),
+            Manifest {
+                files: vec![FileEntry {
+                    path: "usr/lib/libfoo.so.1".into(),
+                    kind: "symlink".into(),
+                    mode: 0,
+                    size: 0,
+                    blake3: String::new(),
+                    link: "libfoo.so.1.2.3".into(),
+                }],
+            },
+            &[],
+        );
+
+        extract_package(&package, &root).unwrap();
+        assert_eq!(
+            fs::read_link(root.join("usr/lib/libfoo.so.1")).unwrap(),
+            Path::new("libfoo.so.1.2.3")
+        );
+    }
+
+    #[test]
+    fn payload_symlink_target_must_match_manifest() {
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path().join("root");
+        let package = tmp.path().join("bad-link.bulb");
+        raw_package_entries(
+            &package,
+            meta("bad-link"),
+            Manifest {
+                files: vec![FileEntry {
+                    path: "usr/lib/libfoo.so.1".into(),
+                    kind: "symlink".into(),
+                    mode: 0,
+                    size: 0,
+                    blake3: String::new(),
+                    link: "libfoo.so.1.2.3".into(),
+                }],
+            },
+            &[("usr/lib/libfoo.so.1", tar::EntryType::Symlink, "evil", b"")],
+        );
+
+        let err = extract_package(&package, &root).unwrap_err();
+        assert!(
+            format!("{err:#}").contains("symlink target mismatch"),
+            "error: {err:#}"
+        );
+        assert!(!root.join("usr/lib/libfoo.so.1").exists());
     }
 }
