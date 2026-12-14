@@ -32,6 +32,7 @@ export TARGET
 mkdir -p "$REPO/scripts" "$REPO/build" "$REPO/installer" "$REPO/overlay" \
 	"$TARGET/etc/sudoers.d" "$TARGET/usr/bin" "$IMAGES" "$TMP/bin"
 cp "$ROOT/scripts/mkiso.sh" "$REPO/scripts/mkiso.sh"
+cp "$ROOT/scripts/boot-cmdline.sh" "$REPO/scripts/boot-cmdline.sh"
 
 cat > "$REPO/scripts/build-uki.sh" <<'EOF'
 #!/bin/sh
@@ -80,7 +81,11 @@ chmod +x "$REPO/scripts/"*.sh "$TMP/bin/"*
 : > "$REPO/build/bulb"
 : > "$REPO/installer/bulba-install.sh"
 : > "$IMAGES/bzImage"
+printf 'stub' > "$IMAGES/bulbaos-installed.efi"
+printf 'stub' > "$IMAGES/bulbaos-recovery.efi"
+printf 'stub' > "$IMAGES/bulba-boot.efi"
 : > "$TARGET/usr/bin/sudo"
+: > "$TARGET/usr/bin/bulba-hello"; chmod 755 "$TARGET/usr/bin/bulba-hello"
 printf 'root ALL=(ALL:ALL) ALL\n' > "$TARGET/etc/sudoers"
 printf 'bulba ALL=(root) NOPASSWD: /usr/bin/true\n' > "$TARGET/etc/sudoers.d/50-bulba-oobe"
 chmod 440 "$TARGET/etc/sudoers" "$TARGET/etc/sudoers.d/50-bulba-oobe"
