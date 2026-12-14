@@ -169,8 +169,7 @@ def test_mode(run_dir, name, image, uefi):
         if hit is not None:
             status_line, _ = read_until(sock, [b"\n"], time.monotonic() + 10)
             output += status_line
-        report = (hit or b"") + status_line
-        match = re.search(rb"ZSTAT\d+:osf=(\d+):cage=(\d+):inst=(\d+):failed=(\d+)", report)
+        match = re.search(rb"ZSTAT\d+:osf=(\d+):cage=(\d+):inst=(\d+):failed=(\d+)", output)
         if match is None or match.groups() != (b"0", b"0", b"0", b"0"):
             sock.sendall(
                 b"echo VENTOY_DIAG_BEGIN; ls -l /dev/sr* /dev/sd* /dev/vd* 2>/dev/null; "
