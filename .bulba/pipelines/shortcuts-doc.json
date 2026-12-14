@@ -22,6 +22,16 @@
       ]
     },
     {
+      "name": "fix2",
+      "parallel": false,
+      "agents": [
+        {
+          "id": "f2",
+          "angle": "refresh comp citations at HEAD after input handler settles"
+        }
+      ]
+    },
+    {
       "name": "verify",
       "parallel": true,
       "agents": [

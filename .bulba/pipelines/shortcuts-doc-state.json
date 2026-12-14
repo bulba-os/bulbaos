@@ -13,14 +13,19 @@
       "report": ""
     },
     "v2": {
-      "status": "pending",
-      "verdict": "",
-      "report": ""
+      "status": "done",
+      "verdict": "ISSUES",
+      "report": ".bulba/pipelines/shortcuts-doc-v2.md"
     },
     "f1": {
       "status": "done",
       "verdict": "PASS",
       "report": ".bulba/pipelines/shortcuts-doc-f1.md"
+    },
+    "f2": {
+      "status": "pending",
+      "verdict": "",
+      "report": ""
     }
   }
 }
