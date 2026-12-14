@@ -1,6 +1,6 @@
 {
   "task": "installer-ideal",
-  "stage": 4,
+  "stage": 1,
   "agents": {
     "i1": {
       "status": "done",
@@ -13,9 +13,9 @@
       "report": ""
     },
     "v2": {
-      "status": "done",
-      "verdict": "PASS",
-      "report": ".bulba/pipelines/installer-ideal-v2f2.md"
+      "status": "pending",
+      "verdict": "",
+      "report": ""
     },
     "f1": {
       "status": "done",
@@ -31,6 +31,11 @@
       "status": "done",
       "verdict": "PASS",
       "report": ".bulba/pipelines/installer-ideal-f3.md"
+    },
+    "f4": {
+      "status": "done",
+      "verdict": "PASS",
+      "report": ".bulba/pipelines/installer-ideal-f4.md"
     }
   }
 }

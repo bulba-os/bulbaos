@@ -18,6 +18,10 @@
         {
           "id": "f1",
           "angle": "clear focus-selected row multi disk continue disabled"
+        },
+        {
+          "id": "f4",
+          "angle": "confirm erase argv from confirm action only"
         }
       ]
     },

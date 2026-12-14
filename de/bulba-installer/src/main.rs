@@ -249,14 +249,22 @@ fn clicks_to_install(disk_count: usize) -> Vec<Click> {
     }
 }
 
-fn installer_command(disk: &str, bootloader: Bootloader) -> Command {
+fn installer_command(disk: &str, bootloader: Bootloader, erase_confirmed: bool) -> Command {
     let mut command = Command::new("bulba-install");
     command.args(["--disk", disk, "--yes", "--bootloader", bootloader.name()]);
+    if erase_confirmed {
+        command.arg("--confirm-erase");
+    }
     command
 }
 
-fn install(disk: &str, bootloader: Bootloader, strings: &Text) -> InstallResult {
-    let output = match installer_command(disk, bootloader).output() {
+fn install(
+    disk: &str,
+    bootloader: Bootloader,
+    erase_confirmed: bool,
+    strings: &Text,
+) -> InstallResult {
+    let output = match installer_command(disk, bootloader, erase_confirmed).output() {
         Ok(output) => output,
         Err(error) => {
             return InstallResult {
@@ -916,7 +924,7 @@ fn main() -> glib::ExitCode {
                     let bootloader = primary_bootloader.get();
                     let install_text = text_primary.clone();
                     thread::spawn(move || {
-                        let _ = sender.send(install(&disk.device, bootloader, &install_text));
+                        let _ = sender.send(install(&disk.device, bootloader, true, &install_text));
                     });
                     let result_stack = primary_confirm_stack.clone();
                     let result_spinner = primary_spinner.clone();
@@ -1125,14 +1133,16 @@ mod tests {
 
     #[test]
     fn backend_invocation_selects_bootloader() {
-        let command = installer_command("/dev/nvme0n1", Bootloader::SystemdBoot);
+        fn args(command: Command) -> Vec<String> {
+            command
+                .get_args()
+                .map(|arg| arg.to_string_lossy().into_owned())
+                .collect()
+        }
+        let command = installer_command("/dev/nvme0n1", Bootloader::SystemdBoot, false);
         assert_eq!(command.get_program(), "bulba-install");
-        let args: Vec<_> = command
-            .get_args()
-            .map(|arg| arg.to_string_lossy().into_owned())
-            .collect();
         assert_eq!(
-            args,
+            args(command),
             [
                 "--disk",
                 "/dev/nvme0n1",
@@ -1141,10 +1151,25 @@ mod tests {
                 "systemd-boot"
             ]
         );
-        let bulba_boot_args: Vec<_> = installer_command("/dev/nvme0n1", Bootloader::BulbaBoot)
-            .get_args()
-            .map(|arg| arg.to_string_lossy().into_owned())
-            .collect();
+        // The Confirm page names the disk and its Erase & Install button is
+        // the user consent the backend's data-loss guard asks for, so only
+        // that invocation passes --confirm-erase.
+        assert_eq!(
+            args(installer_command(
+                "/dev/nvme0n1",
+                Bootloader::SystemdBoot,
+                true
+            )),
+            [
+                "--disk",
+                "/dev/nvme0n1",
+                "--yes",
+                "--bootloader",
+                "systemd-boot",
+                "--confirm-erase"
+            ]
+        );
+        let bulba_boot_args = args(installer_command("/dev/nvme0n1", Bootloader::BulbaBoot, false));
         assert_eq!(bulba_boot_args[bulba_boot_args.len() - 1], "bulba-boot");
     }
 
