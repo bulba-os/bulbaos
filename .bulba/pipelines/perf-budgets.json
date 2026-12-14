@@ -1,0 +1,12 @@
+{
+  "task": "perf-budgets",
+  "stages": [
+    {"name": "implement", "parallel": false, "agents": [
+      {"id": "i1", "angle": "measure iso rootfs ram pss kernel sizes write budget gate script"}
+    ]},
+    {"name": "verify", "parallel": true, "agents": [
+      {"id": "v1", "angle": "claims against code tests tampering"},
+      {"id": "v2", "angle": "behaviour under threshold exceeded missing artifacts stale"}
+    ]}
+  ]
+}
