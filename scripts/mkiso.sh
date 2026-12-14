@@ -98,6 +98,21 @@ install -Dm644 "$ISODIR/EFI/Linux/bulba-boot.efi" "$TARGET/usr/share/bulba/bulba
 cp "$IMAGES/bzImage" "$ISODIR/boot/vmlinuz-linux"
 cp "$ROOT/build/initramfs-live.img" "$ISODIR/boot/initramfs-live.img"
 
+# Secure Boot live path: build the same live UKI mkiso-uefi.sh builds
+# (bulba-boot discovers \EFI\Linux). Signing is fail-closed like the
+# bulba-boot copy above; the UEFI El Torito ESP below carries it because
+# GRUB's shim_lock refuses the unsigned live initrd.
+LIVE_UKI="$ISODIR/EFI/Linux/bulbaos-live.efi"
+ukify build \
+	--linux "$ISODIR/boot/vmlinuz-linux" \
+	--initrd "$ISODIR/boot/initramfs-live.img" \
+	--cmdline "$BULBA_CMDLINE_UEFI_LIVE" \
+	--output "$LIVE_UKI" >/dev/null
+if [ -f "$ROOT/keys/db.key" ]; then
+	"$ROOT/scripts/sign-secureboot.sh" --sign-efi "$LIVE_UKI" || { echo "mkiso: signing live UKI failed; refusing unsigned ISO" >&2; exit 1; }
+	"$ROOT/scripts/sign-secureboot.sh" --verify-efi "$LIVE_UKI" >/dev/null || { echo "mkiso: live UKI verification failed; refusing unsigned ISO" >&2; exit 1; }
+fi
+
 echo "creating squashfs"
 # Staging stays readable by the build user; -all-root sets ownership in the image.
 # Restore setuid after the initial staging chown, which clears setuid/setgid.
@@ -144,6 +159,38 @@ if ! grub-mkrescue -o "$ISO_TMP" "$ISODIR" -- -volid BULBAOS >"$ISO_TMP_DIR/grub
 fi
 tail -5 "$ISO_TMP_DIR/grub.log"
 "$ROOT/scripts/sign-secureboot.sh" --sign-iso "$ISO_TMP"
+
+# Replace the UEFI El Torito ESP with the Secure Boot live path (bulba-boot +
+# signed live UKI) while the BIOS El Torito entry stays the GRUB one: replay
+# re-reads every boot image path from the tree, so only /efi.img changes. The
+# signed GRUB 32-bit loaders stay in the ESP for the offline matrix row;
+# firmware runs \EFI\BOOT\BOOTX64.EFI, now bulba-boot.
+ESP_DIR="$ISO_TMP_DIR/esp"
+mkdir -p "$ESP_DIR"
+xorriso -osirrox on -indev "$ISO_TMP" -extract /efi.img "$ESP_DIR/grub.img" 2>/dev/null
+chmod u+w "$ESP_DIR/grub.img"
+mcopy -i "$ESP_DIR/grub.img" ::/EFI/BOOT/bootia32.efi "$ESP_DIR/bootia32.efi"
+mcopy -i "$ESP_DIR/grub.img" ::/EFI/BOOT/boot.efi "$ESP_DIR/boot.efi"
+# 64M holds bulba-boot (2.6M) + the live UKI (~21M) + the GRUB loaders.
+truncate -s 64M "$ESP_DIR/efi.img"
+mkfs.vfat -F 32 -n BULBAEFI "$ESP_DIR/efi.img" >/dev/null
+mmd -i "$ESP_DIR/efi.img" ::/EFI ::/EFI/BOOT ::/EFI/Linux
+mcopy -i "$ESP_DIR/efi.img" "$ISODIR/EFI/Linux/bulba-boot.efi" ::/EFI/BOOT/BOOTX64.EFI
+mcopy -i "$ESP_DIR/efi.img" "$LIVE_UKI" ::/EFI/Linux/bulbaos-live.efi
+mcopy -i "$ESP_DIR/efi.img" "$ESP_DIR/bootia32.efi" ::/EFI/BOOT/BOOTIA32.EFI
+mcopy -i "$ESP_DIR/efi.img" "$ESP_DIR/boot.efi" ::/EFI/BOOT/BOOT.EFI
+ISO_SB="$ISO_TMP_DIR/secureboot.iso"
+if ! xorriso -indev "$ISO_TMP" -outdev "$ISO_SB" \
+	-map "$ESP_DIR/efi.img" /efi.img \
+	-boot_image any replay >"$ISO_TMP_DIR/replay.log" 2>&1; then
+	cat "$ISO_TMP_DIR/replay.log" >&2
+	exit 1
+fi
+torito=$(xorriso -indev "$ISO_SB" -report_el_torito plain 2>/dev/null)
+case $torito in *BIOS*) ;; *) echo "mkiso: final ISO lost its BIOS El Torito entry" >&2; exit 1 ;; esac
+case $torito in *UEFI*) ;; *) echo "mkiso: final ISO lost its UEFI El Torito entry" >&2; exit 1 ;; esac
+case $torito in */efi.img*) ;; *) echo "mkiso: final ISO lost its EFI image path" >&2; exit 1 ;; esac
+mv -f "$ISO_SB" "$ISO_TMP"
 mv -f "$ISO_TMP" "$OUT"
 rm -rf "$ISO_TMP_DIR"
 trap - 0 1 2 3 15

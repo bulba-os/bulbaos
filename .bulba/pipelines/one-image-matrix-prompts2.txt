@@ -1,0 +1,62 @@
+===== stage 2 'verify' - agent v1 (1 of 2) =====
+Dispatch as: bulba-reviewer (fresh context, read-only)
+Task one-image-matrix - stage 2 'verify' (parallel) - agent v1 (1 of 2)
+
+ANGLE: claims against code tests tampering
+You own only this angle. Other agents cover different angles; do not duplicate them.
+
+RULES
+- Read-only: never edit, fix, or commit.
+- Run every command yourself. No claim counts without fresh output in your reply.
+- Do not weaken, skip, delete, or xfail a test or fixture.
+- A missing acceptance check is ISSUES. If evidence is unavailable, return incomplete.
+- incomplete does not count as a pass; the stage stays open.
+
+PREVIOUS STAGE REPORTS (claims to verify, not truth)
+### f1 - secureboot live path signed uki bulba-boot hybrid iso
+# one-image-matrix fix f1 (general) — implementer report
+
+Hybrid ISO rebuilt full boot matrix re-run Secure Boot row now reaches live shell.
+Matrix same test/boot-media.py before (ISO ae0a633f… i1) vs after (ISO fd54268e…) offline PASS7/7 EFI artifacts verify→PASS7/7 bios PASS live shell→PASS live shell0 failed units uefi PASS live shell→PASS live shell0 failed units secureboot SKIP GRUB shim_lock refused unsigned live initrd→PASS SecureBoot=1 SetupMode=0 live shell0 failed units ventoy PASS BIOS+UEFI→PASS BIOS+UEFI.
+Agent: f1
+Status: PASS
+Evidence: bash -n scripts/mkiso.sh BASH_OK sh -n SH_OK ./scripts/mkiso.sh RC=0 build/bulbaos.iso sha256 fd54268ec65180cebe98ed8bd6b4be1726705710cecf42ea47d955923d6881fb1.9G python3 test/boot-media.py --mode offline PASS (1 row) PATH=/tmp/opencode/vf/bin:$PATH PYTHONPATH=/tmp/opencode/vf python3 test/boot-media.py --mode bios --mode uefi --mode secureboot RC=0 3 rows bios PASS98.3s uefi PASS103.2s secureboot PASS100.7s (SBSTAT:1:0 ZSTAT:osf=0:cage=0:inst=0:failed=0) python3 test/boot-media.py --mode ventoy RC=0 1 row PASS369.4s Final ISO El Torito BIOS /boot/grub/i386-pc/eltorito.img Ldsiz4 boot-info-table/grub2-boot-info unchanged UEFI /efi.img alt boot entry Volume Id BULBAOS ESP (64M BULBAEFI) BOOTX64.EFI2587328 bytes BOOTIA32.EFI BOOT.EFI EFI/Linux/bulbaos-live.efi20726464 bytes sbverify1 signature each rc=0 keys/db.crt BOOTX64.EFI bulbaos-live.efi.
+Report Only file changed scripts/mkiso.sh no git operations builds live UKI staged kernel/initramfs BULBA_CMDLINE_UEFI_LIVE signs verifies sign-secureboot.sh --sign-efi/--verify-efi (fail-closed same pattern bulba-boot copy) After existing --sign-iso extracts GRUB's ESP keeps signed BOOTIA32.EFI/BOOT.EFI builds new ESP signed bulba-boot \EFI\BOOT\BOOTX64.EFI plus signed live UKI \EFI\Linux\bulbaos-live.efi swaps only /efi.img xorriso -map … -boot_image any replay Replay re-reads every boot image path tree BIOS entry label MBR/APM all ISO content installs stay UEFI entry -eltorito-alt-boot one by construction Root cause old SKIP UEFI path GRUB shim_lock verifier refuses unsigned live initrd bulba-boot plus signed UKI removes GRUB UEFI path secureboot QEMU row still enrolls PK/KEK/db host-side OVMF varstore in-guest EINVAL tool leftover /tmp/opencode/vf/bin/virt-fw-vars (virt-firmware not system-wide) invoked test PATH/PYTHONPATH Ventoy chainloads same EFI entry still passes both Risks docs/BOOT-MEDIA.md still documents Secure Boot row BLOCKED outside partition not edited.
+
+Reply: findings first (path:line, what breaks, why), then exactly:
+Agent: v1
+Status: PASS | ISSUES | incomplete
+Evidence: <commands and pass/fail/skip counts>
+Issues: <numbered list, or none>
+
+===== stage 2 'verify' - agent v2 (2 of 2) =====
+Dispatch as: bulba-verifier (fresh context, read-only)
+Task one-image-matrix - stage 2 'verify' (parallel) - agent v2 (2 of 2)
+
+ANGLE: behaviour under stock ms keys no enrolled secureboot off ventoy
+You own only this angle. Other agents cover different angles; do not duplicate them.
+
+RULES
+- Read-only: never edit, fix, or commit.
+- Run every command yourself. No claim counts without fresh output in your reply.
+- Do not weaken, skip, delete, or xfail a test or fixture.
+- A missing acceptance check is ISSUES. If evidence is unavailable, return incomplete.
+- incomplete does not count as a pass; the stage stays open.
+
+PREVIOUS STAGE REPORTS (claims to verify, not truth)
+### f1 - secureboot live path signed uki bulba-boot hybrid iso
+# one-image-matrix fix f1 (general) — implementer report
+
+Hybrid ISO rebuilt full boot matrix re-run Secure Boot row now reaches live shell.
+Matrix same test/boot-media.py before (ISO ae0a633f… i1) vs after (ISO fd54268e…) offline PASS7/7 EFI artifacts verify→PASS7/7 bios PASS live shell→PASS live shell0 failed units uefi PASS live shell→PASS live shell0 failed units secureboot SKIP GRUB shim_lock refused unsigned live initrd→PASS SecureBoot=1 SetupMode=0 live shell0 failed units ventoy PASS BIOS+UEFI→PASS BIOS+UEFI.
+Agent: f1
+Status: PASS
+Evidence: bash -n scripts/mkiso.sh BASH_OK sh -n SH_OK ./scripts/mkiso.sh RC=0 build/bulbaos.iso sha256 fd54268ec65180cebe98ed8bd6b4be1726705710cecf42ea47d955923d6881fb1.9G python3 test/boot-media.py --mode offline PASS (1 row) PATH=/tmp/opencode/vf/bin:$PATH PYTHONPATH=/tmp/opencode/vf python3 test/boot-media.py --mode bios --mode uefi --mode secureboot RC=0 3 rows bios PASS98.3s uefi PASS103.2s secureboot PASS100.7s (SBSTAT:1:0 ZSTAT:osf=0:cage=0:inst=0:failed=0) python3 test/boot-media.py --mode ventoy RC=0 1 row PASS369.4s Final ISO El Torito BIOS /boot/grub/i386-pc/eltorito.img Ldsiz4 boot-info-table/grub2-boot-info unchanged UEFI /efi.img alt boot entry Volume Id BULBAOS ESP (64M BULBAEFI) BOOTX64.EFI2587328 bytes BOOTIA32.EFI BOOT.EFI EFI/Linux/bulbaos-live.efi20726464 bytes sbverify1 signature each rc=0 keys/db.crt BOOTX64.EFI bulbaos-live.efi.
+Report Only file changed scripts/mkiso.sh no git operations builds live UKI staged kernel/initramfs BULBA_CMDLINE_UEFI_LIVE signs verifies sign-secureboot.sh --sign-efi/--verify-efi (fail-closed same pattern bulba-boot copy) After existing --sign-iso extracts GRUB's ESP keeps signed BOOTIA32.EFI/BOOT.EFI builds new ESP signed bulba-boot \EFI\BOOT\BOOTX64.EFI plus signed live UKI \EFI\Linux\bulbaos-live.efi swaps only /efi.img xorriso -map … -boot_image any replay Replay re-reads every boot image path tree BIOS entry label MBR/APM all ISO content installs stay UEFI entry -eltorito-alt-boot one by construction Root cause old SKIP UEFI path GRUB shim_lock verifier refuses unsigned live initrd bulba-boot plus signed UKI removes GRUB UEFI path secureboot QEMU row still enrolls PK/KEK/db host-side OVMF varstore in-guest EINVAL tool leftover /tmp/opencode/vf/bin/virt-fw-vars (virt-firmware not system-wide) invoked test PATH/PYTHONPATH Ventoy chainloads same EFI entry still passes both Risks docs/BOOT-MEDIA.md still documents Secure Boot row BLOCKED outside partition not edited.
+
+Reply: findings first (path:line, what breaks, why), then exactly:
+Agent: v2
+Status: PASS | ISSUES | incomplete
+Evidence: <commands and pass/fail/skip counts>
+Issues: <numbered list, or none>
+
