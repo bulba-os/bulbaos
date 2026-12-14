@@ -1574,6 +1574,14 @@ fn recent_file_paths(uris: &[String], exists: impl Fn(&Path) -> bool) -> Vec<Pat
     paths
 }
 
+/// Existing local files in manager order (newest first), deduped, capped.
+fn recent_paths(uris: &[String], limit: usize, exists: impl Fn(&Path) -> bool) -> Vec<PathBuf> {
+    recent_file_paths(uris, exists)
+        .into_iter()
+        .take(limit)
+        .collect()
+}
+
 /// Newest existing local files from GTK's recent store.
 fn load_recent_files(limit: usize) -> Vec<PathBuf> {
     let uris: Vec<String> = gtk::RecentManager::default()
@@ -1581,10 +1589,8 @@ fn load_recent_files(limit: usize) -> Vec<PathBuf> {
         .iter()
         .map(|info| info.uri().to_string())
         .collect();
-    let mut paths = recent_file_paths(&uris, |path| path.is_file());
-    // The manager lists oldest first; the launcher wants the newest on top.
-    paths.reverse();
-    paths.into_iter().take(limit).collect()
+    // RecentManager::items() is already newest first; keep that order.
+    recent_paths(&uris, limit, |path| path.is_file())
 }
 
 /// Prefix filter on the file name, case-insensitive; an empty query keeps the
@@ -2861,6 +2867,39 @@ mod tests {
         assert_eq!(filter_recent_files(&files, "REP", 1), [files[0].clone()]);
         assert_eq!(filter_recent_files(&files, "", 2).len(), 2);
         assert!(filter_recent_files(&files, "zz", 3).is_empty());
+    }
+
+    #[test]
+    fn recent_files_keep_newest_first_order_and_cap() {
+        // RecentManager::items() hands us newest first; the pipeline must not reorder.
+        let uris = [
+            "file:///tmp/newest.txt".to_string(),
+            "file:///tmp/middle.txt".to_string(),
+            "file:///tmp/oldest.txt".to_string(),
+            "file:///tmp/fourth.txt".to_string(),
+        ];
+        assert_eq!(
+            recent_paths(&uris, 3, |_| true),
+            [
+                PathBuf::from("/tmp/newest.txt"),
+                PathBuf::from("/tmp/middle.txt"),
+                PathBuf::from("/tmp/oldest.txt"),
+            ]
+        );
+        // Duplicates and missing files drop out without reordering.
+        let uris = [
+            "file:///tmp/newest.txt".to_string(),
+            "file:///tmp/newest.txt".to_string(),
+            "file:///tmp/gone.txt".to_string(),
+            "file:///tmp/older.txt".to_string(),
+        ];
+        assert_eq!(
+            recent_paths(&uris, 3, |path| path != Path::new("/tmp/gone.txt")),
+            [
+                PathBuf::from("/tmp/newest.txt"),
+                PathBuf::from("/tmp/older.txt")
+            ]
+        );
     }
 
     #[test]
