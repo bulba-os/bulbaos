@@ -1501,14 +1501,14 @@ enum KeyAction {
 /// Raising a window reorders the space, so a session snapshots the order on
 /// the first press and walks that snapshot until Alt is released.
 #[derive(Debug)]
-struct FocusCycle {
-    order: Vec<WindowElement>,
+struct FocusCycle<T> {
+    order: Vec<T>,
     cursor: usize,
 }
 
 thread_local! {
     /// Alt+Tab session for the compositor thread.
-    static FOCUS_CYCLE: RefCell<Option<FocusCycle>> = RefCell::new(None);
+    static FOCUS_CYCLE: RefCell<Option<FocusCycle<WindowElement>>> = RefCell::new(None);
 }
 
 fn clear_focus_cycle() {
@@ -1518,15 +1518,22 @@ fn clear_focus_cycle() {
 }
 
 /// Advance the Alt+Tab session and return the window to raise.
-fn advance_focus_cycle(
-    session: &mut Option<FocusCycle>,
-    live: &[WindowElement],
+fn advance_focus_cycle<T: PartialEq + Clone>(
+    session: &mut Option<FocusCycle<T>>,
+    live: &[T],
     current: Option<usize>,
     backwards: bool,
-) -> Option<WindowElement> {
+) -> Option<T> {
     let cycle = session.get_or_insert_with(|| FocusCycle {
         order: live.to_vec(),
-        cursor: current.unwrap_or(0),
+        // Start at the focused window. With none, seed just before the
+        // topmost window (just after the bottom-most when going backwards)
+        // so the first press lands on it instead of skipping to the second.
+        cursor: match current {
+            Some(index) => index,
+            None if backwards => 0,
+            None => live.len().saturating_sub(1),
+        },
     });
     match cycle_session(&cycle.order, cycle.cursor, backwards, live) {
         Some(next) => {
@@ -1774,6 +1781,74 @@ mod tests {
         assert_eq!(cycle_session(&["only"], 0, false, &["only"]), Some(0));
         assert_eq!(cycle_session(&["only"], 0, true, &["only"]), Some(0));
         assert_eq!(cycle_session::<&str>(&[], 0, false, &[]), None);
+    }
+
+    #[test]
+    fn focus_cycle_without_a_focused_window_starts_at_the_edge() {
+        let order = ["top", "middle", "bottom"];
+
+        // Forward from no focus lands on the topmost window, not the second.
+        let mut session = None;
+        assert_eq!(
+            advance_focus_cycle(&mut session, &order, None, false),
+            Some("top")
+        );
+        // The next press continues down the frozen order.
+        assert_eq!(
+            advance_focus_cycle(&mut session, &order, Some(0), false),
+            Some("middle")
+        );
+
+        // Backward from no focus lands on the bottom-most window.
+        let mut session = None;
+        assert_eq!(
+            advance_focus_cycle(&mut session, &order, None, true),
+            Some("bottom")
+        );
+
+        // Empty and single orders.
+        let mut session = None;
+        assert_eq!(
+            advance_focus_cycle::<&str>(&mut session, &[], None, false),
+            None
+        );
+        assert!(session.is_none());
+        let mut session = None;
+        assert_eq!(
+            advance_focus_cycle(&mut session, &["only"], None, false),
+            Some("only")
+        );
+        let mut session = None;
+        assert_eq!(
+            advance_focus_cycle(&mut session, &["only"], None, true),
+            Some("only")
+        );
+    }
+
+    #[test]
+    fn focus_cycle_wraps_both_directions_and_normalizes_a_stale_cursor() {
+        let order = ["a", "b", "c"];
+
+        // Forward wraps from the last entry to the first.
+        let mut session = None;
+        assert_eq!(
+            advance_focus_cycle(&mut session, &order, Some(2), false),
+            Some("a")
+        );
+
+        // Backward wraps from the first entry to the last.
+        let mut session = None;
+        assert_eq!(
+            advance_focus_cycle(&mut session, &order, Some(0), true),
+            Some("c")
+        );
+
+        // A cursor left over from a longer order is normalized.
+        let mut session = None;
+        assert_eq!(
+            advance_focus_cycle(&mut session, &order, Some(99), false),
+            Some("b")
+        );
     }
 
     #[test]
