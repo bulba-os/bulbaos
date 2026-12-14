@@ -1,6 +1,6 @@
 # Keyboard shortcuts
 
-Every binding below is read from the code on `develop` (HEAD 2f02ca3, checked 2026-12-14). It covers `bulba-comp`, `bulba-shell`, `bulba-launcher`, `bulba-installer`, `bulba-oobe`, `bulba-boot` and `bulba-settings`. Each row cites the file and line where the key is matched. Nothing is inferred from documentation or habit: if a shortcut is not in a table for these apps, their code does not bind it. The "Not yet bound" section at the end lists the gaps explicitly. Shortcuts inside third-party apps (terminal, browser) are out of scope.
+Every binding below is read from the code on `develop` (snapshot 2026-12-14: the hash of the revision that last changed this file is in `git log -- docs/KEYBINDINGS.md`; later commits shift line numbers, so re-run the checker after touching the cited files). It covers `bulba-comp`, `bulba-shell`, `bulba-launcher`, `bulba-installer`, `bulba-oobe`, `bulba-boot` and `bulba-settings`. Each row cites the file and line where the key is matched. Nothing is inferred from documentation or habit: if a shortcut is not in a table for these apps, their code does not bind it. The "Not yet bound" section at the end lists the gaps explicitly. Shortcuts inside third-party apps (terminal, browser) are out of scope.
 
 Conventions:
 

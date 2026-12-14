@@ -26,6 +26,11 @@
       "status": "done",
       "verdict": "PASS",
       "report": ".bulba/pipelines/shortcuts-doc-f2.md"
+    },
+    "f3": {
+      "status": "done",
+      "verdict": "PASS",
+      "report": ".bulba/pipelines/shortcuts-doc-f3.md"
     }
   }
 }

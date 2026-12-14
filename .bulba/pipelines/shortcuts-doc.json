@@ -32,6 +32,16 @@
       ]
     },
     {
+      "name": "fix3",
+      "parallel": false,
+      "agents": [
+        {
+          "id": "f3",
+          "angle": "header snapshot semantics no rolling hash"
+        }
+      ]
+    },
+    {
       "name": "verify",
       "parallel": true,
       "agents": [
