@@ -1,0 +1,28 @@
+===== stage 1 'fix' - agent f1 (1 of 1) =====
+Dispatch as: bulba-implementer (fresh context)
+Task comp-window-chrome - stage 1 'fix' (serial) - agent f1 (1 of 1)
+
+ANGLE: pressed only maximize skip theme unify hit clip ring clamp
+You own only this angle. Other agents cover different angles; do not duplicate them.
+
+RULES
+- Exactly one task, smallest diff. No git commit, push, reset, or checkout.
+- Test-first where practical; run the task's tests and read the real output.
+- Do not tick the plan. Report files, commands, counts, risks.
+- If blocked, stop and name the missing fact.
+
+PREVIOUS STAGE REPORTS (inputs; do not re-derive them)
+### i1 - accent focus ring ssd polish focus stack damage rects
+# comp-window-chrome i1 (general) — implementer report
+
+Agent: i1
+Status: PASS
+Evidence: cargo test -p bulba-comp67 passed0 failed0 ignored0 filtered (15 new tests 12 shell::ssd 3 focus) rustfmt --edition2024 --check three changed files clean No git operations only de/bulba-comp/src/{shell/ssd.rs,shell/element.rs,focus.rs} changed.
+Report 1 Focus ring load_accent() ssd.rs ~/.config/bulba/palette then /etc/bulba/palette section ~/.config/bulba/theme then /etc/bulba/theme (light explicit otherwise dark) 6-hex validated fallback #ffa62b parsed once Active windows accent ring inactive subdued variant Ring follows rounded header skips fullscreen 2 SSD rounded top corners one radius constant (HEADER_BAR_RADIUS=10 clamped width/height) canonical24px buttons4px margin/gap hover fill plus white dot button_rect shared drawing hit-testing regions cannot drift Title ellipsize helper implemented tested compositor has no text renderer nothing paints title yet 3 Focus FocusStack<T> move-to-front dedupe close-to-previous semantics table tests removed panicking From<PointerFocusTarget> for WlSurface header hit regions match drawn rounded shape activation mirrored chrome Wiring stack into close path xdg.rs/input_handler.rs outside partition 4 Damage chrome persistent SolidColorBuffers Smithay damages only rects whose commit changed border rows focus button rects hover header resize focus_ring() tested rect helper render.rs/drawing.rs no change damage already delegates OutputDamageTracker drawing has no chrome colors.
+
+Reply: report first (facts, commands, counts), then exactly:
+Agent: f1
+Status: PASS | incomplete
+Evidence: <commands and pass/fail/skip counts, or sources>
+Report: <findings, files, risks>
+
