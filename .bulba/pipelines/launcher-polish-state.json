@@ -1,6 +1,6 @@
 {
   "task": "launcher-polish",
-  "stage": 2,
+  "stage": 3,
   "agents": {
     "i1": {
       "status": "done",
@@ -8,14 +8,14 @@
       "report": ".bulba/pipelines/launcher-polish-i1.md"
     },
     "v1": {
-      "status": "pending",
-      "verdict": "",
-      "report": ""
+      "status": "done",
+      "verdict": "PASS",
+      "report": ".bulba/pipelines/launcher-polish-v1.md"
     },
     "v2": {
-      "status": "pending",
-      "verdict": "",
-      "report": ""
+      "status": "done",
+      "verdict": "PASS",
+      "report": ".bulba/pipelines/launcher-polish-v2.md"
     },
     "f1": {
       "status": "done",
