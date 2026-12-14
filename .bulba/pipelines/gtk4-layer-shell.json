@@ -18,6 +18,10 @@
         {
           "id": "f1",
           "angle": "output sized surface exclusive recompute monitor input region x11 guard"
+        },
+        {
+          "id": "f2",
+          "angle": "startup empty region and geometry anchor"
         }
       ]
     },

@@ -21,6 +21,11 @@
       "status": "done",
       "verdict": "PASS",
       "report": ".bulba/pipelines/gtk4-layer-shell-f1.md"
+    },
+    "f2": {
+      "status": "done",
+      "verdict": "PASS",
+      "report": ".bulba/pipelines/gtk4-layer-shell-f2.md"
     }
   }
 }

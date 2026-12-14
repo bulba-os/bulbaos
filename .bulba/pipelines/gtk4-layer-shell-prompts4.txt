@@ -1,0 +1,78 @@
+===== stage 2 'verify' - agent v1 (1 of 2) =====
+Dispatch as: bulba-reviewer (fresh context, read-only)
+Task gtk4-layer-shell - stage 2 'verify' (parallel) - agent v1 (1 of 2)
+
+ANGLE: claims against code tests tampering
+You own only this angle. Other agents cover different angles; do not duplicate them.
+
+RULES
+- Read-only: never edit, fix, or commit.
+- Run every command yourself. No claim counts without fresh output in your reply.
+- Do not weaken, skip, delete, or xfail a test or fixture.
+- A missing acceptance check is ISSUES. If evidence is unavailable, return incomplete.
+- incomplete does not count as a pass; the stage stays open.
+
+PREVIOUS STAGE REPORTS (claims to verify, not truth)
+### f1 - output sized surface exclusive recompute monitor input region x11 guard
+# gtk4-layer-shell fix f1 (general) — implementer report
+
+Status PASS
+Evidence cargo test -p bulba-shell without layer shell (stub build)17 passed0 failed0 ignored PKG_CONFIG_PATH=/tmp/host-gtk4ls/lib/pkgconfig LD_LIBRARY_PATH=/tmp/host-gtk4ls/lib cargo test -p bulba-shell17 passed0 failed0 ignored cargo check -p gtk4-layer-shell-sys both modes clean (only intended cargo:warning=gtk4-layer-shell-0.pc not found stub mode) cargo fmt --check both crates OK WAYLAND_DEBUG probe (/tmp/opencode/f1probe nested bulba-comp --winit1280x800 output) before (old binary) vs after Height zwlr_layer_surface_v1.configure(1280,720)→configure(1280,800) Dock screenshot diff rows656..709 (v2 stage)→736..789 of800 Exclusive zone 1×set_exclusive_zone(56)→set_exclusive_zone(56)(0)(56) across live topbar file toggle Monitor get_layer_surface(...,nil,2,"bulba-shell")→get_layer_surface(...,wl_output#N,...) Input region0×set_input_region→5 calls regions exactly(0,0,1280,56) bar+(517,736,246,64) dock (bar-only bar hidden strip(0,724,1280,76) auto mode) Pointer wl_pointer.enter(640,20) bar no enter click(640,400) Auto-hide pointer(640,790) outside old720 surface enters reveals dock (diff rows736..799) X11 (GDK_BACKEND=x11 Xvfb) CRITICAL count1→0 warning wlr-layer-shell unavailable=1 window1280x720 IsViewable.
+Report Files changed de/gtk4-layer-shell-sys/{build.rs,src/lib.rs} de/bulba-shell/src/main.rs No Cargo.toml changes needed 1 Surface height main:1826-1833 still anchors Top|Left|Right window default size monitor geometry surface full output root.height() output height dock hot zone real bottom edge Exclusive-zone semantics full-height surface apps still placed below reserved strip (xdg_toplevel.configure_bounds(1280,744)=800-56 compositor output_placement_geometry centers windows non-exclusive zone) margins alternative not needed 2 Exclusive zone recompute main:1908-1929 closure measures revealer set_exclusive_zone(bar visible?height:0) startup notify::reveal-child/child-revealed idle after every config/CSS reload 3 Monitor selection lib.rs:136 main:1766,1941-1961 gtk_layer_set_monitor FFI pinned init monitor at window (first monitor before realization GDK4 no primary) re-pinned+exclusive zone recomputed GdkDisplay monitors items-changed Multi-output hotplug code-read only probe single nested output no live multi-output evidence 4 Input region main:1325-1377,1963-2025 gdk4-wayland not local registry GDK exposes GdkSurface::set_input_region no raw wayland FFI needed (unsafe-free no new dependency) Region bar+dock+auto-hide strip or whole surface while panel open clamped surface Synced every100ms panels/revealers no single visibility signal 5 X11 guard lib.rs:66-94 is_supported/get_protocol_version check default display runtime type name (GdkWaylandDisplay) before calling C CRITICAL assertion never fires X11 Host-test fallback build.rs emits cfg(has_layer_shell) only pkg-config finds library lib.rs compiles no-op stubs otherwise plain cargo test works everywhere 15 existing tests kept 2 pure tests added (exclusive_zone_follows_bar_visibility input_region_covers_only_shell_pixels).
+Risks initial monitor pick before realization first monitor multi-output until monitors list changes post-map re-pin relies gtk4-layer-shell notify::default-size handler (verified source not probed live) panels open whole-surface input region rather per-panel rects 100ms region timer process lifetime.
+Agent: f1
+
+### f2 - startup empty region and geometry anchor
+# gtk4-layer-shell fix2 f2 (general) — implementer report
+
+Status PASS Both startup edge bugs fixed de/bulba-shell/src/main.rs only file changed.
+WAYLAND_DEBUG probes nested bulba-comp --winit1280x800 before vs after same script BULBA_TOPBAR=off BULBA_DOCK=overview before set_input_region0 calls set_size(0,200)1x configure(1280,200)1x no later800 after set_input_region1x empty region (wl_region#67 created no add then set_input_region(#67)) set_size(0,200) then(0,800) configure(1280,200) then(1280,800) BULBA_TOPBAR=off BULBA_DOCK=always before set_input_region1x after2x dock region wl_region#69.add(517,736,246,64) bottom edge exactly y=800 default bar on before1x after2x bar region(0,0,1280,56).
+Tests cargo test -p bulba-shell18=17 existing+1 new regression first_input_region_is_sent_even_when_empty stub mode18 passed0 failed0 ignored host mode (PKG_CONFIG_PATH=/tmp/host-gtk4ls/lib/pkgconfig LD_LIBRARY_PATH=/tmp/host-gtk4ls/lib)18 passed0 failed0 ignored cargo fmt --check clean df35G free.
+Report 1 Input region last_input Option<Vec<Rect>> initialized None compared input_region_changed first computed region even empty installed queue_draw() right after set_input_region forces commit carrying it compositor 2 Geometry set_size_request(monitor_width,monitor_height) next set_default_size startup output-change handler window minimum keeps output height every shell child hidden 3 One extra root fix required all children hidden idle shell snapshot empty GTK never attaches buffer never commits again (proven queue_draw surface.queue_render tick callback all produced zero wl_surface.frame/attach) 1x1 GtkDrawingArea anchor paints one fully transparent pixel keeps render node alive lets pending size input region reach wire Without it set_size_request alone still set_size(0,200)/configure(1280,200) 0 input-region calls.
+Agent: f2
+
+Reply: findings first (path:line, what breaks, why), then exactly:
+Agent: v1
+Status: PASS | ISSUES | incomplete
+Evidence: <commands and pass/fail/skip counts>
+Issues: <numbered list, or none>
+
+===== stage 2 'verify' - agent v2 (2 of 2) =====
+Dispatch as: bulba-verifier (fresh context, read-only)
+Task gtk4-layer-shell - stage 2 'verify' (parallel) - agent v2 (2 of 2)
+
+ANGLE: behaviour under protocol absent fallback resize multi output
+You own only this angle. Other agents cover different angles; do not duplicate them.
+
+RULES
+- Read-only: never edit, fix, or commit.
+- Run every command yourself. No claim counts without fresh output in your reply.
+- Do not weaken, skip, delete, or xfail a test or fixture.
+- A missing acceptance check is ISSUES. If evidence is unavailable, return incomplete.
+- incomplete does not count as a pass; the stage stays open.
+
+PREVIOUS STAGE REPORTS (claims to verify, not truth)
+### f1 - output sized surface exclusive recompute monitor input region x11 guard
+# gtk4-layer-shell fix f1 (general) — implementer report
+
+Status PASS
+Evidence cargo test -p bulba-shell without layer shell (stub build)17 passed0 failed0 ignored PKG_CONFIG_PATH=/tmp/host-gtk4ls/lib/pkgconfig LD_LIBRARY_PATH=/tmp/host-gtk4ls/lib cargo test -p bulba-shell17 passed0 failed0 ignored cargo check -p gtk4-layer-shell-sys both modes clean (only intended cargo:warning=gtk4-layer-shell-0.pc not found stub mode) cargo fmt --check both crates OK WAYLAND_DEBUG probe (/tmp/opencode/f1probe nested bulba-comp --winit1280x800 output) before (old binary) vs after Height zwlr_layer_surface_v1.configure(1280,720)→configure(1280,800) Dock screenshot diff rows656..709 (v2 stage)→736..789 of800 Exclusive zone 1×set_exclusive_zone(56)→set_exclusive_zone(56)(0)(56) across live topbar file toggle Monitor get_layer_surface(...,nil,2,"bulba-shell")→get_layer_surface(...,wl_output#N,...) Input region0×set_input_region→5 calls regions exactly(0,0,1280,56) bar+(517,736,246,64) dock (bar-only bar hidden strip(0,724,1280,76) auto mode) Pointer wl_pointer.enter(640,20) bar no enter click(640,400) Auto-hide pointer(640,790) outside old720 surface enters reveals dock (diff rows736..799) X11 (GDK_BACKEND=x11 Xvfb) CRITICAL count1→0 warning wlr-layer-shell unavailable=1 window1280x720 IsViewable.
+Report Files changed de/gtk4-layer-shell-sys/{build.rs,src/lib.rs} de/bulba-shell/src/main.rs No Cargo.toml changes needed 1 Surface height main:1826-1833 still anchors Top|Left|Right window default size monitor geometry surface full output root.height() output height dock hot zone real bottom edge Exclusive-zone semantics full-height surface apps still placed below reserved strip (xdg_toplevel.configure_bounds(1280,744)=800-56 compositor output_placement_geometry centers windows non-exclusive zone) margins alternative not needed 2 Exclusive zone recompute main:1908-1929 closure measures revealer set_exclusive_zone(bar visible?height:0) startup notify::reveal-child/child-revealed idle after every config/CSS reload 3 Monitor selection lib.rs:136 main:1766,1941-1961 gtk_layer_set_monitor FFI pinned init monitor at window (first monitor before realization GDK4 no primary) re-pinned+exclusive zone recomputed GdkDisplay monitors items-changed Multi-output hotplug code-read only probe single nested output no live multi-output evidence 4 Input region main:1325-1377,1963-2025 gdk4-wayland not local registry GDK exposes GdkSurface::set_input_region no raw wayland FFI needed (unsafe-free no new dependency) Region bar+dock+auto-hide strip or whole surface while panel open clamped surface Synced every100ms panels/revealers no single visibility signal 5 X11 guard lib.rs:66-94 is_supported/get_protocol_version check default display runtime type name (GdkWaylandDisplay) before calling C CRITICAL assertion never fires X11 Host-test fallback build.rs emits cfg(has_layer_shell) only pkg-config finds library lib.rs compiles no-op stubs otherwise plain cargo test works everywhere 15 existing tests kept 2 pure tests added (exclusive_zone_follows_bar_visibility input_region_covers_only_shell_pixels).
+Risks initial monitor pick before realization first monitor multi-output until monitors list changes post-map re-pin relies gtk4-layer-shell notify::default-size handler (verified source not probed live) panels open whole-surface input region rather per-panel rects 100ms region timer process lifetime.
+Agent: f1
+
+### f2 - startup empty region and geometry anchor
+# gtk4-layer-shell fix2 f2 (general) — implementer report
+
+Status PASS Both startup edge bugs fixed de/bulba-shell/src/main.rs only file changed.
+WAYLAND_DEBUG probes nested bulba-comp --winit1280x800 before vs after same script BULBA_TOPBAR=off BULBA_DOCK=overview before set_input_region0 calls set_size(0,200)1x configure(1280,200)1x no later800 after set_input_region1x empty region (wl_region#67 created no add then set_input_region(#67)) set_size(0,200) then(0,800) configure(1280,200) then(1280,800) BULBA_TOPBAR=off BULBA_DOCK=always before set_input_region1x after2x dock region wl_region#69.add(517,736,246,64) bottom edge exactly y=800 default bar on before1x after2x bar region(0,0,1280,56).
+Tests cargo test -p bulba-shell18=17 existing+1 new regression first_input_region_is_sent_even_when_empty stub mode18 passed0 failed0 ignored host mode (PKG_CONFIG_PATH=/tmp/host-gtk4ls/lib/pkgconfig LD_LIBRARY_PATH=/tmp/host-gtk4ls/lib)18 passed0 failed0 ignored cargo fmt --check clean df35G free.
+Report 1 Input region last_input Option<Vec<Rect>> initialized None compared input_region_changed first computed region even empty installed queue_draw() right after set_input_region forces commit carrying it compositor 2 Geometry set_size_request(monitor_width,monitor_height) next set_default_size startup output-change handler window minimum keeps output height every shell child hidden 3 One extra root fix required all children hidden idle shell snapshot empty GTK never attaches buffer never commits again (proven queue_draw surface.queue_render tick callback all produced zero wl_surface.frame/attach) 1x1 GtkDrawingArea anchor paints one fully transparent pixel keeps render node alive lets pending size input region reach wire Without it set_size_request alone still set_size(0,200)/configure(1280,200) 0 input-region calls.
+Agent: f2
+
+Reply: findings first (path:line, what breaks, why), then exactly:
+Agent: v2
+Status: PASS | ISSUES | incomplete
+Evidence: <commands and pass/fail/skip counts>
+Issues: <numbered list, or none>
+

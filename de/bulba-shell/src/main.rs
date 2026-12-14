@@ -1367,6 +1367,16 @@ fn input_region_rects(
     clipped_rects(surface, &rects)
 }
 
+/// Whether `rects` differs from the region last sent to the surface.
+/// `None` means nothing was sent yet: the surface's default input region is
+/// the whole surface, so the first (even empty) region must be installed.
+fn input_region_changed(
+    last: &Option<Vec<(i32, i32, i32, i32)>>,
+    rects: &[(i32, i32, i32, i32)],
+) -> bool {
+    last.as_deref() != Some(rects)
+}
+
 fn fill_dock(dock: &gtk::Box, apps: &[AppEntry]) {
     while let Some(child) = dock.first_child() {
         dock.remove(&child);
@@ -1829,6 +1839,12 @@ fn run_shell() -> glib::ExitCode {
             if let Some(monitor) = monitor_at_window(&window) {
                 let geometry = monitor.geometry();
                 window.set_default_size(geometry.width(), geometry.height());
+                // set_default_size alone is ignored while every shell child is
+                // hidden: the natural size is 0, so gtk4-layer-shell sends
+                // set_size(...,200) and the surface never grows to the output.
+                // A size request is a minimum, so the surface keeps the
+                // output height even when the content is empty.
+                window.set_size_request(geometry.width(), geometry.height());
                 layer_shell::set_monitor(&window, &monitor);
             }
         } else {
@@ -1929,6 +1945,17 @@ fn run_shell() -> glib::ExitCode {
         let spacer = gtk::Box::new(gtk::Orientation::Vertical, 0);
         spacer.set_vexpand(true);
         layout.append(&spacer);
+        // Paint one fully transparent pixel so the window always has a render
+        // node. An idle shell with every child hidden would otherwise never
+        // commit again after mapping, and the input region and the requested
+        // output size are only sent with a commit.
+        let force_paint = gtk::DrawingArea::new();
+        force_paint.set_size_request(1, 1);
+        force_paint.set_draw_func(|_, cr, _width, _height| {
+            cr.set_source_rgba(0.0, 0.0, 0.0, 0.0);
+            let _ = cr.paint();
+        });
+        layout.append(&force_paint);
         let dock = Rc::new(build_dock(&apps.borrow()));
         dock_revealer.set_child(Some(dock.as_ref()));
         layout.append(&dock_revealer);
@@ -1936,7 +1963,8 @@ fn run_shell() -> glib::ExitCode {
 
         // Output hotplug or geometry change: re-pin the monitor, re-request
         // the output height (gtk4-layer-shell listens to default-size changes
-        // even when mapped) and recompute the exclusive zone.
+        // even when mapped, and the size request keeps an empty shell at the
+        // output height) and recompute the exclusive zone.
         let reapply_output: Rc<dyn Fn()> = Rc::new({
             let window = window.clone();
             let apply = apply_exclusive_zone.clone();
@@ -1948,6 +1976,7 @@ fn run_shell() -> glib::ExitCode {
                     let geometry = monitor.geometry();
                     layer_shell::set_monitor(&window, &monitor);
                     window.set_default_size(geometry.width(), geometry.height());
+                    window.set_size_request(geometry.width(), geometry.height());
                 }
                 (apply)();
             }
@@ -1963,7 +1992,8 @@ fn run_shell() -> glib::ExitCode {
         // restricted to the shell's own pixels; the rest is desktop and must
         // pass clicks through. Recomputed on a timer because panels and
         // revealers change visibility without one shared signal.
-        let last_input: Rc<RefCell<Vec<(i32, i32, i32, i32)>>> = Rc::new(RefCell::new(Vec::new()));
+        let last_input: Rc<RefCell<Option<Vec<(i32, i32, i32, i32)>>>> =
+            Rc::new(RefCell::new(None));
         let sync_input = Rc::new({
             let window = window.clone();
             let topbar = topbar_revealer.clone();
@@ -1996,7 +2026,7 @@ fn run_shell() -> glib::ExitCode {
                 let auto_strip = (*mode.borrow() == "auto")
                     .then(|| dock.measure(gtk::Orientation::Vertical, -1).1 + 12);
                 let rects = input_region_rects(size, panels_open, bar, dock_area, auto_strip);
-                if *last.borrow() == rects {
+                if !input_region_changed(&last.borrow(), &rects) {
                     return;
                 }
                 let region = gtk::cairo::Region::create();
@@ -2005,7 +2035,10 @@ fn run_shell() -> glib::ExitCode {
                         region.union_rectangle(&gtk::cairo::RectangleInt::new(x, y, width, height));
                 }
                 surface.set_input_region(&region);
-                *last.borrow_mut() = rects;
+                // The region only reaches the compositor with the next surface
+                // commit; an idle shell may not draw again on its own.
+                window.queue_draw();
+                *last.borrow_mut() = Some(rects);
             }
         });
         glib::timeout_add_local(Duration::from_millis(100), {
@@ -2543,5 +2576,17 @@ mod tests {
             input_region_rects(surface, false, Some((-10, -10, 20, 20)), None, None),
             vec![(0, 0, 10, 10)]
         );
+    }
+
+    #[test]
+    fn first_input_region_is_sent_even_when_empty() {
+        let empty: Vec<(i32, i32, i32, i32)> = Vec::new();
+        // Nothing sent yet: an empty region still has to be installed,
+        // otherwise the default whole-surface region swallows clicks.
+        assert!(input_region_changed(&None, &empty));
+        assert!(!input_region_changed(&Some(empty.clone()), &empty));
+        let bar = vec![(0, 0, 1280, 56)];
+        assert!(input_region_changed(&Some(empty), &bar));
+        assert!(!input_region_changed(&Some(bar.clone()), &bar));
     }
 }
