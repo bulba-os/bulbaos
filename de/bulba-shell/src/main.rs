@@ -1310,6 +1310,63 @@ fn dock_hot_zone(shell_height: i32, dock_height: i32, margin: i32) -> f64 {
     (shell_height - dock_height - margin).max(0) as f64
 }
 
+/// Exclusive zone reserved for the top bar: its measured height while the
+/// bar is shown, 0 while it is hidden.
+fn exclusive_zone_height(bar_visible: bool, bar_height: i32) -> i32 {
+    if bar_visible {
+        bar_height.max(0)
+    } else {
+        0
+    }
+}
+
+/// Clamp input-region rectangles to the surface and drop empty ones: a
+/// Wayland region must never name pixels outside the wl_surface.
+fn clipped_rects(surface: (i32, i32), rects: &[(i32, i32, i32, i32)]) -> Vec<(i32, i32, i32, i32)> {
+    let (surface_width, surface_height) = surface;
+    let mut clipped = Vec::new();
+    for &(x, y, width, height) in rects {
+        let x0 = x.max(0);
+        let y0 = y.max(0);
+        let x1 = (x + width).min(surface_width);
+        let y1 = (y + height).min(surface_height);
+        if x1 > x0 && y1 > y0 {
+            clipped.push((x0, y0, x1 - x0, y1 - y0));
+        }
+    }
+    clipped
+}
+
+/// Input-region rectangles of the shell surface: the whole surface while a
+/// panel is open (it owns every click), otherwise only the bar, the dock and
+/// (when the dock auto-hides) its reveal hot zone. Everything else is desktop
+/// and must pass clicks through to the windows below.
+fn input_region_rects(
+    surface: (i32, i32),
+    panels_open: bool,
+    bar: Option<(i32, i32, i32, i32)>,
+    dock: Option<(i32, i32, i32, i32)>,
+    auto_strip: Option<i32>,
+) -> Vec<(i32, i32, i32, i32)> {
+    let (width, height) = surface;
+    let rects = if panels_open {
+        vec![(0, 0, width, height)]
+    } else {
+        let mut rects = Vec::new();
+        if let Some(bar) = bar {
+            rects.push(bar);
+        }
+        if let Some(dock) = dock {
+            rects.push(dock);
+        }
+        if let Some(strip) = auto_strip {
+            rects.push((0, height - strip, width, strip));
+        }
+        rects
+    };
+    clipped_rects(surface, &rects)
+}
+
 fn fill_dock(dock: &gtk::Box, apps: &[AppEntry]) {
     while let Some(child) = dock.first_child() {
         dock.remove(&child);
@@ -1633,12 +1690,14 @@ fn watch_config(
     topbar: &gtk::Revealer,
     dock: &gtk::Revealer,
     mode: &Rc<RefCell<String>>,
+    exclusive: &Rc<dyn Fn()>,
     overview: &Lazy,
 ) {
     let provider = provider.clone();
     let topbar = topbar.clone();
     let dock = dock.clone();
     let mode = mode.clone();
+    let exclusive = exclusive.clone();
     let overview = overview.clone();
     let reload: Rc<dyn Fn()> = Rc::new(move || {
         let light = theme_is_light();
@@ -1648,6 +1707,10 @@ fn watch_config(
         let current = dock_mode();
         dock.set_reveal_child(current == "always" || overview.is_visible());
         *mode.borrow_mut() = current;
+        // A CSS reload can change the bar height; measure once the frame
+        // settles instead of applying a stale startup height.
+        let exclusive = exclusive.clone();
+        glib::idle_add_local_once(move || (exclusive)());
     });
 
     let Some(home) = std::env::var_os("HOME") else {
@@ -1698,6 +1761,21 @@ fn strip_worker_arg(mut args: Vec<OsString>) -> Vec<OsString> {
     args
 }
 
+/// Monitor the window is on: its surface's monitor once realized, else the
+/// display's first monitor (GDK 4 has no primary-monitor concept).
+fn monitor_at_window(window: &gtk::ApplicationWindow) -> Option<gdk::Monitor> {
+    // ApplicationWindow is both a Widget and a Root; only WidgetExt::display
+    // is meant here.
+    let display = gtk::prelude::WidgetExt::display(window);
+    if window.is_realized() {
+        return display.monitor_at_surface(&window.surface());
+    }
+    display
+        .monitors()
+        .item(0)
+        .and_then(|item| item.downcast().ok())
+}
+
 fn run_shell() -> glib::ExitCode {
     adw::init().expect("libadwaita init");
     let app = gtk::Application::builder()
@@ -1744,6 +1822,15 @@ fn run_shell() -> glib::ExitCode {
             // inside this window, so it takes keyboard focus on demand;
             // None would drop them and Exclusive would steal focus from apps.
             layer_shell::set_keyboard_mode(&window, layer_shell::KeyboardMode::OnDemand);
+            // Cover the whole output: the dock sits at the bottom of this
+            // surface, so its rows and the auto-hide hot zone must use the
+            // output height, not the 720px window default. Left/Right
+            // anchors stretch the width, so only the height is requested.
+            if let Some(monitor) = monitor_at_window(&window) {
+                let geometry = monitor.geometry();
+                window.set_default_size(geometry.width(), geometry.height());
+                layer_shell::set_monitor(&window, &monitor);
+            }
         } else {
             eprintln!(
                 "bulba-shell: warning: wlr-layer-shell unavailable, \
@@ -1819,13 +1906,25 @@ fn run_shell() -> glib::ExitCode {
         topbar_revealer.set_reveal_child(topbar_enabled());
         let clock = gtk::Label::new(Some("--:--"));
         topbar_revealer.set_child(Some(&build_topbar(&clock, &panels, &workspaces)));
-        if layer_supported {
-            // The bar gets its preferred height (the spacer below takes the
-            // rest), so measuring now reserves exactly the rendered height;
-            // 0 when the topbar is disabled.
-            let bar_height = topbar_revealer.measure(gtk::Orientation::Vertical, -1).1;
-            layer_shell::set_exclusive_zone(&window, bar_height);
+        // Exclusive zone follows the bar, not a startup snapshot: toggling
+        // the bar or restyling it (theme, font) changes the reserved height.
+        let apply_exclusive_zone: Rc<dyn Fn()> = Rc::new({
+            let window = window.clone();
+            let topbar = topbar_revealer.clone();
+            move || {
+                if !layer_supported {
+                    return;
+                }
+                let bar_height = topbar.measure(gtk::Orientation::Vertical, -1).1;
+                let zone = exclusive_zone_height(topbar.reveals_child(), bar_height);
+                layer_shell::set_exclusive_zone(&window, zone);
+            }
+        });
+        for signal in ["reveal-child", "child-revealed"] {
+            let apply = apply_exclusive_zone.clone();
+            topbar_revealer.connect_notify_local(Some(signal), move |_, _| (apply)());
         }
+        (apply_exclusive_zone)();
         layout.append(&topbar_revealer);
         let spacer = gtk::Box::new(gtk::Orientation::Vertical, 0);
         spacer.set_vexpand(true);
@@ -1834,6 +1933,88 @@ fn run_shell() -> glib::ExitCode {
         dock_revealer.set_child(Some(dock.as_ref()));
         layout.append(&dock_revealer);
         root.set_child(Some(&layout));
+
+        // Output hotplug or geometry change: re-pin the monitor, re-request
+        // the output height (gtk4-layer-shell listens to default-size changes
+        // even when mapped) and recompute the exclusive zone.
+        let reapply_output: Rc<dyn Fn()> = Rc::new({
+            let window = window.clone();
+            let apply = apply_exclusive_zone.clone();
+            move || {
+                if !layer_supported {
+                    return;
+                }
+                if let Some(monitor) = monitor_at_window(&window) {
+                    let geometry = monitor.geometry();
+                    layer_shell::set_monitor(&window, &monitor);
+                    window.set_default_size(geometry.width(), geometry.height());
+                }
+                (apply)();
+            }
+        });
+        gtk::prelude::WidgetExt::display(&window)
+            .monitors()
+            .connect_items_changed({
+                let reapply = reapply_output.clone();
+                move |_, _, _, _| (reapply)()
+            });
+
+        // The layer surface covers the whole output, so its input region is
+        // restricted to the shell's own pixels; the rest is desktop and must
+        // pass clicks through. Recomputed on a timer because panels and
+        // revealers change visibility without one shared signal.
+        let last_input: Rc<RefCell<Vec<(i32, i32, i32, i32)>>> = Rc::new(RefCell::new(Vec::new()));
+        let sync_input = Rc::new({
+            let window = window.clone();
+            let topbar = topbar_revealer.clone();
+            let dock_revealer = dock_revealer.clone();
+            let dock = dock.clone();
+            let panels = panels.clone();
+            let mode = mode.clone();
+            let last = last_input.clone();
+            move || {
+                if !layer_supported || !window.is_realized() {
+                    return;
+                }
+                let surface = window.surface();
+                let size = (surface.width(), surface.height());
+                let panels_open = panels.overview.is_visible()
+                    || panels.control.is_visible()
+                    || panels.calendar.is_visible();
+                let bar = topbar.reveals_child().then(|| {
+                    let area = topbar.allocation();
+                    (area.x(), area.y(), area.width(), area.height())
+                });
+                let dock_area = dock_revealer.reveals_child().then(|| {
+                    let slot = dock_revealer.allocation();
+                    let area = dock.allocation();
+                    (area.x(), slot.y(), area.width(), slot.height())
+                });
+                // Keep the whole hot zone in the region while the dock animates:
+                // shrinking it to the growing dock rect would push the pointer out
+                // mid-reveal and the leave handler would hide it again.
+                let auto_strip = (*mode.borrow() == "auto")
+                    .then(|| dock.measure(gtk::Orientation::Vertical, -1).1 + 12);
+                let rects = input_region_rects(size, panels_open, bar, dock_area, auto_strip);
+                if *last.borrow() == rects {
+                    return;
+                }
+                let region = gtk::cairo::Region::create();
+                for &(x, y, width, height) in &rects {
+                    let _ =
+                        region.union_rectangle(&gtk::cairo::RectangleInt::new(x, y, width, height));
+                }
+                surface.set_input_region(&region);
+                *last.borrow_mut() = rects;
+            }
+        });
+        glib::timeout_add_local(Duration::from_millis(100), {
+            let sync = sync_input.clone();
+            move || {
+                (sync)();
+                glib::ControlFlow::Continue
+            }
+        });
 
         // Live app list: a directory monitor re-reads the desktop entries and
         // refreshes both app surfaces; the dock exists even before the
@@ -1882,8 +2063,7 @@ fn run_shell() -> glib::ExitCode {
         let panels_for_motion = panels.clone();
         let root_for_motion = root.clone();
         let dock_widget_for_motion = dock.clone();
-        let motion = gtk::EventControllerMotion::new();
-        motion.connect_motion(move |_, _, y| {
+        let reveal_at = Rc::new(move |y: f64| {
             if *mode_for_motion.borrow() != "auto" {
                 return;
             }
@@ -1893,6 +2073,20 @@ fn run_shell() -> glib::ExitCode {
             let threshold = dock_hot_zone(root_for_motion.height(), dock_height, 12);
             dock_for_motion
                 .set_reveal_child(y > threshold || panels_for_motion.overview.is_visible());
+        });
+        let motion = gtk::EventControllerMotion::new();
+        motion.set_propagation_phase(gtk::PropagationPhase::Capture);
+        let reveal_for_motion = reveal_at.clone();
+        motion.connect_motion(move |_, _, y| (reveal_for_motion)(y));
+        // A pointer that warps straight into the hot zone only sends enter
+        // (with the position), no motion, so enter must reveal too.
+        motion.connect_enter(move |_, _, y| (reveal_at)(y));
+        let dock_for_leave = dock_revealer.clone();
+        let mode_for_leave = mode.clone();
+        motion.connect_leave(move |_| {
+            if *mode_for_leave.borrow() == "auto" {
+                dock_for_leave.set_reveal_child(false);
+            }
         });
         root.add_controller(motion);
 
@@ -1972,6 +2166,7 @@ fn run_shell() -> glib::ExitCode {
             &topbar_revealer,
             &dock_revealer,
             &mode,
+            &apply_exclusive_zone,
             &panels.overview,
         );
         if overview_demo {
@@ -2303,5 +2498,50 @@ mod tests {
         assert_eq!(dock_hot_zone(720, 60, 12), 648.0);
         // A dock taller than the shell never yields a negative zone.
         assert_eq!(dock_hot_zone(200, 260, 12), 0.0);
+    }
+
+    #[test]
+    fn exclusive_zone_follows_bar_visibility() {
+        assert_eq!(exclusive_zone_height(true, 56), 56);
+        assert_eq!(exclusive_zone_height(false, 56), 0);
+        // A not-yet-allocated bar reserves nothing rather than a negative zone.
+        assert_eq!(exclusive_zone_height(true, -3), 0);
+    }
+
+    #[test]
+    fn input_region_covers_only_shell_pixels() {
+        let surface = (1280, 800);
+        // An open panel covers the output and owns every click.
+        assert_eq!(
+            input_region_rects(surface, true, None, None, None),
+            vec![(0, 0, 1280, 800)]
+        );
+        assert_eq!(
+            input_region_rects(
+                surface,
+                false,
+                Some((0, 0, 1280, 56)),
+                Some((500, 740, 280, 60)),
+                None
+            ),
+            vec![(0, 0, 1280, 56), (500, 740, 280, 60)]
+        );
+        // A hidden auto-hide dock keeps its reveal strip reachable, and the
+        // strip stays while the dock animates in.
+        assert_eq!(
+            input_region_rects(surface, false, Some((0, 0, 1280, 56)), None, Some(72)),
+            vec![(0, 0, 1280, 56), (0, 728, 1280, 72)]
+        );
+        assert_eq!(
+            input_region_rects(surface, false, None, Some((500, 740, 280, 60)), Some(72)),
+            vec![(500, 740, 280, 60), (0, 728, 1280, 72)]
+        );
+        // Nothing interactive: an empty region, every click passes through.
+        assert!(input_region_rects(surface, false, None, None, None).is_empty());
+        // Rectangles are clamped to the surface.
+        assert_eq!(
+            input_region_rects(surface, false, Some((-10, -10, 20, 20)), None, None),
+            vec![(0, 0, 10, 10)]
+        );
     }
 }
