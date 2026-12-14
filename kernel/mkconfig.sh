@@ -27,6 +27,7 @@ $C --file .config \
 	--set-str SYSTEM_REVOCATION_KEYS "" \
 	--set-val MODULE_SIG_KEY_TYPE_RSA y --set-val MODULE_SIG_KEY_TYPE_ECDSA n \
 	--set-val EFI y --set-val EFI_STUB y \
+	--set-val X86_USER_SHADOW_STACK y \
 	--set-val EFIVAR_FS y \
 	--set-val EXT4_FS y \
 	--set-val VIRTIO_BLK y --set-val VIRTIO_PCI y --set-val VIRTIO_NET m \

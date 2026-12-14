@@ -1,0 +1,86 @@
+diff --git a/package/Config.in b/package/Config.in
+index 9e46481..5c10a57 100644
+--- a/package/Config.in
++++ b/package/Config.in
+@@ -1752,6 +1752,7 @@ menu "Graphics"
+ 	source "package/graphite2/Config.in"
+ 	source "package/gtkmm3/Config.in"
+ 	source "package/gtksourceview/Config.in"
++	source "package/hardened-malloc/Config.in"
+ 	source "package/harfbuzz/Config.in"
+ 	source "package/ijs/Config.in"
+ 	source "package/imlib2/Config.in"
+diff --git a/package/hardened-malloc/Config.in b/package/hardened-malloc/Config.in
+new file mode 100644
+index 0000000..3b7eb5b
+--- /dev/null
++++ b/package/hardened-malloc/Config.in
+@@ -0,0 +1,20 @@
++config BR2_PACKAGE_HARDENED_MALLOC
++	bool "hardened_malloc"
++	depends on BR2_USE_MMU
++	depends on BR2_INSTALL_LIBSTDCPP
++	depends on BR2_TOOLCHAIN_HAS_THREADS
++	help
++	  Hardened allocator designed for modern systems from GrapheneOS.
++	  It trades performance and memory overhead for strong heap
++	  exploit mitigations: guarded slabs, randomized slot allocation,
++	  zero-on-free, canaries and quarantines.
++
++	  The library is installed as /usr/lib/libhardened_malloc.so and
++	  is not preloaded by default; opt in per program with
++	  LD_PRELOAD=/usr/lib/libhardened_malloc.so.
++
++	  https://github.com/GrapheneOS/hardened_malloc
++
++comment "hardened_malloc needs a toolchain with C++ and threads"
++	depends on BR2_USE_MMU
++	depends on !BR2_INSTALL_LIBSTDCPP || !BR2_TOOLCHAIN_HAS_THREADS
+diff --git a/package/hardened-malloc/hardened-malloc.hash b/package/hardened-malloc/hardened-malloc.hash
+new file mode 100644
+index 0000000..9397bb4
+--- /dev/null
++++ b/package/hardened-malloc/hardened-malloc.hash
+@@ -0,0 +1 @@
++sha256  ed6c07071408d9312b1546a16c699123e133378af648fa171d77f499f6009874  hardened-malloc-2026121000.tar.gz
+diff --git a/package/hardened-malloc/hardened-malloc.mk b/package/hardened-malloc/hardened-malloc.mk
+new file mode 100644
+index 0000000..bfdce15
+--- /dev/null
++++ b/package/hardened-malloc/hardened-malloc.mk
+@@ -0,0 +1,35 @@
++################################################################################
++#
++# hardened_malloc
++#
++################################################################################
++
++HARDENED_MALLOC_VERSION = 2026121000
++HARDENED_MALLOC_SITE = $(call github,GrapheneOS,hardened_malloc,$(HARDENED_MALLOC_VERSION))
++HARDENED_MALLOC_LICENSE = MIT
++HARDENED_MALLOC_LICENSE_FILES = LICENSE
++HARDENED_MALLOC_INSTALL_STAGING = YES
++
++# CONFIG_NATIVE=false keeps -march=native out of a cross build. The
++# default variant (config/default.mk) is the upstream-recommended one.
++# CFLAGS/CXXFLAGS/LDFLAGS go in the environment: the Makefile appends its
++# own required flags (-fPIC and friends) to them, while command-line
++# assignments would replace those flags entirely.
++define HARDENED_MALLOC_BUILD_CMDS
++	$(TARGET_MAKE_ENV) CFLAGS="$(TARGET_CFLAGS)" \
++		CXXFLAGS="$(TARGET_CXXFLAGS)" LDFLAGS="$(TARGET_LDFLAGS)" \
++		$(MAKE) -C $(@D) CC="$(TARGET_CC)" CXX="$(TARGET_CXX)" \
++		CONFIG_NATIVE=false
++endef
++
++define HARDENED_MALLOC_INSTALL_STAGING_CMDS
++	$(INSTALL) -D -m 0644 $(@D)/out/libhardened_malloc.so \
++		$(STAGING_DIR)/usr/lib/libhardened_malloc.so
++endef
++
++define HARDENED_MALLOC_INSTALL_TARGET_CMDS
++	$(INSTALL) -D -m 0755 $(@D)/out/libhardened_malloc.so \
++		$(TARGET_DIR)/usr/lib/libhardened_malloc.so
++endef
++
++$(eval $(generic-package))
