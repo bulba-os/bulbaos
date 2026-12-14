@@ -1,0 +1,10 @@
+# security-baseline reverify v2 (post-fix) — behaviour
+
+No blocking defect my angle Observations risk order:
+1 overlay/etc/systemd/system/bulba-firewall.service:19 ExecStart no - prefix If /usr/sbin/nft missing unit failed nothing Requires it (only WantedBy=multi-user.target Wants=network-pre.target) boot continues no firewall fail-open visible only failed unit Shipped image has nft (config/bulba_defconfig:49 buildroot/output/target/usr/sbin/nft) only broken image hits it Not defect design property.
+2 :11-18 before :19 module loads (conntrack defrag nf_tables nft_ct) correctly ordered before nft -f ct state established,related dependencies when ruleset loads All ExecStartPre lines -, module failure ignored following nft -f fails unit same fail-open All five module files exist target 7.3.6-bulba.
+3 test/firewall.sh:25,28 nft -c skipped (suite still PASS) hosts without nft/unprivileged netns This host runs catches broken ruleset.
+Agent: v2
+Status: PASS
+Evidence: TMPDIR=/dev/shm/v2-verify ./test/firewall.sh 6/6 ok firewall checks PASS exit0 (First run full /tmp tmpfs failed No space left on device environment rerun /dev/shm passed) Syntax error caught nft -c -f copy garbage line exit1 test/firewall.sh:18-22 FAIL Idempotent reload unshare -rn load bulba.nft twice exit0/exit0 single table inet bulba_firewall input policy drop forward drop output accept SSH blocked no accept port22 ruleset/chain (only lo established/related DHCP67→68 547→546 ICMP errors/ND) Audit helper probes all exit0 no crash ss absent "audit skipped" malformed ss lines (garbage missing fields notaport bare ::::) 3 warnings no failure allowlist absent "treating as empty"+warnings DHCPv6 kernel/config:1473 CONFIG_IPV6=y (:1530 NF_CONNTRACK=m :1573 NFT_CT=m) IPv6 rules backed stack neither missing image Boot artifact build/test-tmp/bulba-uefi-test-s6rkgifh/installed.serial.log failed=0 fw=0 fwattempts=1 nftlist=0 nftin=0 nftfwd=0 nftout=0 nftcheck=0 audit=0 auditsum=0 Missing-nft probe systemd-analyze --root verify staged root without nft exit1 "Command /usr/sbin/nft is not executable" unit no fallback matching observation1.
+Issues: none
