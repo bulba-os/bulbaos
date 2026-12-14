@@ -1,0 +1,12 @@
+{
+  "task": "comp-display-quality",
+  "stages": [
+    {"name": "implement", "parallel": false, "agents": [
+      {"id": "i1", "angle": "vrr enable supported fractional scale default cursor plane skip hdr bpc log"}
+    ]},
+    {"name": "verify", "parallel": true, "agents": [
+      {"id": "v1", "angle": "claims against code tests tampering"},
+      {"id": "v2", "angle": "behaviour under vrr unsupported scale rounding 10bit unsupported"}
+    ]}
+  ]
+}
