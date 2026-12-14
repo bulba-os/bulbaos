@@ -1,0 +1,60 @@
+===== stage 4 'verify' - agent v1 (1 of 2) =====
+Dispatch as: bulba-reviewer (fresh context, read-only)
+Task shortcuts-doc - stage 4 'verify' (parallel) - agent v1 (1 of 2)
+
+ANGLE: claims against code tests tampering
+You own only this angle. Other agents cover different angles; do not duplicate them.
+
+RULES
+- Read-only: never edit, fix, or commit.
+- Run every command yourself. No claim counts without fresh output in your reply.
+- Do not weaken, skip, delete, or xfail a test or fixture.
+- A missing acceptance check is ISSUES. If evidence is unavailable, return incomplete.
+- incomplete does not count as a pass; the stage stays open.
+
+PREVIOUS STAGE REPORTS (claims to verify, not truth)
+### f3 - header snapshot semantics no rolling hash
+# shortcuts-doc fix3 f3 (manager) — header snapshot semantics
+
+docs/KEYBINDINGS.md:3 rewritten from a rolling `HEAD 2f02ca3` pin to snapshot semantics: "snapshot 2026-12-14: the hash of the revision that last changed this file is in `git log -- docs/KEYBINDINGS.md`; later commits shift line numbers, so re-run the checker after touching the cited files". This addresses v2r issue1 structurally (a HEAD hash goes stale with every unrelated commit) while v1 confirmed all 45 rows and 82 citations resolve at current HEAD and the cited files are byte-identical between 2f02ca3 and HEAD.
+Agent: f3
+Status: PASS
+Evidence: edit +1/-1 line3 only; markdown parse; grep "HEAD 2f02ca3" = 0 after.
+Report: no row changes needed.
+
+Reply: findings first (path:line, what breaks, why), then exactly:
+Agent: v1
+Status: PASS | ISSUES | incomplete
+Evidence: <commands and pass/fail/skip counts>
+Issues: <numbered list, or none>
+
+===== stage 4 'verify' - agent v2 (2 of 2) =====
+Dispatch as: bulba-verifier (fresh context, read-only)
+Task shortcuts-doc - stage 4 'verify' (parallel) - agent v2 (2 of 2)
+
+ANGLE: behaviour under missing binding line drift shadowed
+You own only this angle. Other agents cover different angles; do not duplicate them.
+
+RULES
+- Read-only: never edit, fix, or commit.
+- Run every command yourself. No claim counts without fresh output in your reply.
+- Do not weaken, skip, delete, or xfail a test or fixture.
+- A missing acceptance check is ISSUES. If evidence is unavailable, return incomplete.
+- incomplete does not count as a pass; the stage stays open.
+
+PREVIOUS STAGE REPORTS (claims to verify, not truth)
+### f3 - header snapshot semantics no rolling hash
+# shortcuts-doc fix3 f3 (manager) — header snapshot semantics
+
+docs/KEYBINDINGS.md:3 rewritten from a rolling `HEAD 2f02ca3` pin to snapshot semantics: "snapshot 2026-12-14: the hash of the revision that last changed this file is in `git log -- docs/KEYBINDINGS.md`; later commits shift line numbers, so re-run the checker after touching the cited files". This addresses v2r issue1 structurally (a HEAD hash goes stale with every unrelated commit) while v1 confirmed all 45 rows and 82 citations resolve at current HEAD and the cited files are byte-identical between 2f02ca3 and HEAD.
+Agent: f3
+Status: PASS
+Evidence: edit +1/-1 line3 only; markdown parse; grep "HEAD 2f02ca3" = 0 after.
+Report: no row changes needed.
+
+Reply: findings first (path:line, what breaks, why), then exactly:
+Agent: v2
+Status: PASS | ISSUES | incomplete
+Evidence: <commands and pass/fail/skip counts>
+Issues: <numbered list, or none>
+

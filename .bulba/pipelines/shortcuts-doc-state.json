@@ -1,6 +1,6 @@
 {
   "task": "shortcuts-doc",
-  "stage": 3,
+  "stage": 4,
   "agents": {
     "i1": {
       "status": "done",
