@@ -32,8 +32,11 @@ pub const BUTTON_MARGIN: i32 = 4;
 pub const BUTTON_GAP: i32 = 4;
 const BUTTON_DOT: i32 = 8;
 
-/// BulbaOS accent used when no palette file provides a valid one.
+/// BulbaOS accents used when no palette file provides a valid one. The
+/// shell (`fallback_palette` in de/bulba-shell/src/main.rs) uses the same
+/// pair: dark orange, and a lighter orange for a light theme.
 pub const FALLBACK_ACCENT: &str = "ffa62b";
+pub const FALLBACK_ACCENT_LIGHT: &str = "ff8a00";
 
 const HEADER_BG: [f32; 4] = [0.14, 0.14, 0.16, 1.0];
 const MAXIMIZE_COLOR: [f32; 4] = [0.98, 0.72, 0.25, 1.0];
@@ -50,11 +53,37 @@ pub fn valid_hex6(value: &str) -> bool {
     value.len() == 6 && value.bytes().all(|byte| byte.is_ascii_hexdigit())
 }
 
-/// Palette section selection shared with the shell: only an explicit
-/// `light` theme reads `[light]`; auto, dark and a missing theme read
-/// `[dark]`.
+/// Whether a theme mode selects the `[light]` palette section: only an
+/// explicit `light` does; auto, dark and a missing mode read `[dark]`.
 pub fn palette_is_light(mode: &str) -> bool {
     mode.trim() == "light"
+}
+
+/// Whether the theme is light, by the same rule the shell uses
+/// (`theme_is_light` in de/bulba-shell/src/main.rs): an explicit
+/// `BULBA_THEME` (or `~/.config/bulba/theme`) value of `light`/`dark` decides,
+/// then `/etc/bulba/theme`, then the local hour (07:00-19:00 is light).
+///
+/// Duplicated because the compositor and the shell are separate crates; the
+/// inputs are parameters so the rule is testable without touching the filesystem.
+pub fn theme_is_light(
+    env: Option<&str>,
+    user_theme: Option<&str>,
+    etc_theme: Option<&str>,
+    hour: u32,
+) -> bool {
+    if let Some(value) = env.or(user_theme) {
+        if palette_is_light(value) {
+            return true;
+        }
+        if value.trim() == "dark" {
+            return false;
+        }
+    }
+    if let Some(value) = etc_theme {
+        return palette_is_light(value);
+    }
+    (7..19).contains(&hour)
 }
 
 /// `accent` from one `[section]` of a bulba palette file, 6-hex validated.
@@ -105,8 +134,21 @@ pub fn subdued(color: [f32; 4]) -> [f32; 4] {
     ]
 }
 
+/// Local hour 0-23, like the shell's `glib::DateTime::now_local` fallback.
+/// `date` is the only local-time source available without a new dependency;
+/// a failure reads as hour 0 (dark), same as the shell's parse fallback.
+fn local_hour() -> u32 {
+    std::process::Command::new("date")
+        .arg("+%H")
+        .output()
+        .ok()
+        .and_then(|output| String::from_utf8(output.stdout).ok())
+        .and_then(|text| text.trim().parse().ok())
+        .unwrap_or(0)
+}
+
 /// Accent from `~/.config/bulba/palette`, then `/etc/bulba/palette`, in the
-/// section chosen by `~/.config/bulba/theme` (then `/etc/bulba/theme`).
+/// section chosen by the same theme rule as the shell ([`theme_is_light`]).
 ///
 /// Loaded once: palette changes are picked up on the next compositor start,
 /// same as the shell's startup palette load.
@@ -114,18 +156,16 @@ pub fn load_accent() -> [f32; 4] {
     static ACCENT: OnceLock<[f32; 4]> = OnceLock::new();
     *ACCENT.get_or_init(|| {
         let home = std::env::var("HOME").unwrap_or_else(|_| "/root".into());
-        let mode = [
-            format!("{home}/.config/bulba/theme"),
-            "/etc/bulba/theme".into(),
-        ]
-        .iter()
-        .find_map(|path| std::fs::read_to_string(path).ok())
-        .unwrap_or_default();
-        let section = if palette_is_light(&mode) {
-            "light"
-        } else {
-            "dark"
-        };
+        let env_theme = std::env::var("BULBA_THEME").ok();
+        let user_theme = std::fs::read_to_string(format!("{home}/.config/bulba/theme")).ok();
+        let etc_theme = std::fs::read_to_string("/etc/bulba/theme").ok();
+        let light = theme_is_light(
+            env_theme.as_deref(),
+            user_theme.as_deref(),
+            etc_theme.as_deref(),
+            local_hour(),
+        );
+        let section = if light { "light" } else { "dark" };
         for path in [
             format!("{home}/.config/bulba/palette"),
             "/etc/bulba/palette".into(),
@@ -136,7 +176,11 @@ pub fn load_accent() -> [f32; 4] {
                 }
             }
         }
-        accent_rgba(FALLBACK_ACCENT)
+        accent_rgba(if light {
+            FALLBACK_ACCENT_LIGHT
+        } else {
+            FALLBACK_ACCENT
+        })
     })
 }
 
@@ -178,8 +222,9 @@ impl HeaderButton {
 }
 
 /// Button rectangle in header-local coordinates, or `None` when the header
-/// is too narrow to hold it. Drawing and hit-testing both go through this,
-/// so the visible rect and the clickable rect cannot drift apart.
+/// is too narrow to hold it. This is the raw geometry: drawing and
+/// hit-testing both go through [`visible_button_rect`] so the painted rect
+/// and the clickable rect cannot drift apart.
 pub fn button_rect(width: i32, button: HeaderButton) -> Option<Rectangle<i32, Logical>> {
     if width <= 0 {
         return None;
@@ -204,6 +249,21 @@ fn button_dot(rect: Rectangle<i32, Logical>) -> Rectangle<i32, Logical> {
             )),
         (BUTTON_DOT, BUTTON_DOT).into(),
     )
+}
+
+/// The button rect the rounded header actually shows: [`button_rect`] when
+/// every row of it lies inside the header shape, `None` otherwise. A button
+/// that would be clipped by a rounded corner is not drawn, so no painted
+/// pixel is ever unhittable.
+pub fn visible_button_rect(width: i32, button: HeaderButton) -> Option<Rectangle<i32, Logical>> {
+    let rect = button_rect(width, button)?;
+    let right = f64::from(rect.loc.x + rect.size.w - 1);
+    let contained = (rect.loc.y..rect.loc.y + rect.size.h).all(|row| {
+        let y = f64::from(row);
+        header_contains(width, Point::from((f64::from(rect.loc.x), y)))
+            && header_contains(width, Point::from((right, y)))
+    });
+    contained.then_some(rect)
 }
 
 /// Whether a header-local point is inside the rounded top shape.
@@ -234,7 +294,7 @@ pub fn header_hit(width: i32, location: Point<f64, Logical>) -> Option<HeaderHit
     }
     let point = Point::<i32, Logical>::from((location.x.floor() as i32, location.y.floor() as i32));
     for button in HeaderButton::ALL {
-        if button_rect(width, button).is_some_and(|rect| rect.contains(point)) {
+        if visible_button_rect(width, button).is_some_and(|rect| rect.contains(point)) {
             return Some(HeaderHit::Button(button));
         }
     }
@@ -267,9 +327,11 @@ impl Default for FocusRing {
 pub fn focus_ring(size: Size<i32, Logical>, ssd: bool) -> FocusRing {
     let width = size.w.max(0);
     let height = size.h.max(0);
-    let thickness = FOCUS_RING_WIDTH;
+    // Never thicker than the window itself: a 1x1 window gets a 1px ring.
+    let thickness = FOCUS_RING_WIDTH.min(width).min(height);
     let top_offset = if ssd {
-        clamp_radius(width, HEADER_BAR_HEIGHT, HEADER_BAR_RADIUS)
+        // The header radius cannot push the side edges past the window.
+        clamp_radius(width, HEADER_BAR_HEIGHT, HEADER_BAR_RADIUS).min(height)
     } else {
         0
     };
@@ -581,7 +643,7 @@ impl<R: Renderer> AsRenderElements<R> for HeaderBar {
         ));
 
         for button in [HeaderButton::Maximize, HeaderButton::Close] {
-            let Some(rect) = button_rect(width, button) else {
+            let Some(rect) = visible_button_rect(width, button) else {
                 continue;
             };
             let (fill, dot_buffer) = match button {
@@ -830,6 +892,97 @@ mod tests {
         assert!(window.contains_rect(ring.left));
         assert!(window.contains_rect(ring.right));
         assert!(window.contains_rect(ring.bottom));
+    }
+
+    #[test]
+    fn theme_rule_matches_the_shell() {
+        // An explicit env or user theme decides.
+        assert!(theme_is_light(Some("light"), Some("dark"), Some("dark"), 0));
+        assert!(!theme_is_light(
+            Some("dark"),
+            Some("light"),
+            Some("light"),
+            12
+        ));
+        assert!(theme_is_light(None, Some("light"), None, 0));
+        // An unrecognised env value falls through to /etc, like the shell.
+        assert!(!theme_is_light(
+            Some("auto"),
+            Some("light"),
+            Some("dark"),
+            12
+        ));
+        assert!(theme_is_light(Some("auto"), Some("light"), None, 12));
+        // Then /etc/bulba/theme decides.
+        assert!(theme_is_light(None, None, Some("light\n"), 0));
+        assert!(!theme_is_light(None, None, Some("dark"), 12));
+        // Nothing configured: local hour, 07:00-19:00 is light.
+        assert!(!theme_is_light(None, None, None, 6));
+        assert!(theme_is_light(None, None, None, 7));
+        assert!(theme_is_light(None, None, None, 18));
+        assert!(!theme_is_light(None, None, None, 19));
+    }
+
+    #[test]
+    fn light_fallback_accent_matches_the_shell() {
+        assert_eq!(FALLBACK_ACCENT, "ffa62b");
+        assert_eq!(FALLBACK_ACCENT_LIGHT, "ff8a00");
+        assert_ne!(
+            accent_rgba(FALLBACK_ACCENT),
+            accent_rgba(FALLBACK_ACCENT_LIGHT)
+        );
+    }
+
+    #[test]
+    fn narrow_header_buttons_are_either_fully_drawn_and_hittable_or_absent() {
+        // width 28 holds the close button geometrically, but the rounded
+        // corner clips it, so it must not be painted at all.
+        assert!(button_rect(28, HeaderButton::Close).is_some());
+        assert_eq!(visible_button_rect(28, HeaderButton::Close), None);
+        assert_eq!(header_hit(28, point(10.0, 10.0)), Some(HeaderHit::Drag));
+        // A header wide enough for the corner shows the button.
+        assert!(visible_button_rect(40, HeaderButton::Close).is_some());
+
+        // Every pixel that hits a button is painted as that button, for
+        // every width: no painted-unhittable and no hittable-unpainted sliver.
+        for width in 1..=80 {
+            for y in 0..HEADER_BAR_HEIGHT {
+                for x in 0..width {
+                    let location = point(f64::from(x) + 0.5, f64::from(y) + 0.5);
+                    let hit = header_hit(width, location);
+                    for button in HeaderButton::ALL {
+                        let painted = visible_button_rect(width, button)
+                            .is_some_and(|rect| rect.contains((x, y)));
+                        assert_eq!(
+                            hit == Some(HeaderHit::Button(button)),
+                            painted,
+                            "width {width} at {x},{y} {button:?}"
+                        );
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn focus_ring_never_leaves_tiny_windows() {
+        for size in [(1, 1), (2, 1), (3, 3)] {
+            let window = Rectangle::<i32, Logical>::from_size(size.into());
+            for ssd in [false, true] {
+                let ring = focus_ring(window.size, ssd);
+                let rects = ring
+                    .top
+                    .iter()
+                    .copied()
+                    .chain([ring.left, ring.right, ring.bottom]);
+                for rect in rects {
+                    assert!(
+                        window.contains_rect(rect),
+                        "{size:?} ssd={ssd}: {rect:?} outside {window:?}"
+                    );
+                }
+            }
+        }
     }
 
     #[test]

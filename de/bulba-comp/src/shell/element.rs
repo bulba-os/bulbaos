@@ -2,7 +2,7 @@ use std::{borrow::Cow, time::Duration};
 
 use smithay::{
     backend::{
-        input::InputTime,
+        input::{ButtonState, InputTime},
         renderer::{
             ImportAll, ImportMem, Renderer, Texture,
             element::{
@@ -40,6 +40,23 @@ use smithay::{
 
 use super::ssd::{HEADER_BAR_HEIGHT, header_contains};
 use crate::{AnvilState, focus::PointerFocusTarget, state::Backend};
+
+/// Linux `BTN_LEFT`; smithay exposes mouse buttons only through
+/// `PointerButtonEvent::button`, not as a public constant.
+const BTN_LEFT: u32 = 0x110;
+
+/// Header actions fire on the left button press only: Smithay delivers a
+/// press and a release for every click, and right/middle clicks must not
+/// close, maximize or drag the window.
+fn header_button_trigger(button: u32, state: ButtonState) -> bool {
+    button == BTN_LEFT && state == ButtonState::Pressed
+}
+
+/// The focus ring marks a floating window; fullscreen and maximized windows
+/// sit on the screen edge, which is not their own edge.
+fn focus_ring_visible(maximized_or_fullscreen: bool) -> bool {
+    !maximized_or_fullscreen
+}
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct WindowElement(pub Window);
@@ -136,24 +153,6 @@ impl WindowElement {
         self.0.is_wayland()
     }
 
-    /// Whether the window is fullscreen. The focus ring is skipped there:
-    /// the screen edge is not a window edge.
-    pub fn is_fullscreen(&self) -> bool {
-        #[allow(irrefutable_let_patterns)]
-        if let Some(toplevel) = self.0.toplevel() {
-            return toplevel.with_pending_state(|state| {
-                state
-                    .states
-                    .contains(smithay::reexports::wayland_protocols::xdg::shell::server::xdg_toplevel::State::Fullscreen)
-            });
-        }
-        #[cfg(feature = "xwayland")]
-        if let Some(x11) = self.0.x11_surface() {
-            return x11.is_fullscreen();
-        }
-        false
-    }
-
     #[inline]
     pub fn wl_surface(&self) -> Option<Cow<'_, WlSurface>> {
         self.0.wl_surface()
@@ -225,6 +224,9 @@ impl<BackendData: Backend> PointerTarget<AnvilState<BackendData>> for SSD {
         data: &mut AnvilState<BackendData>,
         event: &ButtonEvent,
     ) {
+        if !header_button_trigger(event.button, event.state) {
+            return;
+        }
         let mut state = self.0.decoration_state();
         if state.is_ssd {
             state.header_bar.clicked(seat, data, &self.0, event.serial);
@@ -462,6 +464,9 @@ impl<BackendData: Backend> TabletToolTarget<AnvilState<BackendData>> for SSD {
         _tool_descriptor: &smithay::backend::input::TabletToolDescriptor,
         event: &smithay::input::tablet::tool::ButtonEvent,
     ) {
+        if !header_button_trigger(event.button, event.state) {
+            return;
+        }
         let mut state = self.0.decoration_state();
         if state.is_ssd {
             state.header_bar.clicked(seat, data, &self.0, event.serial);
@@ -585,7 +590,9 @@ where
         };
 
         let mut elements = Vec::new();
-        let show_ring = !self.is_fullscreen();
+        // Fullscreen and maximized windows have no visible edge of their
+        // own, so the ring would only mark the screen edge.
+        let show_ring = focus_ring_visible(super::is_maximized_or_fullscreen(self));
         {
             let mut state = self.decoration_state();
             let active = state.active;
@@ -623,5 +630,25 @@ where
         }
 
         elements.into_iter().map(C::from).collect()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn header_buttons_react_to_a_left_press_only() {
+        assert!(header_button_trigger(BTN_LEFT, ButtonState::Pressed));
+        assert!(!header_button_trigger(BTN_LEFT, ButtonState::Released));
+        // Right and middle presses must not close, maximize or drag.
+        assert!(!header_button_trigger(0x111, ButtonState::Pressed));
+        assert!(!header_button_trigger(0x112, ButtonState::Pressed));
+    }
+
+    #[test]
+    fn focus_ring_is_skipped_for_maximized_and_fullscreen() {
+        assert!(focus_ring_visible(false));
+        assert!(!focus_ring_visible(true));
     }
 }

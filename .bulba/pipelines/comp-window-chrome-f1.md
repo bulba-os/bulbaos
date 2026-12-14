@@ -1,0 +1,8 @@
+# comp-window-chrome fix f1 (general) — implementer report
+
+Agent: f1
+Status: PASS
+Evidence: cargo test -p bulba-comp79 passed0 failed0 ignored (lib79 main0 doc-tests0 baseline73 +6 tests) rustfmt --edition2024 --check shell/element.rs shell/ssd.rs clean exit0 cargo check -p bulba-comp --all-targets only pre-existing warnings (udev.rs:1276 NoRenderNode unused rand dependency) No git operations.
+Report 1 element.rs pointer tablet button handlers header_button_trigger requires ButtonState::Pressed BTN_LEFT (0x110) close/maximize/move no longer fire release right middle click Tested 2 Focus ring super::is_maximized_or_fullscreen (shell/mod.rs:506) focus_ring_visible predicate now-unused WindowElement::is_fullscreen removed Predicate tested 3 ssd.rs load_accent shell rule pure theme_is_light(env,user_theme,etc_theme,hour) BULBA_THEME/~/.config/bulba/theme then /etc/bulba/theme then local hour07-19 Light fallback accent ff8a00 (dark ffa62b) stale "shared with the shell" comment replaced accurate duplicated-rule explanation Table-tested shell cases 4 visible_button_rect both drawing header_hit width28 close rect (x=0) geometrically present corner-clipped neither painted nor hittable Tested exhaustive pixel invariant widths1-80 5 focus_ring thickness min(2,width,height) SSD top offset window height tested1x1 2x1 3x3 SSD CSD every rect inside window.
+Agent: f1
+Files de/bulba-comp/src/shell/element.rs shell/ssd.rs only Risks hour fallback date +%H once per process no local-time crate (failure hour0 dark) tablet side-buttons no header actions only BTN_LEFT passes corner-clipped buttons hidden rather partially drawn actual render path needs seat/renderer only skip predicate unit-tested.

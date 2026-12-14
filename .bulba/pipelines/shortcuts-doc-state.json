@@ -1,6 +1,6 @@
 {
   "task": "shortcuts-doc",
-  "stage": 2,
+  "stage": 3,
   "agents": {
     "i1": {
       "status": "done",
@@ -13,9 +13,9 @@
       "report": ""
     },
     "v2": {
-      "status": "done",
-      "verdict": "ISSUES",
-      "report": ".bulba/pipelines/shortcuts-doc-v2.md"
+      "status": "pending",
+      "verdict": "",
+      "report": ""
     },
     "f1": {
       "status": "done",
@@ -23,9 +23,9 @@
       "report": ".bulba/pipelines/shortcuts-doc-f1.md"
     },
     "f2": {
-      "status": "pending",
-      "verdict": "",
-      "report": ""
+      "status": "done",
+      "verdict": "PASS",
+      "report": ".bulba/pipelines/shortcuts-doc-f2.md"
     }
   }
 }

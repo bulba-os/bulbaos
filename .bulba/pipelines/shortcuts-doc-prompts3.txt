@@ -1,0 +1,62 @@
+===== stage 3 'verify' - agent v1 (1 of 2) =====
+Dispatch as: bulba-reviewer (fresh context, read-only)
+Task shortcuts-doc - stage 3 'verify' (parallel) - agent v1 (1 of 2)
+
+ANGLE: claims against code tests tampering
+You own only this angle. Other agents cover different angles; do not duplicate them.
+
+RULES
+- Read-only: never edit, fix, or commit.
+- Run every command yourself. No claim counts without fresh output in your reply.
+- Do not weaken, skip, delete, or xfail a test or fixture.
+- A missing acceptance check is ISSUES. If evidence is unavailable, return incomplete.
+- incomplete does not count as a pass; the stage stays open.
+
+PREVIOUS STAGE REPORTS (claims to verify, not truth)
+### f2 - refresh comp citations at HEAD after input handler settles
+# shortcuts-doc fix2 f2 (general) — implementer report
+
+Done docs/KEYBINDINGS.md only no git operations (reads git show) Header snapshot updated HEAD592f0fc→HEAD2f02ca3 Note :1571 figure dispatch from ancestor f67f902 current HEAD2f02ca3 process_keyboard_shortcut:1578 (bindings1579-1624) doc now cites current HEAD.
+Compositor table old→new de/bulba-comp/src/input_handler.rs Open launcher Super+Space1525→1591 Open terminal Super+Enter1522→1588 Open Settings Super+S1528-1530→1594-1596 Open control center Super+C1531-1533→1597-1599 Cycle keyboard focus Alt+Tab/Shift+Alt+Tab1534-1538→1600-1604 Close focused window Super+Q1515→1581 Switch workspace1-4 1539-1543→1605-1609 Move pointer output1-9 1544-1546→1610-1612 Scale output up Super+Shift+P1549→1615 Scale down Super+Shift+M1547→1613 Toggle window previews Super+Shift+W1551→1617 Rotate output Super+Shift+R1553→1619 Toggle tint debug flag Super+Shift+T1555→1621 Toggle CSD Super+Shift+D1557→1623 Switch VT Ctrl+Alt+F1..F12 1517-1521→1583-1587 Quit compositor Ctrl+Alt+Backspace1513→1579.
+Prose notes old→new keysym215→221 shortcut-before-forward230-239→241-250 VT keysym1517-1521→1583-1587 change_vt886→897 unsupported-backend warn791-795→802-806 Screen arm890-914→901-925 click focus267→278 Alt+Tab cycle1534-1538→1600-1604 shadow notes gaps1525→1591 1515→1581 1531-1533→1597-1599.
+Checker HEAD (/tmp/opencode/head_check.py)45 rows (comp16 shell6 launcher12 installer4 OOBE1 boot5 settings1) row tokens44/44 pass citation ranges82/82 pass negative OOBE row1/1 pass exit0 All29 remapped citations byte-identical text they cited pinned revision Launcher shell installer boot settings rows untouched diff26 insertions/26 deletions all input_handler citations plus header hash.
+Agent: f2
+Status: PASS
+
+Reply: findings first (path:line, what breaks, why), then exactly:
+Agent: v1
+Status: PASS | ISSUES | incomplete
+Evidence: <commands and pass/fail/skip counts>
+Issues: <numbered list, or none>
+
+===== stage 3 'verify' - agent v2 (2 of 2) =====
+Dispatch as: bulba-verifier (fresh context, read-only)
+Task shortcuts-doc - stage 3 'verify' (parallel) - agent v2 (2 of 2)
+
+ANGLE: behaviour under missing binding line drift shadowed
+You own only this angle. Other agents cover different angles; do not duplicate them.
+
+RULES
+- Read-only: never edit, fix, or commit.
+- Run every command yourself. No claim counts without fresh output in your reply.
+- Do not weaken, skip, delete, or xfail a test or fixture.
+- A missing acceptance check is ISSUES. If evidence is unavailable, return incomplete.
+- incomplete does not count as a pass; the stage stays open.
+
+PREVIOUS STAGE REPORTS (claims to verify, not truth)
+### f2 - refresh comp citations at HEAD after input handler settles
+# shortcuts-doc fix2 f2 (general) — implementer report
+
+Done docs/KEYBINDINGS.md only no git operations (reads git show) Header snapshot updated HEAD592f0fc→HEAD2f02ca3 Note :1571 figure dispatch from ancestor f67f902 current HEAD2f02ca3 process_keyboard_shortcut:1578 (bindings1579-1624) doc now cites current HEAD.
+Compositor table old→new de/bulba-comp/src/input_handler.rs Open launcher Super+Space1525→1591 Open terminal Super+Enter1522→1588 Open Settings Super+S1528-1530→1594-1596 Open control center Super+C1531-1533→1597-1599 Cycle keyboard focus Alt+Tab/Shift+Alt+Tab1534-1538→1600-1604 Close focused window Super+Q1515→1581 Switch workspace1-4 1539-1543→1605-1609 Move pointer output1-9 1544-1546→1610-1612 Scale output up Super+Shift+P1549→1615 Scale down Super+Shift+M1547→1613 Toggle window previews Super+Shift+W1551→1617 Rotate output Super+Shift+R1553→1619 Toggle tint debug flag Super+Shift+T1555→1621 Toggle CSD Super+Shift+D1557→1623 Switch VT Ctrl+Alt+F1..F12 1517-1521→1583-1587 Quit compositor Ctrl+Alt+Backspace1513→1579.
+Prose notes old→new keysym215→221 shortcut-before-forward230-239→241-250 VT keysym1517-1521→1583-1587 change_vt886→897 unsupported-backend warn791-795→802-806 Screen arm890-914→901-925 click focus267→278 Alt+Tab cycle1534-1538→1600-1604 shadow notes gaps1525→1591 1515→1581 1531-1533→1597-1599.
+Checker HEAD (/tmp/opencode/head_check.py)45 rows (comp16 shell6 launcher12 installer4 OOBE1 boot5 settings1) row tokens44/44 pass citation ranges82/82 pass negative OOBE row1/1 pass exit0 All29 remapped citations byte-identical text they cited pinned revision Launcher shell installer boot settings rows untouched diff26 insertions/26 deletions all input_handler citations plus header hash.
+Agent: f2
+Status: PASS
+
+Reply: findings first (path:line, what breaks, why), then exactly:
+Agent: v2
+Status: PASS | ISSUES | incomplete
+Evidence: <commands and pass/fail/skip counts>
+Issues: <numbered list, or none>
+
