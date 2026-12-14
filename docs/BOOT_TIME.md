@@ -495,3 +495,51 @@ way; PASS requires the band upper bound <=0.5 s. Numbers are tied
 to the ISO sha256 and run start recorded per run above and in
 `report.json`; a sha change invalidates the recorded number for
 the new ISO until it is re-measured.
+
+## M08 zero-black: live UKI selection fix (2026-12-14)
+
+Harness `test/boot-timeline.py` on the UEFI ISO. The first two runs used the
+default 90 s capture; the last one added `--post-anchor-seconds 20` to bound
+the run past the desktop anchor. ISO shas tie every number.
+
+| Run | ISO sha256 | Frames | Serial anchors | Worst black run |
+|---|---|---:|---|---|
+| BEFORE | `adabb225232762c386b6026c8d21c76a79a08c1e849a310b118f0d9dcb854d24` | 359 | firmware only (2.34/2.35 s) | open-ended, lower bound 79.792 s (prev non-black 10.003 s, last black 89.795 s) |
+| AFTER (default) | `09e823da3212f274d7dd0b7638ef908080f7258460cb80008ad38c5c66d9cad4` | 56 | `getty_login` 12.068 s, `shell_prompt` 12.112 s | open-ended at capture end (14.025 s), lower bound 7.01 s |
+| AFTER (`--post-anchor-seconds 20`) | same | 129 | `getty_login` 12.330 s, `shell_prompt` 12.362 s | bounded: observed span 8.256 s, band (8.256 s, 8.745 s); first non-black at 15.776 s |
+
+Verdict is FAIL in every row; the gate is unchanged (0.5 s QEMU).
+
+Root cause of the BEFORE run. The live ESP (`efi.img`) carries three UKIs:
+`bulbaos-live.efi`, `bulbaos-installed.efi`, `bulbaos-recovery.efi`.
+`boot/bulba-boot/src/logic.rs` sorts non-recovery entries case-insensitively and
+auto-boots the first, and only `bulbaos.efi` was preferred, so
+`bulbaos-installed.efi` (alphabetically first) booted from the live medium. Its
+cmdline is `root=LABEL=BULBAOS-A` with the installed initramfs, which has no
+root on a live ISO; the live system never ran. Evidence: an ESP containing all
+three real UKIs plus a verbose copy of the live UKI produced zero kernel
+serial output (the same verbose live UKI boots and prints when it is the only
+entry), and after the fix the same ESP prints the live kernel boot. The AFTER
+serial reaches login and a root shell on the live ISO, and the harness's P
+sampler shows `/run/bulba/splash-progress` absent (bulba-comp not running).
+
+Fix: `is_preferred` also matches `bulbaos-live.efi` (one line,
+`boot/bulba-boot/src/logic.rs`), with the regression test
+`live_uki_is_preferred_over_the_installed_one`. `cargo test` in
+`boot/bulba-boot`: 16 passed, 0 failed. `boot/bulba-boot/README.md` line 8
+updated. The ISO was rebuilt with `scripts/mkiso-uefi.sh`; no other file on
+the ISO changed in this task.
+
+Remaining gap, not fixed here. The live path runs `bulba-onboarding.service`
+= `cage -- bulba-installer`; `bulba-session.service` (the M06 bulba-comp splash
+owner) is disabled on live, so nothing paints between the DRM modeset/clear at
+7.27 s and the installer's first frame at 15.776 s (full screen `#fafafa`).
+The installer logs `libEGL warning: failed to get driver name for fd -1`,
+`MESA-LOADER: failed to retrieve device information`,
+`MESA: error: ZINK: failed to choose pdev`, `libEGL warning: egl: failed to
+create dri2 screen` before that frame: cage runs the pixman renderer, GTK4
+cannot get an EGL device on the non-virgl virtio-gpu, and the window lands
+3.4 s after login. Even an instant window would leave a multi-second black
+run, so the 0.5 s gate needs a continuous splash owner on the live path
+(bulba-comp owning the CRTC, the M06 design, with the installer as its
+client), not just a faster installer.

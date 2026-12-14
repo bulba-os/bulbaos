@@ -5,7 +5,7 @@ Minimal Rust UEFI boot-manager prototype for BulbaOS, version 0.2.0.
 ## Behavior
 
 - Clears the text console, draws the embedded Bulba logo (`assets/boot-splash.bmp`, decoded as uncompressed 24-bit BMP, scaled to fit and centred in the GOP mode) as the first GOP frame when GOP is available, falling back to a small orange GOP banner on decode or GOP failure, and renders a scrolling text menu.
-- Discovers regular `*.efi` files in `\EFI\Linux`, skips hidden files and `bulba-boot.efi`, prefers `bulbaos.efi`, sorts the rest case-insensitively, and puts `bulbaos-recovery.efi` last.
+- Discovers regular `*.efi` files in `\EFI\Linux`, skips hidden files and `bulba-boot.efi`, prefers `bulbaos.efi` or `bulbaos-live.efi`, sorts the rest case-insensitively, and puts `bulbaos-recovery.efi` last.
 - Auto-boots the first entry after 1.2 seconds (1200 ms). Any key cancels the timeout. Up/Down, Home/End, and Enter navigate the menu.
 - Holding `R`/`r` with firmware auto-repeat for about 1.5 seconds selects recovery. A recovery scan-code key selects it immediately.
 - Loads the selected PE/COFF image through its full UEFI device path, then calls `StartImage`.

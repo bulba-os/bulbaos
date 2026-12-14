@@ -59,6 +59,26 @@ fn entries_are_sorted_deduplicated_and_put_recovery_last() {
 }
 
 #[test]
+fn live_uki_is_preferred_over_the_installed_one() {
+    // Live ISO ESP: bulbaos-live.efi, bulbaos-installed.efi, recovery.
+    let mut entries = vec![
+        entry("bulbaos-installed.efi"),
+        entry("bulbaos-recovery.efi"),
+        entry("bulbaos-live.efi"),
+    ];
+    logic::sort_entries(&mut entries);
+    let names = entries
+        .iter()
+        .map(|entry| String::from_utf16(&entry.name).unwrap())
+        .collect::<Vec<_>>();
+    assert_eq!(
+        names,
+        ["bulbaos-live.efi", "bulbaos-installed.efi", "bulbaos-recovery.efi"]
+    );
+    assert_eq!(logic::pick_entry(&entries, false), Some(0));
+}
+
+#[test]
 fn initrd_sidecar_replaces_only_the_efi_suffix() {
     assert_eq!(
         logic::initrd_name(&utf16("vmlinuz.efi")),

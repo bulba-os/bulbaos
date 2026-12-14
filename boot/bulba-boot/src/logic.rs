@@ -263,7 +263,10 @@ fn is_manager(name: &[u16]) -> bool {
 }
 
 fn is_preferred(name: &[u16]) -> bool {
-    eq_ascii_case(name, b"bulbaos.efi")
+    // The live ISO stages the live UKI as bulbaos-live.efi next to
+    // bulbaos-installed.efi and bulbaos-recovery.efi; without this the
+    // alphabetical default boots the installed UKI from the live medium.
+    eq_ascii_case(name, b"bulbaos.efi") || eq_ascii_case(name, b"bulbaos-live.efi")
 }
 
 fn is_valid_file_name(name: &[u16]) -> bool {
