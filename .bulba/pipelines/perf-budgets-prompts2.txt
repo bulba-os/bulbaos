@@ -1,0 +1,60 @@
+===== stage 1 'verify' - agent v1 (1 of 2) =====
+Dispatch as: bulba-reviewer (fresh context, read-only)
+Task perf-budgets - stage 1 'verify' (parallel) - agent v1 (1 of 2)
+
+ANGLE: claims against code tests tampering
+You own only this angle. Other agents cover different angles; do not duplicate them.
+
+RULES
+- Read-only: never edit, fix, or commit.
+- Run every command yourself. No claim counts without fresh output in your reply.
+- Do not weaken, skip, delete, or xfail a test or fixture.
+- A missing acceptance check is ISSUES. If evidence is unavailable, return incomplete.
+- incomplete does not count as a pass; the stage stays open.
+
+PREVIOUS STAGE REPORTS (claims to verify, not truth)
+### i1 - measure iso rootfs ram pss kernel sizes write budget gate script
+# perf-budgets i1 (general) — implementer report
+
+Measured snapshot2026-12-14 current tree Table Artifact Bytes Hard budget Headroom build/bulbaos.iso1,889,794,048 (1.76GiB) 2.2GiB 25% live squashfs build/iso/bulba/rootfs.squashfs1,731,411,968 (1.61GiB) 1.9GiB 15% modules135,277,182 (129MiB)150MiB 16% firmware852,909,986 (813MiB)950MiB 14% kernel bzImage19,872,448 (18.95MiB)21MiB 11% bulb5,287,640 (5.04MiB)6MiB 19% DE binary max bulba-comp22,606,408 (21.6MiB)30MiB each 39% Advisory UEFI ISO2,413,879,296B NVIDIA userspace899,791,730B Mesa140,501,565B (includes two libgallium versions) Zen433,078,204B Minimal edition defconfig but no buildroot/output-min no image size exists.
+Agent: i1
+Status: PASS
+Evidence: sh -n test/budgets.sh ok ./test/budgets.sh16 PASS/0 FAIL/0 SKIP hard rows exit0 --advisory exit0 simulated2400MiB ISO temp tree FAIL exit1 advisory WARN exit0 missing ISO FAIL exit1 make -n check ./test/budgets.sh first make budget-check exit0.
+Report New test/budgets.sh (sh set -eu PASS/FAIL/SKIP/WARN --advisory never fails) no env override simulated oversize outside repo Makefile gains budget-check check: budget-check cheap first step docs/PERFORMANCE-BUDGETS.md measured table rationale recorded RAM/PSS (67/292/367MB shell PSS ~107-130MB labelled recorded not re-measured) trim playbook pointers BOOT_TIME.md/ROADMAP hardware-only Risks bulb already5.04MiB against5MiB target gate6MiB until trimmed UEFI ISO exceeds2.2GiB ISO budget but not gated (gate checks build/bulbaos.iso) make check now requires standard ISO boot-timeline-check already required ISO No buildroot/config edits no git operations.
+
+Reply: findings first (path:line, what breaks, why), then exactly:
+Agent: v1
+Status: PASS | ISSUES | incomplete
+Evidence: <commands and pass/fail/skip counts>
+Issues: <numbered list, or none>
+
+===== stage 1 'verify' - agent v2 (2 of 2) =====
+Dispatch as: bulba-verifier (fresh context, read-only)
+Task perf-budgets - stage 1 'verify' (parallel) - agent v2 (2 of 2)
+
+ANGLE: behaviour under threshold exceeded missing artifacts stale
+You own only this angle. Other agents cover different angles; do not duplicate them.
+
+RULES
+- Read-only: never edit, fix, or commit.
+- Run every command yourself. No claim counts without fresh output in your reply.
+- Do not weaken, skip, delete, or xfail a test or fixture.
+- A missing acceptance check is ISSUES. If evidence is unavailable, return incomplete.
+- incomplete does not count as a pass; the stage stays open.
+
+PREVIOUS STAGE REPORTS (claims to verify, not truth)
+### i1 - measure iso rootfs ram pss kernel sizes write budget gate script
+# perf-budgets i1 (general) — implementer report
+
+Measured snapshot2026-12-14 current tree Table Artifact Bytes Hard budget Headroom build/bulbaos.iso1,889,794,048 (1.76GiB) 2.2GiB 25% live squashfs build/iso/bulba/rootfs.squashfs1,731,411,968 (1.61GiB) 1.9GiB 15% modules135,277,182 (129MiB)150MiB 16% firmware852,909,986 (813MiB)950MiB 14% kernel bzImage19,872,448 (18.95MiB)21MiB 11% bulb5,287,640 (5.04MiB)6MiB 19% DE binary max bulba-comp22,606,408 (21.6MiB)30MiB each 39% Advisory UEFI ISO2,413,879,296B NVIDIA userspace899,791,730B Mesa140,501,565B (includes two libgallium versions) Zen433,078,204B Minimal edition defconfig but no buildroot/output-min no image size exists.
+Agent: i1
+Status: PASS
+Evidence: sh -n test/budgets.sh ok ./test/budgets.sh16 PASS/0 FAIL/0 SKIP hard rows exit0 --advisory exit0 simulated2400MiB ISO temp tree FAIL exit1 advisory WARN exit0 missing ISO FAIL exit1 make -n check ./test/budgets.sh first make budget-check exit0.
+Report New test/budgets.sh (sh set -eu PASS/FAIL/SKIP/WARN --advisory never fails) no env override simulated oversize outside repo Makefile gains budget-check check: budget-check cheap first step docs/PERFORMANCE-BUDGETS.md measured table rationale recorded RAM/PSS (67/292/367MB shell PSS ~107-130MB labelled recorded not re-measured) trim playbook pointers BOOT_TIME.md/ROADMAP hardware-only Risks bulb already5.04MiB against5MiB target gate6MiB until trimmed UEFI ISO exceeds2.2GiB ISO budget but not gated (gate checks build/bulbaos.iso) make check now requires standard ISO boot-timeline-check already required ISO No buildroot/config edits no git operations.
+
+Reply: findings first (path:line, what breaks, why), then exactly:
+Agent: v2
+Status: PASS | ISSUES | incomplete
+Evidence: <commands and pass/fail/skip counts>
+Issues: <numbered list, or none>
+
