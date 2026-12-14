@@ -1,11 +1,11 @@
 {
   "task": "disk-encryption",
-  "stage": 0,
+  "stage": 1,
   "agents": {
     "i1": {
-      "status": "pending",
-      "verdict": "",
-      "report": ""
+      "status": "done",
+      "verdict": "PASS",
+      "report": ".bulba/pipelines/disk-encryption-i1.md"
     },
     "v1": {
       "status": "pending",
