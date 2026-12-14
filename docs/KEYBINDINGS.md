@@ -1,15 +1,15 @@
 # Keyboard shortcuts
 
-Every binding below is read from the code on `develop` (HEAD 793da6d plus the local working-tree changes, checked 2026-12-14). It covers `bulba-comp`, `bulba-shell`, `bulba-launcher`, `bulba-installer`, `bulba-oobe`, `bulba-boot` and `bulba-settings`. Each row cites the file and line where the key is matched. Nothing is inferred from documentation or habit: if a shortcut is not in a table for these apps, their code does not bind it. The "Not yet bound" section at the end lists the gaps explicitly. Shortcuts inside third-party apps (terminal, browser) are out of scope.
+Every binding below is read from the code on `develop` (HEAD 592f0fc, checked 2026-12-14). It covers `bulba-comp`, `bulba-shell`, `bulba-launcher`, `bulba-installer`, `bulba-oobe`, `bulba-boot` and `bulba-settings`. Each row cites the file and line where the key is matched. Nothing is inferred from documentation or habit: if a shortcut is not in a table for these apps, their code does not bind it. The "Not yet bound" section at the end lists the gaps explicitly. Shortcuts inside third-party apps (terminal, browser) are out of scope.
 
 Conventions:
 
 - "Super" is the logo modifier (Mod4): `modifiers.logo` in the compositor, `SUPER_MASK` in GTK.
 - "Where" names the process and context that handles the key.
 - `Source file:line` is machine-checked: the file exists, the line is in range, and the cited line (or range) contains the key token.
-- Keys are matched as keysyms/keyvals (`de/bulba-comp/src/input_handler.rs:189`), so letter shortcuts follow the active keyboard layout.
+- Keys are matched as keysyms/keyvals (`de/bulba-comp/src/input_handler.rs:215`), so letter shortcuts follow the active keyboard layout.
 
-Who sees a key first: `bulba-comp` runs `process_keyboard_shortcut` before forwarding a key to the focused client (`de/bulba-comp/src/input_handler.rs:203-213`), so compositor bindings win over the same combination inside an app window.
+Who sees a key first: `bulba-comp` runs `process_keyboard_shortcut` before forwarding a key to the focused client (`de/bulba-comp/src/input_handler.rs:230-239`), so compositor bindings win over the same combination inside an app window.
 
 ## Session and compositor (`bulba-comp`)
 
@@ -17,25 +17,28 @@ The session starts the compositor and then the shell (`overlay/usr/bin/bulba-ses
 
 | Action | Keys | Where | Source file:line |
 |---|---|---|---|
-| Open the launcher | Super+Space | Session-wide | `de/bulba-comp/src/input_handler.rs:1469` |
-| Open the terminal (`foot`) | Super+Enter | Session-wide | `de/bulba-comp/src/input_handler.rs:1466` |
-| Close the focused window | Super+Q | Session-wide | `de/bulba-comp/src/input_handler.rs:1459` |
-| Switch to workspace 1-4 | Super+1..4 | Session-wide | `de/bulba-comp/src/input_handler.rs:1472-1476` |
-| Move the pointer to output 1-9 | Super+Shift+1..9 | Session-wide | `de/bulba-comp/src/input_handler.rs:1477-1479` |
-| Scale the output up by 0.25 | Super+Shift+P | Session-wide | `de/bulba-comp/src/input_handler.rs:1482` |
-| Scale the output down by 0.25 | Super+Shift+M | Session-wide | `de/bulba-comp/src/input_handler.rs:1480` |
-| Toggle window previews | Super+Shift+W | Session-wide | `de/bulba-comp/src/input_handler.rs:1484` |
-| Rotate the output under the pointer | Super+Shift+R | Session-wide | `de/bulba-comp/src/input_handler.rs:1486` |
-| Toggle the tint debug flag | Super+Shift+T | Session-wide | `de/bulba-comp/src/input_handler.rs:1488` |
-| Toggle client/server-side decorations | Super+Shift+D | Session-wide | `de/bulba-comp/src/input_handler.rs:1490` |
-| Switch VT | Ctrl+Alt+F1..F12 | udev sessions only | `de/bulba-comp/src/input_handler.rs:1461` |
-| Quit the compositor | Ctrl+Alt+Backspace | Session-wide | `de/bulba-comp/src/input_handler.rs:1457` |
+| Open the launcher | Super+Space | Session-wide | `de/bulba-comp/src/input_handler.rs:1525` |
+| Open the terminal (`foot`) | Super+Enter | Session-wide | `de/bulba-comp/src/input_handler.rs:1522` |
+| Open Settings | Super+S | Session-wide | `de/bulba-comp/src/input_handler.rs:1528-1530` |
+| Open the control center | Super+C | Session-wide | `de/bulba-comp/src/input_handler.rs:1531-1533` |
+| Cycle keyboard focus forward/backward | Alt+Tab / Shift+Alt+Tab | Session-wide | `de/bulba-comp/src/input_handler.rs:1534-1538` |
+| Close the focused window | Super+Q | Session-wide | `de/bulba-comp/src/input_handler.rs:1515` |
+| Switch to workspace 1-4 | Super+1..4 | Session-wide | `de/bulba-comp/src/input_handler.rs:1539-1543` |
+| Move the pointer to output 1-9 | Super+Shift+1..9 | Session-wide | `de/bulba-comp/src/input_handler.rs:1544-1546` |
+| Scale the output up by 0.25 | Super+Shift+P | Session-wide | `de/bulba-comp/src/input_handler.rs:1549` |
+| Scale the output down by 0.25 | Super+Shift+M | Session-wide | `de/bulba-comp/src/input_handler.rs:1547` |
+| Toggle window previews | Super+Shift+W | Session-wide | `de/bulba-comp/src/input_handler.rs:1551` |
+| Rotate the output under the pointer | Super+Shift+R | Session-wide | `de/bulba-comp/src/input_handler.rs:1553` |
+| Toggle the tint debug flag | Super+Shift+T | Session-wide | `de/bulba-comp/src/input_handler.rs:1555` |
+| Toggle client/server-side decorations | Super+Shift+D | Session-wide | `de/bulba-comp/src/input_handler.rs:1557` |
+| Switch VT | Ctrl+Alt+F1..F12 | udev sessions only | `de/bulba-comp/src/input_handler.rs:1517-1521` |
+| Quit the compositor | Ctrl+Alt+Backspace | Session-wide | `de/bulba-comp/src/input_handler.rs:1513` |
 
 Notes:
 
-- `Ctrl+Alt+F1..F12` are the keymap's `XF86Switch_VT_1..12` keysyms. The code matches the keysym alone and calls `session.change_vt` (`de/bulba-comp/src/input_handler.rs:857-861`). The windowed backends (winit, X11) have no VT and log "Key action unsupported on on output backend" (`de/bulba-comp/src/input_handler.rs:764-768`, `de/bulba-comp/src/winit.rs:250`, `de/bulba-comp/src/x11.rs:301`).
-- `Super+1..4` switch workspaces. `Super+Shift+1..9` run the `Screen` action, which moves the pointer to the centre of output N (`de/bulba-comp/src/input_handler.rs:863-887`).
-- There is no keyboard focus cycling. Keyboard focus changes on a pointer click (`de/bulba-comp/src/input_handler.rs:241`). Alt+Tab is not bound.
+- `Ctrl+Alt+F1..F12` are the keymap's `XF86Switch_VT_1..12` keysyms. The code matches the keysym alone (`de/bulba-comp/src/input_handler.rs:1517-1521`) and calls `session.change_vt` (`de/bulba-comp/src/input_handler.rs:886`). The windowed backends (winit, X11) have no VT and log "Key action unsupported on on output backend" (`de/bulba-comp/src/input_handler.rs:791-795`, `de/bulba-comp/src/winit.rs:250`, `de/bulba-comp/src/x11.rs:301`).
+- `Super+1..4` switch workspaces. `Super+Shift+1..9` run the `Screen` action, which moves the pointer to the centre of output N (`de/bulba-comp/src/input_handler.rs:890-914`).
+- Keyboard focus also changes on a pointer click (`de/bulba-comp/src/input_handler.rs:267`). Alt+Tab cycles focus through the window stack, Shift+Alt+Tab reverses (`de/bulba-comp/src/input_handler.rs:1534-1538`).
 
 ## Shell (`bulba-shell`)
 
@@ -52,7 +55,7 @@ The shell is the fullscreen GTK window of the session (`overlay/usr/bin/bulba-se
 
 Notes:
 
-- The last two rows are shadowed in a real session: `bulba-comp` intercepts Super+Space and Super+Q first (`de/bulba-comp/src/input_handler.rs:1469`, `de/bulba-comp/src/input_handler.rs:1459`), so the shell handlers only run under another compositor.
+- The last two rows are shadowed in a real session: `bulba-comp` intercepts Super+Space and Super+Q first (`de/bulba-comp/src/input_handler.rs:1525`, `de/bulba-comp/src/input_handler.rs:1515`), so the shell handlers only run under another compositor.
 - Workspace switching in the shell wraps modulo 4 (`de/bulba-shell/src/main.rs:1886`).
 - The same panels also open from pointer clicks: logo button (`de/bulba-shell/src/main.rs:1139`), clock (`de/bulba-shell/src/main.rs:1171`), Bulba button (`de/bulba-shell/src/main.rs:1183`).
 
@@ -60,20 +63,20 @@ Notes:
 
 | Action | Keys | Where | Source file:line |
 |---|---|---|---|
-| Close the launcher | Escape | Launcher window | `de/bulba-launcher/src/main.rs:2148` |
-| Move the selection up | Up | Launcher result list | `de/bulba-launcher/src/main.rs:2152` |
-| Move the selection down | Down | Launcher result list | `de/bulba-launcher/src/main.rs:2156` |
-| Move the selection up 5 rows | Page Up | Launcher result list | `de/bulba-launcher/src/main.rs:2160` |
-| Move the selection down 5 rows | Page Down | Launcher result list | `de/bulba-launcher/src/main.rs:2164` |
-| Jump to the first result | Home | Launcher result list | `de/bulba-launcher/src/main.rs:2168` |
-| Jump to the last result | End | Launcher result list | `de/bulba-launcher/src/main.rs:2172` |
-| Autocomplete the selected result | Tab | Launcher search | `de/bulba-launcher/src/main.rs:2176` |
-| Open the selected result | Enter | Launcher | `de/bulba-launcher/src/main.rs:2180` |
-| Clear the search | Ctrl+L | Launcher search | `de/bulba-launcher/src/main.rs:2190-2191` |
-| Move the selection up | Ctrl+P | Launcher result list | `de/bulba-launcher/src/main.rs:2196-2197` |
-| Move the selection down | Ctrl+N | Launcher result list | `de/bulba-launcher/src/main.rs:2202-2203` |
+| Close the launcher | Escape | Launcher window | `de/bulba-launcher/src/main.rs:2163` |
+| Move the selection up | Up | Launcher result list | `de/bulba-launcher/src/main.rs:2167` |
+| Move the selection down | Down | Launcher result list | `de/bulba-launcher/src/main.rs:2171` |
+| Move the selection up 5 rows | Page Up | Launcher result list | `de/bulba-launcher/src/main.rs:2175` |
+| Move the selection down 5 rows | Page Down | Launcher result list | `de/bulba-launcher/src/main.rs:2179` |
+| Jump to the first result | Home | Launcher result list | `de/bulba-launcher/src/main.rs:2183` |
+| Jump to the last result | End | Launcher result list | `de/bulba-launcher/src/main.rs:2187` |
+| Autocomplete the selected result | Tab | Launcher search | `de/bulba-launcher/src/main.rs:2191` |
+| Open the selected result | Enter | Launcher | `de/bulba-launcher/src/main.rs:2195` |
+| Clear the search | Ctrl+L | Launcher search | `de/bulba-launcher/src/main.rs:2205-2206` |
+| Move the selection up | Ctrl+P | Launcher result list | `de/bulba-launcher/src/main.rs:2211-2212` |
+| Move the selection down | Ctrl+N | Launcher result list | `de/bulba-launcher/src/main.rs:2217-2218` |
 
-The launcher also closes when it loses focus (`de/bulba-launcher/src/main.rs:2225-2228`), not only on Escape.
+The launcher also closes when it loses focus (`de/bulba-launcher/src/main.rs:2240-2243`), not only on Escape.
 
 ## Installer (`bulba-installer`)
 
@@ -124,11 +127,9 @@ Escape inside the search entry is GtkSearchEntry's stop-search; the handler clea
 
 ## Not yet bound (gaps)
 
-- **Alt+Tab / window switching.** No binding in the compositor (`de/bulba-comp/src/input_handler.rs:1456-1495`) or the shell key controller (`de/bulba-shell/src/main.rs:1871-1899`). Super+Tab toggles the overview; it does not cycle windows.
 - **Lock screen.** No lock screen exists and no shortcut starts one: no `swaylock`, `hyprlock`, `gtklock`, `bulba-lock` or ext-session-lock user in `de/*/src`, `overlay`, `packages`, `config` or `scripts`.
-- **Super+Space duplication.** Both the compositor (`de/bulba-comp/src/input_handler.rs:1469`) and the shell (`de/bulba-shell/src/main.rs:1872`) handle it. The compositor wins, so the shell handler is dead in-session (retired to the launcher).
-- **Super+Q duplication.** Same story: the compositor closes the focused window (`de/bulba-comp/src/input_handler.rs:1459`) and the shell's close handler (`de/bulba-shell/src/main.rs:1895`) never sees the key in-session.
-- **Calendar and control center from the keyboard.** They only open from clicks: clock (`de/bulba-shell/src/main.rs:1171`), Bulba button (`de/bulba-shell/src/main.rs:1183`).
+- **Super+Space duplication.** Both the compositor (`de/bulba-comp/src/input_handler.rs:1525`) and the shell (`de/bulba-shell/src/main.rs:1872`) handle it. The compositor wins, so the shell handler is dead in-session (retired to the launcher).
+- **Super+Q duplication.** Same story: the compositor closes the focused window (`de/bulba-comp/src/input_handler.rs:1515`) and the shell's close handler (`de/bulba-shell/src/main.rs:1895`) never sees the key in-session.
+- **Calendar from the keyboard.** The calendar only opens from a click on the clock (`de/bulba-shell/src/main.rs:1171`). The control center is on Super+C (`de/bulba-comp/src/input_handler.rs:1531-1533`) and on the Bulba button click (`de/bulba-shell/src/main.rs:1183`).
 - **Settings shortcut page.** Settings has no shortcuts page and no keybinding editor (no "shortcut" match in `de/bulba-settings/src/main.rs`).
-- **No shortcut to open Settings.** It is only launched from a click in the control center (`de/bulba-shell/src/main.rs:997`).
 - **OOBE shortcuts.** None beyond toolkit defaults; see the OOBE section.
